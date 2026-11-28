@@ -31,7 +31,7 @@ const SCENARIO_PLANS: Record<number, SessionPlan> = {
   2: {
     shelves: [
       { normal: 30, issues: ['WRONG_SHELF', 'WRONG_SHELF'] },
-      { normal: 30, issues: ['WRONG_SHELF', 'NO_MATCH'] },
+      { normal: 30, issues: ['WRONG_SHELF', 'NO_MATCH'], noMatchLabel: '005.74 김99ㄷ' },
       { normal: 30, issues: ['WRONG_SHELF'] },
       { normal: 30, issues: ['WRONG_SHELF'] },
     ],
@@ -54,7 +54,7 @@ const SCENARIO_PLANS: Record<number, SessionPlan> = {
   5: {
     shelves: [
       { normal: 36, issues: ['WRONG_SHELF'] },
-      { normal: 36, issues: ['WRONG_SHELF', 'NO_MATCH'], noMatchLabel: '005.74 김99ㄷ' },
+      { normal: 36, issues: ['WRONG_SHELF', 'NO_MATCH'] },
       { normal: 36, issues: ['WRONG_SHELF'] },
     ],
   },
@@ -101,6 +101,23 @@ interface Slot {
 }
 
 const SPACING_CM = 2.2
+// 소재불명 예상 위치를 확인할 서가는 정상 도서의 청구기호가 서가 순서대로 커진다. 다른 서가는 순서가 섞여 있다.
+const ORDERED_CALL_NUMBER_SHELVES = new Set(['A-01', 'A-02', 'E-02'])
+/** 소재불명 예상 위치를 확인할 도서(seedMissingCandidates.ts의 후보). 도서 ID별로 바꾸는 원장 값 */
+const CANDIDATE_BOOKS: Record<number, Partial<MockBook>> = {
+  // 회차 5: 두 정상 도서 사이
+  330: { callNumber: '120.205 가0330' },
+  332: { callNumber: '110.125 가0332' },
+  // 회차 123의 E-02: 첫 정상 도서(260.01) 앞, 마지막 정상 도서(260.12) 뒤
+  370: { callNumber: '260.001 가0370' },
+  397: { callNumber: '260.99 가0397' },
+  // 위치를 추정할 수 없는 경우: 별치기호, 정상 도서(386)와 같은 청구기호의 복본, 저자기호 없음
+  398: { callNumber: '참 260.5 가0398' },
+  407: { callNumber: '260.05 가0386', copyNumber: 'c.2', title: 'E-02 소장 도서 386' },
+  413: { callNumber: '260.8' },
+  // 찾은 후보: 위치를 추정할 수 있는 청구기호여도 표시하지 않는다.
+  412: { callNumber: '260.065 가0412' },
+}
 const pad = (value: number, length = 2) => String(value).padStart(length, '0')
 
 /** 이상 항목을 정상 도서 사이(5번째 간격)에 끼워 넣는다. */
@@ -132,6 +149,7 @@ export function buildSeedAnalysis(
       loanStatus: 'AVAILABLE',
       widthCm: id % 7 === 0 ? null : 2.1,
       ...overrides,
+      ...CANDIDATE_BOOKS[id],
     }
     // 처음에는 정상 배치 서가에 있는 것으로 둔다. 확정한 회차의 확인 서가는 seed.ts가 반영한다.
     books.push({ ...book, currentShelfId: book.expectedShelfId })
@@ -142,7 +160,11 @@ export function buildSeedAnalysis(
     const key = `${shelf.id}:${position}`
     let id = catalog.get(key)
     if (id === undefined) {
-      id = addBook(shelf)
+      const ordered = ORDERED_CALL_NUMBER_SHELVES.has(shelf.shelfCode)
+      id = addBook(
+        shelf,
+        ordered ? { callNumber: `${shelf.id * 10 + 100}.${pad(position + 1)} 가${pad(books.length + 1, 4)}` } : {},
+      )
       catalog.set(key, id)
     }
     return id

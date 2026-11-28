@@ -5,6 +5,8 @@ import { createScanStore, type ScanStore } from '@/mocks/scan/store'
 import type { MockData } from '@/mocks/scan/types'
 import type { EvaluationSummary } from '@/types/scan/evaluation'
 import { NOT_PRODUCED, buildShelfMapModel, type Source } from '../shelfMapModel'
+import { compareCallNumbers, parseCallNumber } from './missingPosition'
+import { browseOrder } from './shelfLayout'
 import {
   bookAppearance,
   buildShelfDetail,
@@ -158,9 +160,7 @@ describe('책의 표시', () => {
 
     expect(new Set(books!.map((b) => b.appearance.fill))).toEqual(new Set(['plain', 'misplaced', 'disposal']))
     // 식별 불가 관측은 내부 검토 결과로만 남는다.
-    expect(unshown!.map((o) => [o.observation.detectedLabelRaw, o.review.finalStatus])).toEqual([
-      ['005.74 김99ㄷ', 'UNIDENTIFIED'],
-    ])
+    expect(unshown!.map((o) => o.review.finalStatus)).toEqual(['UNIDENTIFIED'])
     expect(missing).toHaveLength(1)
     expect(disposal!.assigned.every((b) => b.observedHere)).toBe(true)
     expect(disposal!.observedFromOtherShelves).toBe(0)
@@ -173,9 +173,11 @@ describe('책의 표시', () => {
     ])
   })
 
-  it('라벨 원문은 확인용 미식별 관측 한 건에만 있다', () => {
-    const labeled = createSeedData().observations.filter((o) => o.detectedLabelRaw !== null)
-    expect(labeled.map((o) => [o.sessionId, o.statusReason, o.bookId])).toEqual([[5, 'NO_MATCH', null]])
+  it('라벨 원문은 확인용 검토 전 미식별 관측 한 건에만 있다', () => {
+    const data = createSeedData()
+    const labeled = data.observations.filter((o) => o.detectedLabelRaw !== null)
+    expect(labeled.map((o) => [o.sessionId, o.statusReason, o.bookId])).toEqual([[2, 'NO_MATCH', null]])
+    expect(data.reviews.some((r) => r.observationId === labeled[0].id)).toBe(false)
   })
 })
 
@@ -434,12 +436,249 @@ describe('알 수 없는 값', () => {
     ])
   })
 
-  it('위치 값이 없는 서가는 순서로, 있는 서가는 위치로 놓는다', () => {
-    const placementOf = (sessionId: number, code: string) => {
-      const tier = shelfModel(detailOf(seedStore(), sessionId, code).model).scene.tiers[1]
-      return tier.kind === 'observed' ? tier.placement : null
+})
+
+describe('소재불명 예상 위치', () => {
+  const observedTier = (model: ReturnType<typeof shelfModel>) => {
+    const tier = model.scene.tiers[1]
+    if (tier.kind !== 'observed') throw new Error('가운데 단이 필요합니다')
+    return tier
+  }
+
+  it.each([
+    ['A-01', 332, '110.12 가0233', '110.13 가0234'],
+    ['A-02', 330, '120.20 가0277', '120.21 가0278'],
+  ])('회차 5의 %s 후보 도서 %i은 청구기호가 앞뒤인 정상 도서 사이에 자리가 있다', (code, bookId, before, after) => {
+    const model = shelfModel(detailOf(seedStore(), 5, code).model)
+    const [position, ...others] = model.expected
+
+    expect(others).toEqual([])
+    expect([position.candidate.book.bookId, position.previous!.book.callNumber, position.next!.book.callNumber]).toEqual([
+      bookId,
+      before,
+      after,
+    ])
+    const { books, expected } = observedTier(model)
+    const [slot] = expected
+    const left = books.find((b) => b.observationId === position.previous!.observationId)!
+    const right = books.find((b) => b.observationId === position.next!.observationId)!
+    expect(slot.candidateId).toBe(position.candidate.candidateId)
+    expect(slot.left).toBeGreaterThan(left.left)
+    expect(slot.left).toBeLessThan(right.left)
+  })
+
+  it('예상 위치는 관측 도서, 건수, 후보 목록을 바꾸지 않는다', () => {
+    const model = shelfModel(detailOf(seedStore(), 5, 'A-02').model)
+
+    expect(observedTier(model).books.map((b) => b.observationId)).toEqual(model.books!.map((b) => b.observationId))
+    expect(model.books!.map((b) => b.observation.detectedOrder)).toEqual(
+      model.books!.map((b) => b.observation.detectedOrder).toSorted((a, b) => a - b),
+    )
+    expect(model.books!.some((b) => b.book?.bookId === 330)).toBe(false)
+    expect(model.entry.counts!.total).toBe(model.books!.length + model.unshown!.length)
+    expect(model.missing).toHaveLength(1)
+    expect(model.entry.missing).toEqual({ total: 1, closed: 0 })
+  })
+
+  it.each([
+    [6, 'A-01', '종결(찾음)'],
+    [6, 'A-02', '종결(해결)'],
+    [6, 'A-03', '순서가 섞인 서가'],
+    [121, 'C-01', '순서가 섞인 서가의 끝'],
+  ])('회차 %i의 %s 후보(%s)는 목록에만 있다', (sessionId, code) => {
+    const model = shelfModel(detailOf(seedStore(), sessionId, code).model)
+
+    expect(model.missing).toHaveLength(1)
+    expect(model.expected).toEqual([])
+    expect(observedTier(model).expected).toEqual([])
+  })
+
+  it('시드 전체에서 예상 위치가 있는 후보는 회차 5의 두 건과 회차 123의 양끝 두 건이고, 앞선 후보의 ID는 그대로다', () => {
+    const data = createSeedData()
+    const store = seedStore(data)
+    const located = data.sessions.flatMap((session) =>
+      data.shelves
+        .filter((s) => s.zone === session.zone && s.active)
+        .flatMap(({ shelfCode }) => shelfModel(detailOf(store, session.id, shelfCode).model).expected)
+        .map(({ candidate }) => candidate.candidateId),
+    )
+    expect(data.missingCandidates.map((c) => [c.id, c.sessionId, c.bookId])).toEqual([
+      [1, 6, 255],
+      [2, 6, 291],
+      [3, 6, 327],
+      [4, 121, 422],
+      [5, 5, 330],
+      [6, 5, 332],
+      [7, 123, 370],
+      [8, 123, 397],
+      [9, 123, 398],
+      [10, 123, 407],
+      [11, 123, 413],
+      [12, 123, 412],
+    ])
+    expect(located.toSorted((a, b) => a - b)).toEqual([5, 6, 7, 8])
+  })
+
+  it.each([
+    ['첫 기준 도서 앞', '110.001 가0332', 0],
+    ['마지막 기준 도서 뒤', '110.99 가0332', -1],
+  ])('후보의 청구기호가 %s이면 그 끝에 자리를 두고 관측 도서는 그대로다', (label, callNumber, at) => {
+    const original = shelfModel(detailOf(seedStore(), 5, 'A-01').model)
+    const data = createSeedData()
+    data.books.find((b) => b.id === 332)!.callNumber = callNumber
+    const model = shelfModel(detailOf(seedStore(data), 5, 'A-01').model)
+    const [position] = model.expected
+    const { books, expected } = observedTier(model)
+
+    expect([position.previous === null, position.next === null]).toEqual([at === 0, at === -1])
+    const all = [...books, ...expected].sort((a, b) => a.left - b.left)
+    expect(all.at(at)).toBe(expected[0])
+    expect(model.scene.booksWidth).toBe(original.scene.booksWidth)
+    expect(model.scene.booksWidth).toBeGreaterThan(all.at(-1)!.left + all.at(-1)!.width)
+    expect(books.map((b) => b.observationId)).toEqual(observedTier(original).books.map((b) => b.observationId))
+    expect([model.books!.length, model.entry.counts, model.entry.missing, label]).toEqual([
+      original.books!.length,
+      original.entry.counts,
+      original.entry.missing,
+      label,
+    ])
+  })
+
+  it('순서가 어긋난 서가(C-01)는 후보의 청구기호가 모든 기준 도서보다 커도 자리를 두지 않는다', () => {
+    const model = shelfModel(detailOf(seedStore(), 121, 'C-01').model)
+    const numbers = model.books!.filter((b) => b.status === 'NORMAL').map((b) => parseCallNumber(b.book!.callNumber)!)
+    const target = parseCallNumber(model.missing![0].book.callNumber)!
+
+    expect(numbers.every((n) => compareCallNumbers(n, target) < 0)).toBe(true)
+    expect(numbers.some((n, i) => i > 0 && compareCallNumbers(numbers[i - 1], n) > 0)).toBe(true)
+    expect(model.expected).toEqual([])
+  })
+
+  it('정상이 아닌 관측과 알 수 없는 관측은 기준에서 뺀다', () => {
+    const base = shelfModel(detailOf(seedStore(), 5, 'A-02').model).expected[0]
+    const data = createSeedData()
+    // 바로 앞의 기준 도서를 오배치로 바꾸면 그 앞의 정상 도서가 기준이 된다.
+    data.observations.find((o) => o.id === base.previous!.observationId)!.analysisStatus = 'MISPLACED'
+    const model = shelfModel(detailOf(seedStore(data), 5, 'A-02').model)
+
+    expect(model.expected[0].previous!.book.callNumber).toBe('120.19 가0276')
+    expect(model.expected[0].next!.observationId).toBe(base.next!.observationId)
+  })
+
+  it.each(['loading', 'error'] as const)('후보나 관측을 알 수 없으면(%s) 예상 위치가 없다', (status) => {
+    expect(shelfModel(detailOf(seedStore(), 5, 'A-02', { missing: { status } }).model).expected).toEqual([])
+    expect(shelfModel(detailOf(seedStore(), 5, 'A-02', { observations: { status } }).model).expected).toEqual([])
+  })
+})
+
+describe('참고열람실 E-02의 예상 위치 확인용 시드', () => {
+  const detail = () => shelfModel(detailOf(seedStore(), 123, 'E-02').model)
+
+  it('양끝 두 권은 첫 정상 도서 앞과 마지막 정상 도서 뒤에 자리가 있다', () => {
+    const model = detail()
+    const tier = model.scene.tiers[1]
+    if (tier.kind !== 'observed') throw new Error('가운데 단이 필요합니다')
+    const all = [...tier.books, ...tier.expected].sort((a, b) => a.left - b.left)
+
+    expect(model.expected.map((p) => [p.candidate.candidateId, p.previous === null, p.next === null])).toEqual([
+      [7, true, false],
+      [8, false, true],
+    ])
+    expect([all[0], all.at(-1)]).toEqual(tier.expected)
+    expect(tier.books).toHaveLength(model.books!.length)
+    expect(model.books!.filter((b) => b.status === 'NORMAL')).toHaveLength(12)
+  })
+
+  it('추정할 수 없는 세 권은 따로 담고, 찾은 후보는 어느 쪽에도 없다', () => {
+    const model = detail()
+
+    expect(model.unlocated!.map((c) => [c.candidateId, c.book.callNumber, c.expectedShelfCode, c.status])).toEqual([
+      [10, '260.05 가0386', 'E-02', 'LOST_CANDIDATE'],
+      [9, '참 260.5 가0398', 'E-02', 'PENDING'],
+      [11, '260.8', 'E-02', 'PENDING'],
+    ].sort((a, b) => model.missing!.findIndex((c) => c.candidateId === a[0]) - model.missing!.findIndex((c) => c.candidateId === b[0])))
+    expect(model.missing).toHaveLength(6)
+    expect(model.entry.missing).toEqual({ total: 6, closed: 1 })
+    const shown = [...model.expected.map((p) => p.candidate), ...model.unlocated!].map((c) => c.candidateId)
+    expect(shown).not.toContain(12)
+    expect(new Set(shown).size).toBe(5)
+  })
+})
+
+describe('예상 위치를 추정할 수 없는 소재불명 후보', () => {
+  const unlocatedOf = (sessionId: number, code: string, overrides: Parameters<typeof detailOf>[3] = {}) =>
+    shelfModel(detailOf(seedStore(), sessionId, code, overrides).model).unlocated?.map((c) => c.candidateId) ?? null
+
+  it.each<[string, number, string, number[]]>([
+    ['모두 추정할 수 없음(순서가 섞인 끝)', 121, 'C-01', [4]],
+    ['모두 추정할 수 없음(순서가 섞인 서가)', 6, 'A-03', [3]],
+    ['모두 추정 가능', 5, 'A-01', []],
+    ['찾은 후보뿐', 6, 'A-01', []],
+    ['종결한 후보뿐', 6, 'A-02', []],
+    ['후보 없음', 120, 'B-01', []],
+  ])('%s: 회차 %i의 %s', (_label, sessionId, code, ids) => {
+    expect(unlocatedOf(sessionId, code)).toEqual(ids)
+  })
+
+  it('시드의 모든 서가에서 종결되지 않은 후보는 예상 위치와 확인 불가 가운데 하나에만 있다', () => {
+    const data = createSeedData()
+    const store = seedStore(data)
+    for (const session of data.sessions.filter((s) => s.status === 'COMPLETED')) {
+      for (const { shelfCode } of data.shelves.filter((s) => s.zone === session.zone && s.active)) {
+        const { missing, expected, unlocated } = shelfModel(detailOf(store, session.id, shelfCode).model)
+        const open = missing!.filter((c) => c.status !== 'FOUND' && c.status !== 'RESOLVED').map((c) => c.candidateId)
+        const shown = [...expected.map((p) => p.candidate), ...unlocated!].map((c) => c.candidateId)
+        expect(shown.toSorted((a, b) => a - b)).toEqual(open.toSorted((a, b) => a - b))
+      }
     }
-    expect([placementOf(3, 'C-03'), placementOf(5, 'A-02')]).toEqual(['order', 'position'])
+  })
+
+  it.each(['loading', 'error'] as const)('후보나 관측 목록이 %s이면 확인 불가로 판정하지 않는다', (status) => {
+    expect(unlocatedOf(121, 'C-01', { missing: { status } })).toBeNull()
+    expect(unlocatedOf(121, 'C-01', { observations: { status } })).toBeNull()
+  })
+
+  it.each(['loading', 'error'] as const)('검토 결과가 %s이라 모르는 관측이 있으면 판정하지 않는다', (status) => {
+    const model = shelfModel(detailOf(seedStore(), 123, 'E-02', { reviews: { status } }).model)
+
+    expect(model.books!.some((b) => b.status === 'UNCONFIRMED')).toBe(true)
+    expect(model.unlocated).toBeNull()
+  })
+
+  it('관측이 0건인 서가의 후보는 기준 도서가 없어 확인 불가다', () => {
+    const missing = ready(seedStore().getMissingCandidates(121).content)
+    const observations = ready({ ...seedStore().getShelfObservations(121, 9), observations: [] })
+    expect(unlocatedOf(121, 'C-01', { missing, observations })).toEqual([4])
+  })
+})
+
+describe('서가의 탐색 순서', () => {
+  const orderOf = (sessionId: number, code: string) => {
+    const model = shelfModel(detailOf(seedStore(), sessionId, code).model)
+    const order = browseOrder(model.scene)
+    return {
+      model,
+      candidates: order.flatMap((t, index) => (t.kind === 'expected' ? [[index, t.id]] : [])),
+      observed: order.flatMap((t) => (t.kind === 'book' ? [t.id] : [])),
+      length: order.length,
+    }
+  }
+
+  it.each<[number, string, [number, number][]]>([
+    [123, 'E-02', [[0, 7], [13, 8]]], // 양끝. 추정 불가 세 권(9~11)과 찾은 후보(12)는 없다.
+    [5, 'A-01', [[13, 6]]], // 관측 도서 사이
+    [121, 'C-01', []], // 추정 불가
+    [6, 'A-01', []], // 찾은 후보
+    [120, 'B-01', []], // 후보 없음
+  ])('회차 %i의 %s: 관측 도서는 그대로이고 점선 자리만 더해진다', (sessionId, code, candidates) => {
+    const result = orderOf(sessionId, code)
+
+    expect(result.candidates).toEqual(candidates)
+    expect(result.observed).toEqual(result.model.books!.map((b) => b.observationId))
+    expect(result.length).toBe(result.model.books!.length + candidates.length)
+    // 관측 건수는 탐색 대상과 별개다. 점선 자리를 더하지 않고, 서가에 없는 식별 불가 관측은 센다.
+    const unidentified = result.model.unshown!.filter((o) => o.review.finalStatus === 'UNIDENTIFIED')
+    expect(result.model.entry.counts!.total).toBe(result.model.books!.length + unidentified.length)
   })
 })
 

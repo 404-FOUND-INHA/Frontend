@@ -14,13 +14,15 @@ interface ShelfMapViewProps {
   zone: string
   basis: MapBasis
   problems: MapProblem[]
+  /** 선택한 서가의 상세 화면 경로 */
+  detailPath: (shelfId: number) => string
 }
 
 /**
  * 한 자료실의 서가 배치도. 기준 회차의 분석 결과와 후보를 조회해 서가별로 표시한다.
  * 자료실이나 기준 회차가 바뀌면 key로 새로 마운트해 선택과 확대 상태를 이어받지 않는다.
  */
-export default function ShelfMapView({ zone, basis, problems }: ShelfMapViewProps) {
+export default function ShelfMapView({ zone, basis, problems, detailPath }: ShelfMapViewProps) {
   const { shelvesQuery, failures, retryFailed, shelves, ...results } = useShelfRoundData(zone, basis, problems)
   const { analysis, reviews, missing, disposal, evaluation } = results
 
@@ -74,12 +76,12 @@ export default function ShelfMapView({ zone, basis, problems }: ShelfMapViewProp
         </p>
       )}
       <RoundNotes basis={basis} model={model} />
-      <ShelfMapBoard model={model} status={status} />
+      <ShelfMapBoard model={model} status={status} detailPath={detailPath} />
     </>
   )
 }
 
-function FailureNotice({ failures }: { failures: RoundFailure[] }) {
+export function FailureNotice({ failures }: { failures: RoundFailure[] }) {
   if (failures.length === 0) return null
   const labels = (stale: boolean) =>
     failures
@@ -128,7 +130,15 @@ function RoundNotes({ basis, model }: { basis: MapBasis; model: Extract<ShelfMap
 }
 
 /** 층 선택, 범례, 위치 미등록 서가, 지도와 선택한 서가의 요약 */
-function ShelfMapBoard({ model, status }: { model: Extract<ShelfMapModel, { kind: 'map' }>; status: ShelfMapStatus }) {
+function ShelfMapBoard({
+  model,
+  status,
+  detailPath,
+}: {
+  model: Extract<ShelfMapModel, { kind: 'map' }>
+  status: ShelfMapStatus
+  detailPath: (shelfId: number) => string
+}) {
   const [floor, setFloor] = useState<number | null | undefined>(undefined)
   const [selectedId, setSelectedId] = useState<number | null>(null)
 
@@ -147,7 +157,9 @@ function ShelfMapBoard({ model, status }: { model: Extract<ShelfMapModel, { kind
   const onFloor = placed.filter((p) => p.entry.shelf!.floorNo === currentFloor)
   const selected =
     [...onFloor.map((p) => p.entry), ...unplaced].find((entry) => entry.shelfId === selectedId) ?? null
-  const summary = selected && <ShelfSummaryCard entry={selected} status={status} />
+  const summary = selected && (
+    <ShelfSummaryCard entry={selected} status={status} detailTo={detailPath(selected.shelfId)} />
+  )
 
   return (
     <>

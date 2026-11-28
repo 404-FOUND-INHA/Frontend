@@ -3,7 +3,15 @@ import type { ShelfCandidateBook, ShelfCandidatesResponse } from '@/types/scan/e
 import type { MissingCandidateResponse } from '@/types/scan/missingCandidate'
 import type { BookBrief, ReviewItem, ReviewResult } from '@/types/scan/review'
 import { displayStatusOf, type DisplayStatus } from '../observationStatus'
-import type { ShelfMapEntry, ShelfMapEvaluation, ShelfMapModel, ShelfMarker, Source } from '../shelfMapModel'
+import {
+  CLOSED_STATUSES,
+  type ShelfMapEntry,
+  type ShelfMapEvaluation,
+  type ShelfMapModel,
+  type ShelfMarker,
+  type Source,
+} from '../shelfMapModel'
+import { estimateExpectedPositions, type ExpectedPosition } from './missingPosition'
 import { buildShelfScene, type ShelfScene } from './shelfLayout'
 
 // 서가 상세의 표시 모델(순수 함수). 서가별 건수와 점검 상태는 배치도 모델의 값을 그대로 쓰고, 여기서는 관측 도서에
@@ -13,7 +21,8 @@ import { buildShelfScene, type ShelfScene } from './shelfLayout'
 //   - 관측의 도서: 자동 분석이 정상·오배치로 판정했거나 사서가 확정한 도서. (Backend가 가치평가하는 대상)
 //   - 폐기 검토 권수: 도서의 현재 서가가 이 서가인 후보 (배치도와 같다)
 //   - 폐기 검토 표시: 이 서가에서 관측한 도서 가운데 그 회차의 후보 (현재 서가가 어디든)
-//   - 소재불명 후보: 이 서가가 예상 서가인 도서. 관측한 것이 아니므로 서가에 놓지 않는다.
+//   - 소재불명 후보: 이 서가가 예상 서가인 도서. 관측한 것이 아니므로 관측 도서와 건수에 넣지 않는다.
+//     청구기호로 예상 위치를 추정할 수 있는 후보만 서가에 자리를 따로 표시한다.
 
 /** 서가에 놓는 관측의 표시 상태 */
 export type ShelfBookStatus = Exclude<DisplayStatus, 'UNIDENTIFIED' | 'EXCLUDED'>
@@ -111,6 +120,13 @@ export type ShelfDetailModel =
       scene: ShelfScene
       /** 알 수 없으면 null (0건과 다르다) */
       missing: MissingCandidateResponse[] | null
+      /** 예상 위치를 추정한 소재불명 후보. 관측 도서나 후보를 모르면 비어 있다. */
+      expected: ExpectedPosition[]
+      /**
+       * 종결되지 않았고 예상 위치를 추정할 수 없는 소재불명 후보. 후보나 관측 도서의 상태를 다 알지 못하면
+       * 추정할 수 없다고 판정하지 않고 null이다.
+       */
+      unlocated: MissingCandidateResponse[] | null
       disposal: ShelfDisposal | null
     }
 
@@ -221,8 +237,23 @@ export function buildShelfDetail(
     }
   }
 
-  const widthCm =
-    entry.shelf?.widthCm ?? (observations.status === 'ready' ? observations.data.shelf.shelfWidthCm : null)
+  const missingHere =
+    missing.status === 'ready' && entry.missing !== null
+      ? missing.data.filter((candidate) => candidate.expectedShelfId === shelfId)
+      : null
+  const expected = estimateExpectedPositions(
+    missingHere ?? [],
+    (books ?? []).flatMap((b) =>
+      b.status === 'NORMAL' && b.book ? [{ observationId: b.observationId, book: b.book }] : [],
+    ),
+  )
+
+  const referencesKnown = books !== null && books.every((b) => b.status !== 'UNCONFIRMED')
+  const located = new Set(expected.map(({ candidate }) => candidate.candidateId))
+  const unlocated =
+    missingHere && referencesKnown
+      ? missingHere.filter((c) => !CLOSED_STATUSES.has(c.status) && !located.has(c.candidateId))
+      : null
 
   return {
     kind: 'shelf',
@@ -231,11 +262,18 @@ export function buildShelfDetail(
     observationStatus: observations.status,
     books,
     unshown,
-    scene: buildShelfScene(shelfId, widthCm, books && books.map((b) => b.observation)),
-    missing:
-      missing.status === 'ready' && entry.missing !== null
-        ? missing.data.filter((candidate) => candidate.expectedShelfId === shelfId)
-        : null,
+    scene: buildShelfScene(
+      shelfId,
+      books && books.map((b) => b.observation),
+      expected.map(({ candidate: { candidateId }, previous, next }) =>
+        previous
+          ? { candidateId, afterObservationId: previous.observationId }
+          : { candidateId, beforeObservationId: next!.observationId },
+      ),
+    ),
+    missing: missingHere,
+    expected,
+    unlocated,
     disposal: shelfDisposal,
   }
 }

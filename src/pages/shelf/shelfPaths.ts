@@ -1,0 +1,19 @@
+import { scanPaths } from '@/pages/scan/scanPaths'
+
+// 서가 배치도와 서가 상세의 경로. 상세는 배치도에서 쓰던 기준 회차를 주소에 담아, 그사이 새 회차가 확정돼도 바뀌지 않는다.
+
+export const shelfPaths = {
+  map: (zone?: string) => (zone ? `/shelf?zone=${encodeURIComponent(zone)}` : '/shelf'),
+  /** 서가 탭의 상세. 기준 회차가 없으면 sessionId를 생략하고, 상세가 자료실의 최근 확정 회차를 정한다. */
+  detail: (shelfId: number, sessionId: number | null = null) =>
+    sessionId === null ? `/shelf/${shelfId}` : `/shelf/${shelfId}?session=${sessionId}`,
+  /** 회차 배치도의 상세 */
+  sessionDetail: (sessionId: number, shelfId: number) => `${scanPaths.shelfMap(sessionId)}/${shelfId}`,
+}
+
+// 배치도에서 들어왔으면 상세의 뒤로가기가 이전 배치도로 돌아간다.
+export const FROM_MAP_STATE = { fromMap: true } as const
+
+export function isFromMap(state: unknown): boolean {
+  return typeof state === 'object' && state !== null && (state as { fromMap?: unknown }).fromMap === true
+}

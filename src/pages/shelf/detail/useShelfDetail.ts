@@ -1,6 +1,7 @@
 import { useShelfObservations } from '@/hooks/scan/useShelfObservations'
 import type { ShelfObservationsResponse } from '@/types/scan/analysis'
 import { NOT_PRODUCED, buildShelfMapModel, toSource, type Source } from '../shelfMapModel'
+import type { ShelfMapStatus } from '../shelfMapText'
 import { failureOf, useShelfRoundData, type MapBasis, type MapProblem } from '../useShelfRoundData'
 import { buildShelfDetail, type ShelfDetailModel } from './shelfDetailModel'
 
@@ -48,8 +49,21 @@ export function useShelfDetail({ shelfId, zone, basis, problems = [] }: ShelfDet
     analysisStatus: analysis.status,
   })
 
+  /** 배치도와 같은 요약 문구를 만드는 데 필요한 조회 상태 */
+  const status: ShelfMapStatus | null =
+    map?.kind === 'map'
+      ? {
+          analysis: analysis.status,
+          reviews: reviews.status,
+          missing: missing.status,
+          disposal: disposal.status,
+          evaluation: map.evaluation,
+        }
+      : null
+
   return {
     model,
+    status,
     failures: observationsFailed ? [...round.failures, failureOf('관측 도서', observationsQuery)] : round.failures,
     retryFailed: () => {
       round.retryFailed()

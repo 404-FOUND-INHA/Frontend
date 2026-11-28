@@ -104,7 +104,7 @@ export type ShelfMapModel =
       offMap: { missing: OffMapCandidates | null; disposal: OffMapCandidates | null }
     }
 
-const CLOSED_STATUSES = new Set(['FOUND', 'RESOLVED'])
+export const CLOSED_STATUSES: ReadonlySet<string> = new Set(['FOUND', 'RESOLVED'])
 
 function evaluationOf(source: Source<EvaluationSummary>): ShelfMapEvaluation {
   if (source.status !== 'ready') return source.status === 'sessionMissing' ? 'error' : source.status

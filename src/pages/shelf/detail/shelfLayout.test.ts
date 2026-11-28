@@ -1,137 +1,207 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SHELF_WIDTH_CM } from '../mapGeometry'
 import {
+  BOOK_GAP,
   BOOK_TONE_COUNT,
-  DEFAULT_BOOK_WIDTH_CM,
+  MAX_BOOK_WIDTH,
+  MIN_BOOK_WIDTH,
+  MIN_DECORATED_SPAN,
+  browseOrder,
   buildShelfScene,
   placeObservations,
+  visualWidth,
   type BookSlot,
   type LayoutObservation,
 } from './shelfLayout'
 
-const observation = (
-  observationId: number,
-  detectedOrder: number,
-  xPositionCm: number | null,
-  bookWidthCm: number | null = 2,
-): LayoutObservation => ({ observationId, detectedOrder, xPositionCm, matchedBook: { bookWidthCm } })
+const observation = (observationId: number, detectedOrder: number, bookWidthCm: number | null = 2.1): LayoutObservation => ({
+  observationId,
+  detectedOrder,
+  matchedBook: { bookWidthCm },
+})
 
-/** 왼쪽부터 겹치지 않고 서가 안에 있으며 폭이 있다. */
-function expectInside(books: readonly BookSlot[], widthCm: number) {
-  let right = 0
-  for (const book of books) {
-    expect(book.widthCm).toBeGreaterThan(0)
-    expect(book.leftCm).toBeGreaterThanOrEqual(right - 1e-9)
-    right = book.leftCm + book.widthCm
-    expect(right).toBeLessThanOrEqual(widthCm + 1e-9)
-    expect(book.heightRatio).toBeGreaterThan(0)
-    expect(book.heightRatio).toBeLessThanOrEqual(1)
-    expect(book.tone).toBeGreaterThanOrEqual(0)
-    expect(book.tone).toBeLessThan(BOOK_TONE_COUNT)
+/** 왼쪽부터 정해진 간격을 두고 놓이며 높이와 색 번호가 범위 안이다. */
+function expectSpaced(slots: readonly BookSlot[]) {
+  let left = BOOK_GAP
+  for (const slot of slots) {
+    expect(slot.left).toBe(left)
+    left += slot.width + BOOK_GAP
+    expect(slot.width).toBeGreaterThan(0)
+    expect(slot.heightRatio).toBeGreaterThan(0)
+    expect(slot.heightRatio).toBeLessThanOrEqual(1)
+    expect(slot.tone).toBeGreaterThanOrEqual(0)
+    expect(slot.tone).toBeLessThan(BOOK_TONE_COUNT)
   }
 }
 
-describe('위치 값으로 놓기', () => {
-  it('위치가 모두 쓸 만하면 그 자리에 두께대로 놓고, 다음 책을 넘지 않게 줄인다', () => {
-    const unidentified: LayoutObservation = { observationId: 4, detectedOrder: 4, xPositionCm: 40, matchedBook: null }
-    const { placement, books } = placeObservations(
-      [observation(1, 1, 0, 3), observation(2, 2, 10, 8), observation(3, 3, 12, null), unidentified],
-      90,
-    )
-
-    expect(placement).toBe('position')
-    expect(books.map((b) => [b.observationId, b.leftCm, b.widthCm])).toEqual([
-      [1, 0, 3],
-      [2, 10, 2], // 두께 8이지만 다음 책까지 2
-      [3, 12, DEFAULT_BOOK_WIDTH_CM],
-      [4, 40, DEFAULT_BOOK_WIDTH_CM],
-    ])
-    expectInside(books, 90)
-  })
-
-  it('마지막 책은 서가의 오른쪽 끝을 넘지 않는다', () => {
-    const { placement, books } = placeObservations([observation(1, 1, 89, 5)], 90)
-    expect([placement, books[0].widthCm]).toEqual(['position', 1])
-  })
-
-  it.each<[string, (number | null)[], number | null]>([
-    ['위치가 하나라도 없으면', [0, null, 20], 90],
-    ['위치가 모두 없으면', [null, null, null], 90],
-    ['음수 위치가 있으면', [-1, 10, 20], 90],
-    ['서가 폭 밖의 위치가 있으면', [0, 10, 95], 90],
-    ['마지막 책의 자리가 서가 끝에 없으면', [0, 10, 89.9], 90],
-    ['순서와 반대로 놓인 위치가 있으면', [0, 20, 10], 90],
-    ['같은 위치가 있으면', [0, 10, 10], 90],
-    ['너무 가깝게 겹치면', [0, 10, 10.1], 90],
-    ['중간 위치가 서가 밖이면', [0, 120, 20], 90],
-    ['위치가 숫자가 아니면', [0, Number.NaN, 20], 90],
-    ['위치가 무한대이면', [0, 10, Number.POSITIVE_INFINITY], 90],
-    ['서가 폭을 모르면', [0, 10, 20], null],
-    ['서가 폭이 0이면', [0, 10, 20], 0],
-  ])('%s 서가 전체를 순서로 놓는다', (_label, positions, shelfWidth) => {
-    const input = positions.map((x, index) => observation(index + 1, index + 1, x))
-    const { placement, books } = placeObservations(input, shelfWidth)
-
-    expect(placement).toBe('order')
-    expect(books.map((b) => b.observationId)).toEqual([1, 2, 3])
-    expect(books[0].leftCm).toBe(0)
-    expectInside(books, shelfWidth || DEFAULT_SHELF_WIDTH_CM)
+describe('책의 화면 폭', () => {
+  it.each<[number | null | undefined, number]>([
+    [0.8, MIN_BOOK_WIDTH],
+    [2, 26],
+    [2.1, 26],
+    [3, 30],
+    [4, MAX_BOOK_WIDTH],
+    [12, MAX_BOOK_WIDTH],
+    [null, 28],
+    [undefined, 28],
+    [0, 28],
+    [-3, 28],
+    [Number.NaN, 28],
+  ])('두께 %s cm는 %i이다', (cm, width) => {
+    expect(visualWidth(cm)).toBe(width)
   })
 })
 
-describe('순서로 놓기', () => {
-  it('인식 순서, 같으면 관측 ID 순이고 번호가 비어 있어도 붙여 놓는다', () => {
-    const { books } = placeObservations(
-      [observation(9, 7, null), observation(5, 2, null), observation(3, 7, null)],
-      90,
-    )
-    expect(books.map((b) => b.observationId)).toEqual([5, 3, 9])
-    expect(books[1].leftCm).toBeCloseTo(2.1)
-    expect(books[2].leftCm).toBeCloseTo(4.2)
+describe('관측 도서 놓기', () => {
+  it('인식 순서, 같으면 관측 ID 순이고 번호가 비어 있어도 같은 간격이다', () => {
+    const unidentified: LayoutObservation = { observationId: 4, detectedOrder: 9, matchedBook: null }
+    const { books, width } = placeObservations([
+      unidentified,
+      observation(9, 7),
+      observation(5, 2),
+      observation(3, 7, 3),
+    ])
+
+    expect(books.map((b) => [b.observationId, b.width])).toEqual([
+      [5, 26],
+      [3, 30],
+      [9, 26],
+      [4, 28],
+    ])
+    expectSpaced(books)
+    expect(width).toBe(books.at(-1)!.left + books.at(-1)!.width + BOOK_GAP)
   })
 
-  it('서가에 다 들어가지 않을 만큼 많아도 빠짐없이 줄여 담는다', () => {
-    const many = Array.from({ length: 200 }, (_, index) => observation(index + 1, index + 1, null, 3))
-    const { books } = placeObservations(many, 90)
+  it('위치 값은 배치에 쓰지 않는다', () => {
+    const near = { ...observation(1, 1), xPositionCm: 80 }
+    const far = { ...observation(2, 2), xPositionCm: 0 }
+    expect(placeObservations([near, far]).books).toEqual(placeObservations([observation(1, 1), observation(2, 2)]).books)
+  })
+
+  it('많아도 줄이지 않고 길어진다', () => {
+    const many = Array.from({ length: 200 }, (_, index) => observation(index + 1, index + 1))
+    const { books, width } = placeObservations(many)
 
     expect(books).toHaveLength(200)
-    expectInside(books, 90)
-    expect(books.at(-1)!.leftCm + books.at(-1)!.widthCm).toBeCloseTo(90)
+    expect(books.every((b) => b.width === 26)).toBe(true)
+    expect(width).toBe(BOOK_GAP + 200 * (26 + BOOK_GAP))
   })
 
-  it('두께가 0이거나 음수이면 기본 폭을 쓴다', () => {
-    const { books } = placeObservations([observation(1, 1, null, 0), observation(2, 2, null, -3)], 90)
-    expect(books.map((b) => b.widthCm)).toEqual([DEFAULT_BOOK_WIDTH_CM, DEFAULT_BOOK_WIDTH_CM])
+  it('놓을 책이 없으면 길이가 0이다', () => {
+    expect(placeObservations([])).toEqual({ books: [], expected: [], width: 0 })
+  })
+})
+
+describe('소재불명 예상 위치의 자리', () => {
+  const input = [observation(11, 1), observation(12, 2), observation(13, 3)]
+
+  it('지정한 책의 오른쪽에 자리를 만들고 관측 도서의 순서는 바꾸지 않는다', () => {
+    const { books, expected, width } = placeObservations(input, [
+      { candidateId: 7, afterObservationId: 11 },
+      { candidateId: 4, afterObservationId: 11 },
+      { candidateId: 9, afterObservationId: 13 },
+    ])
+
+    expect(books.map((b) => b.observationId)).toEqual([11, 12, 13])
+    expect(expected.map((e) => e.candidateId)).toEqual([7, 4, 9])
+    const all = [...books, ...expected].sort((a, b) => a.left - b.left)
+    expect(all.map((s) => ('candidateId' in s ? `c${s.candidateId}` : `o${s.observationId}`))).toEqual([
+      'o11',
+      'c7',
+      'c4',
+      'o12',
+      'o13',
+      'c9',
+    ])
+    expectSpaced(all)
+    expect(width).toBe(all.at(-1)!.left + all.at(-1)!.width + BOOK_GAP)
+  })
+
+  it('책의 왼쪽에도 자리를 만들고, 양끝의 자리는 서가 길이에 들어간다', () => {
+    const { books, expected, width } = placeObservations(input, [
+      { candidateId: 2, beforeObservationId: 11 },
+      { candidateId: 5, beforeObservationId: 11 },
+      { candidateId: 8, afterObservationId: 13 },
+    ])
+
+    const all = [...books, ...expected].sort((a, b) => a.left - b.left)
+    expect(all.map((s) => ('candidateId' in s ? `c${s.candidateId}` : `o${s.observationId}`))).toEqual([
+      'c2',
+      'c5',
+      'o11',
+      'o12',
+      'o13',
+      'c8',
+    ])
+    expectSpaced(all)
+    expect(all[0].left).toBe(BOOK_GAP)
+    expect(width).toBe(all.at(-1)!.left + all.at(-1)!.width + BOOK_GAP)
+    expect(books.map((b) => b.width)).toEqual(placeObservations(input).books.map((b) => b.width))
+  })
+
+  it('기준 책이 없는 항목은 놓지 않는다', () => {
+    const missing = [
+      { candidateId: 1, afterObservationId: 99 },
+      { candidateId: 2, beforeObservationId: 98 },
+    ]
+    expect(placeObservations(input, missing).expected).toEqual([])
+  })
+})
+
+describe('이전·다음의 순서', () => {
+  const input = [observation(11, 1), observation(12, 2), observation(13, 3)]
+  const keys = (targets: ReturnType<typeof browseOrder>) => targets.map(({ kind, id }) => `${kind[0]}${id}`)
+
+  it('관측 도서와 소재불명 자리를 화면의 왼쪽부터 늘어놓고 장식은 뺀다', () => {
+    // 자리를 받은 순서나 번호가 아니라 놓인 위치를 따른다. 관측 번호와 후보 번호는 같아도 서로 다르다.
+    const scene = buildShelfScene(1, input, [
+      { candidateId: 99, afterObservationId: 13 },
+      { candidateId: 11, beforeObservationId: 11 },
+      { candidateId: 5, afterObservationId: 11 },
+      { candidateId: 4, afterObservationId: 11 },
+    ])
+
+    expect(keys(browseOrder(scene))).toEqual(['e11', 'b11', 'e5', 'e4', 'b12', 'b13', 'e99'])
+  })
+
+  it('자리가 없으면 관측 순서 그대로이고, 놓을 것이 없으면 비어 있다', () => {
+    expect(keys(browseOrder(buildShelfScene(1, [...input].reverse())))).toEqual(['b11', 'b12', 'b13'])
+    expect(browseOrder(buildShelfScene(1, null))).toEqual([])
   })
 })
 
 describe('3단 서가', () => {
-  const input = [observation(11, 1, 0), observation(12, 2, 5)]
+  const input = [observation(11, 1), observation(12, 2)]
 
   it('가운데 단에만 관측 도서가 있고, 위아래 단은 식별자가 없는 장식이다', () => {
-    const scene = buildShelfScene(1, 90, input)
+    const scene = buildShelfScene(1, input)
 
     expect(scene.tiers.map((tier) => tier.kind)).toEqual(['decoration', 'observed', 'decoration'])
     const [top, middle, bottom] = scene.tiers
     expect(middle.books.map((b) => 'observationId' in b && b.observationId)).toEqual([11, 12])
     for (const tier of [top, bottom]) {
-      expect(tier.books.length).toBeGreaterThan(5)
-      expect(tier.books.some((book) => 'observationId' in book)).toBe(false)
-      expectInside(tier.books, scene.widthCm)
+      expect(tier.books.some((book) => 'observationId' in book || 'candidateId' in book)).toBe(false)
+      expectSpaced(tier.books)
+      expect(tier.books.at(-1)!.left + tier.books.at(-1)!.width).toBeGreaterThanOrEqual(MIN_DECORATED_SPAN - BOOK_GAP)
     }
   })
 
-  it('같은 입력은 같은 모양이고, 장식은 관측 도서에 따라 달라지지 않는다', () => {
-    expect(buildShelfScene(1, 90, input)).toEqual(buildShelfScene(1, 90, [...input].reverse()))
-    const empty = buildShelfScene(1, 90, null)
-    expect(empty.tiers[1].books).toEqual([])
-    expect([empty.tiers[0], empty.tiers[2]]).toEqual([
-      buildShelfScene(1, 90, input).tiers[0],
-      buildShelfScene(1, 90, input).tiers[2],
-    ])
+  it('긴 서가는 장식도 끝까지 이어진다', () => {
+    const many = Array.from({ length: 40 }, (_, index) => observation(index + 1, index + 1))
+    const scene = buildShelfScene(1, many)
+
+    expect(scene.booksWidth).toBeGreaterThan(MIN_DECORATED_SPAN)
+    for (const tier of [scene.tiers[0], scene.tiers[2]]) {
+      expect(tier.books.at(-1)!.left + tier.books.at(-1)!.width).toBeGreaterThanOrEqual(scene.booksWidth - BOOK_GAP)
+    }
   })
 
-  it('서가 폭을 모르면 기본 폭으로 그린다', () => {
-    expect(buildShelfScene(1, null, input).widthCm).toBe(DEFAULT_SHELF_WIDTH_CM)
+  it('같은 입력은 같은 모양이고, 장식의 앞부분은 관측 도서에 따라 달라지지 않는다', () => {
+    expect(buildShelfScene(1, input)).toEqual(buildShelfScene(1, [...input].reverse()))
+    const empty = buildShelfScene(1, null)
+    expect([empty.booksWidth, empty.tiers[1].books]).toEqual([0, []])
+    expect([empty.tiers[0], empty.tiers[2]]).toEqual([
+      buildShelfScene(1, input).tiers[0],
+      buildShelfScene(1, input).tiers[2],
+    ])
   })
 })

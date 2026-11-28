@@ -1,3 +1,5 @@
+import { toDisplayDate } from '@/pages/scan/scanListView'
+import type { ScanSessionResponse } from '@/types/scan/api'
 import type { ShelfMapEntry, ShelfMapEvaluation, ShelfMarker, Source } from './shelfMapModel'
 
 // 서가 배치도의 표시 문구(순수 함수). 알 수 없는 값을 0건이나 정상으로 쓰지 않는다.
@@ -101,6 +103,17 @@ export function shelfAccessibleName(entry: ShelfMapEntry, status: ShelfMapStatus
   return [`${entry.shelfCode} 서가`, ...markers, unconfirmedText(entry, status), inspectionText(entry, status)]
     .filter(Boolean)
     .join(', ')
+}
+
+/** 서가 탭에서 기준 회차를 아직 정하지 못했거나 없을 때의 날짜 자리 */
+export const BASIS_DATE_TEXT = { none: '점검 이력 없음', loading: '점검 이력 확인 중', error: '점검 이력 확인 실패' } as const
+
+/** 회차의 확정일 또는 진행 상태 */
+export function sessionDateText({ status, startedAt, finalizedAt }: ScanSessionResponse): string {
+  if (status === 'COMPLETED') return `확정일: ${toDisplayDate(finalizedAt) ?? '날짜 없음'}`
+  const label = status === 'REVIEW' ? '검토 중' : '결과 대기'
+  const started = toDisplayDate(startedAt)
+  return started ? `${label} · 시작 ${started}` : label
 }
 
 export function formatFloor(floorNo: number | null): string {
