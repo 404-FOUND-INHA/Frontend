@@ -10,3 +10,9 @@ export async function getShelves(params: ShelfListParams = {}): Promise<ShelfRes
   await simulateLatency()
   return getScanStore().getShelves(params)
 }
+
+/** GET /api/shelves/{shelfId} */
+export async function getShelf(shelfId: number): Promise<ShelfResponse> {
+  await simulateLatency()
+  return getScanStore().getShelf(shelfId)
+}

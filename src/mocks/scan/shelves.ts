@@ -33,12 +33,23 @@ function toResponse(shelf: MockShelf, bookCount: number): ShelfResponse {
   }
 }
 
-export function buildShelves(data: MockData, { zone, includeInactive = false }: ShelfListParams): ShelfResponse[] {
-  const wanted = zone?.trim()
+function bookCountsOf(data: MockData): Map<number, number> {
   const counts = new Map<number, number>()
   for (const { currentShelfId } of data.books) {
     if (currentShelfId !== null) counts.set(currentShelfId, (counts.get(currentShelfId) ?? 0) + 1)
   }
+  return counts
+}
+
+/** 서가 하나(Backend ShelfService.get). 비활성 서가도 돌려주며, 없으면 null */
+export function buildShelf(data: MockData, shelfId: number): ShelfResponse | null {
+  const shelf = data.shelves.find((s) => s.id === shelfId)
+  return shelf ? toResponse(shelf, bookCountsOf(data).get(shelf.id) ?? 0) : null
+}
+
+export function buildShelves(data: MockData, { zone, includeInactive = false }: ShelfListParams): ShelfResponse[] {
+  const wanted = zone?.trim()
+  const counts = bookCountsOf(data)
   return data.shelves
     .filter((shelf) => (!wanted || shelf.zone === wanted) && (includeInactive || shelf.active))
     .sort(compareShelves)

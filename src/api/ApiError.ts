@@ -4,6 +4,7 @@ import type { ErrorResponse, FieldError } from '@/types/scan/api'
 export const ERROR_CODE = {
   INVALID_INPUT: 'COMMON_001',
   FORBIDDEN: 'COMMON_005',
+  SHELF_NOT_FOUND: 'SHELF_001',
   SCAN_SESSION_NOT_FOUND: 'SCAN_001',
   SCAN_SESSION_ALREADY_OPEN: 'SCAN_002',
   SCAN_NO_ACTIVE_SHELF: 'SCAN_003',

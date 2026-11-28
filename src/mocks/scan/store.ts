@@ -31,12 +31,12 @@ import { buildMissingCandidatePage } from './missingCandidates'
 import { buildReviewList, reviewSummaryOf } from './review'
 import { createSeedData } from './seed'
 import { SEED_LIBRARIAN } from './seedReview'
-import { buildShelves } from './shelves'
+import { buildShelf, buildShelves } from './shelves'
 import type { MockData, MockSession } from './types'
 
 // 메모리 단일 원본. 목록·상세·자료실·서가·분석 결과·사서 검토 응답은 모두 이 데이터에서 읽을 때 파생한다. 새로고침하면 시드로 초기화된다.
 // Backend ScanSessionService, ObservationQueryService, ReviewService(조회), ScanFinalizationService,
-// MissingCandidateService(조회), EvaluationQueryService(폐기 검토 후보), ShelfService(목록)의 규칙을 따르되,
+// MissingCandidateService(조회), EvaluationQueryService(폐기 검토 후보), ShelfService(목록·단건)의 규칙을 따르되,
 // 실제 DB·락·권한·감사 로그·검증 메시지까지 재현하지는 않는다.
 //
 // 모든 메서드는 동기 함수다. "중복 검사 → 저장"이 await 없이 한 번에 실행되므로,
@@ -63,6 +63,7 @@ const MAX_ZONE_LENGTH = 30
 // ErrorCode 기본 메시지 (Backend ErrorCode)
 const MESSAGE = {
   INVALID_INPUT: '잘못된 입력입니다.',
+  SHELF_NOT_FOUND: '서가를 찾을 수 없습니다.',
   SCAN_SESSION_NOT_FOUND: '장서점검 회차를 찾을 수 없습니다.',
   SCAN_SESSION_ALREADY_OPEN: '해당 자료실에 완료되지 않은 점검 회차가 있습니다.',
   SCAN_NO_ACTIVE_SHELF: '점검할 수 있는 서가가 없는 자료실입니다.',
@@ -89,6 +90,7 @@ export interface ScanStore {
   /** 회차의 폐기 검토 후보를 조회 시점의 현재 서가로 묶은 전체 목록. */
   getDisposalCandidatesByShelf(sessionId: number): ShelfCandidatesResponse
   getShelves(params?: ShelfListParams): ShelfResponse[]
+  getShelf(shelfId: number): ShelfResponse
   /** 검토를 마친 REVIEW 회차를 확정한다. 실패하면 아무것도 바뀌지 않는다. */
   finalizeSession(sessionId: number): FinalizeResponse
   /** 현재 저장소 내용의 복사본 (테스트·디버깅용) */
@@ -309,6 +311,13 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
     getShelves(params = {}) {
       if (params.includeInactive !== undefined && typeof params.includeInactive !== 'boolean') throw invalidInput()
       return buildShelves(data, params)
+    },
+
+    getShelf(shelfId) {
+      if (!Number.isSafeInteger(shelfId)) throw invalidInput()
+      const shelf = buildShelf(data, shelfId)
+      if (!shelf) throw fail(404, ERROR_CODE.SHELF_NOT_FOUND, MESSAGE.SHELF_NOT_FOUND)
+      return shelf
     },
 
     createSession(request) {
