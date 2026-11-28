@@ -16,6 +16,41 @@
   --app-tab-active-bg: #eff6ff;
   --app-nav-height: 64px;
 
+  /* 상태 색(배경·테두리·글자). 같은 의미의 상태는 어느 화면에서나 같은 값을 쓴다. 배지와 상태 항목에만 쓰고,
+     배치도와 서가의 도서·표시 색에는 쓰지 않는다. */
+  /* 정상, 완료, 찾음 */
+  --app-status-success-bg: rgba(34, 167, 107, 0.12);
+  --app-status-success-border: rgba(34, 167, 107, 0.25);
+  --app-status-success-text: #22a76b;
+  /* 오배치 */
+  --app-status-misplaced-bg: #fef3c7;
+  --app-status-misplaced-border: #fde68a;
+  --app-status-misplaced-text: #b45309;
+  /* 검토 필요 */
+  --app-status-review-bg: #f3f4f6;
+  --app-status-review-border: #d1d5db;
+  --app-status-review-text: #1f2937;
+  /* 소재불명, 분실 의심 */
+  --app-status-missing-bg: #fee2e2;
+  --app-status-missing-border: #fecaca;
+  --app-status-missing-text: #b91c1c;
+  /* 폐기 검토 */
+  --app-status-disposal-bg: #ffedd5;
+  --app-status-disposal-border: #fdba74;
+  --app-status-disposal-text: #9a3412;
+  /* 점검 진행 중, 종결 */
+  --app-status-progress-bg: var(--app-tab-active-bg);
+  --app-status-progress-border: #bcd2ee;
+  --app-status-progress-text: var(--app-primary);
+  /* 회차 검토 중, 못 찾음 */
+  --app-status-attention-bg: #fefce8;
+  --app-status-attention-border: #fde68a;
+  --app-status-attention-text: #92400e;
+  /* 확인 전, 상태가 정해지지 않은 항목 */
+  --app-status-neutral-bg: #f3f4f6;
+  --app-status-neutral-border: #e5e7eb;
+  --app-status-neutral-text: #374151;
+
   /* 전역 변수 덮어쓰기: 전역 h1·p 등이 쓰는 값이 OS 다크 모드에서 바뀌어 흰 배경 위에 흰 글자가 되는 것을 막는다. */
   --text: #6b7280;
   --text-h: #111;
