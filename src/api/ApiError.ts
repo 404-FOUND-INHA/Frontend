@@ -1,9 +1,16 @@
 import type { ErrorResponse, FieldError } from '@/types/scan/api'
 
-/** Backend ErrorCode 중 장서점검 회차, 분석·검토 조회, 회차 확정, 평가 설정에서 사용하는 코드 */
+/** Backend ErrorCode 중 Frontend에서 구분해 처리하는 코드 */
 export const ERROR_CODE = {
   INVALID_INPUT: 'COMMON_001',
+  UNAUTHORIZED: 'COMMON_004',
   FORBIDDEN: 'COMMON_005',
+  CONCURRENT_UPDATE: 'COMMON_006',
+  INVALID_CREDENTIALS: 'AUTH_001',
+  EMAIL_DUPLICATED: 'USER_001',
+  USER_NOT_FOUND: 'USER_002',
+  LIBRARIAN_REQUEST_NOT_PENDING: 'USER_003',
+  ZONE_NOT_FOUND: 'USER_004',
   SHELF_NOT_FOUND: 'SHELF_001',
   SCAN_SESSION_NOT_FOUND: 'SCAN_001',
   SCAN_SESSION_ALREADY_OPEN: 'SCAN_002',

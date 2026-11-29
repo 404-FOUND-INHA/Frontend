@@ -74,6 +74,8 @@
   -webkit-tap-highlight-color: transparent;
 }
 .home-cta:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
+.home-cta--disabled { flex-direction: column; gap: 2px; padding: 8px 16px; background: #e2e8f0; color: #64748b; }
+.home-cta-note { font-size: 12px; font-weight: 500; }
 
 /* 상태 색 (서가 배치도 범례와 같다) */
 .home-swatch { flex: none; display: inline-block; width: 10px; height: 10px; border-radius: 2px; }

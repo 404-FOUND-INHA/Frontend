@@ -1,6 +1,19 @@
-import { SEED_ZONES } from '@/mocks/scan/seed'
+import { SEED_SESSION_IDS, SEED_ZONES } from '@/mocks/scan/seed'
 import { CRITERION_TYPES, type CriterionType } from '@/types/evaluation/settings'
-import type { DisposalPreviewResponse, PreviewBookScores } from '@/types/evaluation/preview'
+
+/** 도서 한 권의 평가축별 점수(0~100, 높을수록 폐기 검토 필요성이 크다). 점수가 없는 평가축은 null이다. */
+export interface PreviewBookScores {
+  bookId: number
+  scores: Record<CriterionType, number | null>
+}
+
+/** 미리보기 대상 회차와 그 도서들의 평가축별 점수 */
+export interface PreviewScoresFixture {
+  sessionId: number
+  sessionName: string
+  zone: string
+  books: PreviewBookScores[]
+}
 
 // 예상 영향 미리보기용 평가축 점수 fixture. 실제 평가를 실행하지 않고 고정 시드의 의사 난수로 만든다.
 // 점수는 정수(0~100)이고, 일부 도서는 점수가 없는 평가축이 있어 그 축의 가중치가 0보다 크면 평가 불가가 된다.
@@ -36,9 +49,14 @@ function buildBooks(): PreviewBookScores[] {
   })
 }
 
-const PREVIEW: DisposalPreviewResponse = { zone: SEED_ZONES.HUMANITIES, books: buildBooks() }
+const PREVIEW: PreviewScoresFixture = {
+  sessionId: SEED_SESSION_IDS.COMPLETED_LATEST,
+  sessionName: '2026년 1학기 정기 장서점검',
+  zone: SEED_ZONES.HUMANITIES,
+  books: buildBooks(),
+}
 
 /** 호출할 때마다 새 복사본을 돌려준다. */
-export function getPreviewScores(): DisposalPreviewResponse {
-  return { zone: PREVIEW.zone, books: PREVIEW.books.map((b) => ({ bookId: b.bookId, scores: { ...b.scores } })) }
+export function getPreviewScores(): PreviewScoresFixture {
+  return { ...PREVIEW, books: PREVIEW.books.map((b) => ({ bookId: b.bookId, scores: { ...b.scores } })) }
 }

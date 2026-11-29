@@ -6,7 +6,7 @@ export const DISPOSED_PREVIEW_SIZE = 5
 
 /** 자료실에서 사서가 "폐기 대상으로 선정"한 도서(폐기 확정)의 최근 목록과 전체 권수 */
 export default function DisposedBooksCard({ zone }: { zone: string }) {
-  const query = useDisposalDecisions({ decision: 'DISPOSE', zone, size: DISPOSED_PREVIEW_SIZE })
+  const query = useDisposalDecisions({ decision: 'DISPOSE', zone, size: DISPOSED_PREVIEW_SIZE }, { staleTime: 0 })
   const total = query.data?.totalElements
 
   return (

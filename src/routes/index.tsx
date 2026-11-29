@@ -6,6 +6,8 @@ import ScanCreatePage from '@/pages/scan/ScanCreatePage'
 import ScanDetailPage from '@/pages/scan/ScanDetailPage'
 import ScanListPage from '@/pages/scan/ScanListPage'
 import SettingsPage from '@/pages/settings/SettingsPage'
+import MyPage from '@/pages/me/MyPage'
+import LibrarianRequestsPage from '@/pages/me/LibrarianRequestsPage'
 import SessionShelfDetailPage from '@/pages/shelf/SessionShelfDetailPage'
 import SessionShelfMapPage from '@/pages/shelf/SessionShelfMapPage'
 import ShelfDetailPage from '@/pages/shelf/ShelfDetailPage'
@@ -15,7 +17,7 @@ import OnboardingPage from '@/pages/onboarding/OnboardingPage'
 import LoginPage from '@/pages/auth/LoginPage'
 import SignupPage from '@/pages/auth/SignupPage'
 import SignupCompletePage from '@/pages/auth/SignupCompletePage'
-import { hasSeenOnboarding } from '@/utils/onboarding'
+import { mainEntryRedirect } from '@/auth/guard'
 
 export const router = createBrowserRouter([
   { path: '/splash', element: <SplashPage /> },
@@ -26,7 +28,10 @@ export const router = createBrowserRouter([
   {
     path: '/',
     element: <MainLayout />,
-    loader: () => (hasSeenOnboarding() ? null : redirect('/splash')),
+    loader: () => {
+      const to = mainEntryRedirect()
+      return to ? redirect(to) : null
+    },
     children: [
       { index: true, element: <HomePage /> },
       { path: 'scan', element: <ScanListPage /> },
@@ -37,6 +42,8 @@ export const router = createBrowserRouter([
       { path: 'shelf', element: <ShelfMapPage /> },
       { path: 'shelf/:shelfId', element: <ShelfDetailPage /> },
       { path: 'settings', element: <SettingsPage /> },
+      { path: 'me', element: <MyPage /> },
+      { path: 'me/librarian-requests', element: <LibrarianRequestsPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

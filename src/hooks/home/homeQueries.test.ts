@@ -1,11 +1,10 @@
 import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getDisposalCandidates, getMissingCandidates } from '@/api/scanResults'
-import { invalidateAfterCreate } from '@/hooks/scan/invalidate'
 import { scanKeys } from '@/hooks/scan/queryKeys'
 import { SEED_SESSION_IDS } from '@/mocks/scan/seed'
 import { resetScanStore } from '@/mocks/scan/store'
-import { disposalCountQueryOptions, homeKeys, missingCountQueryOptions, openSessionsQueryOptions } from './homeQueries'
+import { disposalCountQueryOptions, homeKeys, homeSessionsQueryOptions, missingCountQueryOptions } from './homeQueries'
 
 const { COMPLETED_LATEST, VISION_WAITING } = SEED_SESSION_IDS
 let client: QueryClient
@@ -17,34 +16,24 @@ beforeEach(() => {
 
 afterEach(() => client.clear())
 
-const startsWith = (key: readonly unknown[], prefix: readonly unknown[]) =>
-  prefix.every((part, i) => JSON.stringify(key[i]) === JSON.stringify(part))
-
 describe('홈 쿼리 키', () => {
-  it('기존 장서점검 무효화 접두사 아래에 있다', () => {
-    expect(startsWith(homeKeys.openSessions(), scanKeys.sessionLists())).toBe(true)
-    expect(startsWith(homeKeys.missingCount(5), scanKeys.sessionMissingCandidates(5))).toBe(true)
-    expect(startsWith(homeKeys.disposalSummary(5), scanKeys.allDisposalCandidates())).toBe(true)
-  })
-
-  it('같은 접두사의 다른 조회(무한 목록, 전체 목록)와 키가 겹치지 않는다', () => {
+  it('홈 키는 모두 home 아래에 있어 Mock을 쓰는 장서점검 화면의 캐시와 섞이지 않는다', () => {
     const keys = [
+      homeKeys.rooms(),
+      homeKeys.sessions(['COMPLETED']),
+      homeKeys.analysis(5),
+      homeKeys.reviewSummary(5),
       homeKeys.missingCount(5),
-      scanKeys.missingCandidates(5),
-      scanKeys.allMissingCandidates(5),
-      homeKeys.disposalSummary(5),
-      scanKeys.disposalCandidates(5),
-      scanKeys.disposalCandidatesByShelf(5),
-      homeKeys.openSessions(),
-      scanKeys.completedSessions(),
-    ].map((key) => JSON.stringify(key))
-    expect(new Set(keys).size).toBe(keys.length)
+      homeKeys.disposalCount(5),
+    ]
+    for (const key of keys) expect(key[0]).toBe('home')
+    expect(scanKeys.rooms()[0]).toBe('scan')
   })
 })
 
-describe('홈 조회', () => {
+describe('홈 조회 (mock 모드)', () => {
   it('진행 중 회차는 IN_PROGRESS·REVIEW 회차만 모두 가져온다', async () => {
-    const sessions = await client.fetchQuery(openSessionsQueryOptions())
+    const sessions = await client.fetchQuery(homeSessionsQueryOptions(['IN_PROGRESS', 'REVIEW']))
     expect(sessions.length).toBeGreaterThan(0)
     expect(sessions.every((s) => s.status === 'IN_PROGRESS' || s.status === 'REVIEW')).toBe(true)
     expect(sessions.map((s) => s.id)).toContain(VISION_WAITING)
@@ -63,9 +52,8 @@ describe('홈 조회', () => {
     expect(disposalCountQueryOptions(Number.NaN).enabled).toBe(false)
   })
 
-  it('회차를 만들면 진행 중 회차 캐시가 무효화된다', async () => {
-    await client.fetchQuery(openSessionsQueryOptions())
-    await invalidateAfterCreate(client)
-    expect(client.getQueryState(homeKeys.openSessions())?.isInvalidated).toBe(true)
+  it('홈 조회는 다른 화면에서 바뀐 내용을 반영하도록 매번 새로 불러온다', () => {
+    expect(homeSessionsQueryOptions(['COMPLETED']).staleTime).toBe(0)
+    expect(missingCountQueryOptions(1).staleTime).toBe(0)
   })
 })

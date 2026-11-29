@@ -5,8 +5,10 @@ import { CRITERION_LABEL, formatNumber, previewDeltaText, signed, type DraftChan
 
 interface SettingsSaveDialogProps {
   changes: DraftChanges
-  /** 예상 폐기 후보 수. 산출하지 못했으면 null */
+  /** 예상 폐기 후보 수. 아직 계산 중이거나 산출할 수 없으면 null */
   preview: { current: number; next: number } | null
+  /** 예상 폐기 후보를 산출할 수 없는 사유(회차 없음, 조회 실패). 계산 중이면 null */
+  previewUnavailable: string | null
   /** 저장 요청 진행 중: 닫기와 버튼을 모두 막는다. */
   pending: boolean
   errorText: string | null
@@ -15,7 +17,7 @@ interface SettingsSaveDialogProps {
 }
 
 /** 기준 변경 저장 확인 모달. 열려 있는 동안만 렌더링한다. 브라우저 기본 dialog가 포커스 가두기를 맡는다. */
-export default function SettingsSaveDialog({ changes, preview, pending, errorText, onCancel, onConfirm }: SettingsSaveDialogProps) {
+export default function SettingsSaveDialog({ changes, preview, previewUnavailable, pending, errorText, onCancel, onConfirm }: SettingsSaveDialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   const descId = useId()
@@ -82,7 +84,7 @@ export default function SettingsSaveDialog({ changes, preview, pending, errorTex
                 <strong className={preview.current === preview.next ? 'st-minus' : 'st-warn'}>{previewDeltaText(preview.current, preview.next)}</strong>
               </>
             ) : (
-              '산출 불가'
+              (previewUnavailable ?? '확인 중')
             )}
           </dd>
         </div>
