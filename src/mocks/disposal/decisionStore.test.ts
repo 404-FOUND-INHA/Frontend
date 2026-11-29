@@ -48,11 +48,12 @@ describe('폐기 조치 조회', () => {
     expect(page.content).toHaveLength(2)
     expect(store().list(data, { size: 0 }).size).toBe(1)
     expect(store().list(data, { size: 500 }).size).toBe(100)
+    expect(store().list(data, { page: -1 }).page).toBe(0)
   })
 
   it.each([
     [{ decision: 'DELETE' as DisposalDecision }, 'decision'],
-    [{ page: -1 }, 'page'],
+    [{ page: 0.5 }, 'page'],
     [{ size: 1.5 }, 'size'],
   ])('잘못된 조건 %o는 COMMON_001이다', (params, field) => {
     let error: unknown

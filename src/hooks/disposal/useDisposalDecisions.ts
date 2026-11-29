@@ -22,6 +22,6 @@ export const disposalDecisionsQueryOptions = (params?: DisposalDecisionListParam
 }
 
 /** 폐기 조치 기록 한 페이지(최근 조치 순) */
-export function useDisposalDecisions(params?: DisposalDecisionListParams) {
-  return useQuery(disposalDecisionsQueryOptions(params))
+export function useDisposalDecisions(params?: DisposalDecisionListParams, options: { staleTime?: number } = {}) {
+  return useQuery({ ...disposalDecisionsQueryOptions(params), ...options })
 }
