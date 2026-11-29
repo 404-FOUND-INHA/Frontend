@@ -1,4 +1,5 @@
 import { ANALYSIS_STATUS_LABEL, STATUS_REASON_LABEL } from '@/pages/scan/scanAnalysisView'
+import type { Source } from '../shelfMapModel'
 import type { ShelfMapStatus } from '../shelfMapText'
 import type { ExpectedPosition } from './missingPosition'
 import type { ShelfBook, ShelfBookStatus } from './shelfDetailModel'
@@ -34,6 +35,16 @@ export function expectedPositionText({ previous, next }: ExpectedPosition): stri
   if (!previous) return '첫 번째 정상 기준 도서 앞'
   if (!next) return '마지막 정상 기준 도서 뒤'
   return `${previous.book.callNumber} 다음, ${next.book.callNumber} 앞`
+}
+
+/**
+ * 예상 위치를 아직 판단하지 못한 까닭. 판단을 마쳐 추정할 수 없는 후보에는 쓰지 않는다.
+ * observations는 서가의 관측 목록, reviews는 사서 검토 결과의 조회 상태다.
+ */
+export function pendingPositionText(observations: Source<unknown>['status'], reviews: Source<unknown>['status']): string {
+  if (observations === 'error' || reviews === 'error') return '위치 정보 조회 실패'
+  if (observations === 'loading' || reviews === 'loading') return '위치 확인 중'
+  return '위치 판단 보류'
 }
 
 export interface CardContext {

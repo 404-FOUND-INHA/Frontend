@@ -5,7 +5,7 @@ import { scanPaths } from '@/pages/scan/scanPaths'
 import ShelfDetailLayout from './ShelfDetailLayout'
 import ShelfDetailView from './detail/ShelfDetailView'
 import { sessionDateText } from './shelfMapText'
-import { isFromMap } from './shelfPaths'
+import { isFromMap, sessionDetailBackPath } from './shelfPaths'
 
 const BODY_MESSAGE = {
   invalid: '올바르지 않은 회차 주소입니다',
@@ -34,7 +34,7 @@ export default function SessionShelfDetailPage() {
 
   const handleBack = () => {
     if (isFromMap(location.state)) navigate(-1)
-    else navigate(id === null ? scanPaths.list : scanPaths.shelfMap(id), { replace: true })
+    else navigate(sessionDetailBackPath(id, view.body === 'notFound'), { replace: true })
   }
 
   return (

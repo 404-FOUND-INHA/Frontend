@@ -7,6 +7,7 @@ import ShelfViewer from './ShelfViewer'
 import { BookInfoCard, DisposalList, ExpectedBookCard, MissingList, UnlocatedList, type Step } from './ShelfSheets'
 import { cycleNext, neighborOf } from './sceneView'
 import type { ShelfBook, ShelfDetailModel } from './shelfDetailModel'
+import { pendingPositionText } from './shelfDetailText'
 import { browseOrder, type BrowseTarget } from './shelfLayout'
 import { useShelfDetail } from './useShelfDetail'
 import './shelfDetail.css'
@@ -221,6 +222,8 @@ function ShelfDetailBoard({
           <MissingList
             candidates={model.missing}
             expected={model.expected}
+            unlocated={model.unlocated}
+            pendingText={pendingPositionText(model.observationStatus, status.reviews)}
             onShow={jumpToExpected}
             onClose={() => setPanel(null)}
           />

@@ -90,8 +90,9 @@ export function isFitView({ zoom, x, y }: SceneView, stage: Stage): boolean {
 /**
  * 서가의 중심이 화면 중심에서 서가 절반보다 멀어지지 않게 한다(서가를 잃어버리지 않는다).
  * 긴 서가를 기본 배율보다 줄이면 가로 한계를 좁혀, 양끝까지는 갈 수 있으면서 전체 보기에서 가운데에 오게 한다.
+ * 위치만 바꾸며, 한계 안의 위치와 배율·각도는 그대로다.
  */
-function clampPan(view: SceneView, stage: Stage): SceneView {
+export function clampPan(view: SceneView, stage: Stage): SceneView {
   const { width, height } = shelfSize(stage)
   const half = (width * view.zoom) / 2
   const fit = fitZoom(stage)

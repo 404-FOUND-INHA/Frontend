@@ -6,6 +6,7 @@ import {
   MAX_SCENE_ZOOM,
   YAW_LIMIT,
   caseSize,
+  clampPan,
   cycleNext,
   fitView,
   fitZoom,
@@ -152,6 +153,45 @@ describe('본문의 표시 영역', () => {
 
   it('책이 최소 길이보다 낮으면 책 높이만큼만 확보한다', () => {
     expect(revealScroll({ ...book, bottom: book.top + 20 }, { top: -154, bottom: 40 }, view)).toBe(57 + 20 - 40)
+  })
+})
+
+describe('화면 크기가 바뀐 뒤의 위치', () => {
+  const long = { width: 390, height: 580, booksWidth: 1260 }
+  const landscape = { width: 428, height: 300, booksWidth: 1260 }
+  const smaller = { width: 320, height: 300, booksWidth: 1260 }
+  /** 확대해 한쪽 모서리까지 옮긴 3D 보기 */
+  const corner = panView(zoomView({ ...INITIAL_VIEW, yaw: 20, pitch: 12 }, 3.842, long), 9_999, -9_999, long)
+
+  it.each([
+    ['가로 화면', landscape],
+    ['작은 화면', smaller],
+  ])('%s의 한계를 벗어난 좌표만 한계까지 옮기고 배율과 각도는 둔다', (_label, stage) => {
+    const clamped = clampPan(corner, stage)
+    const { width, height } = shelfSize(stage)
+
+    expect(Math.abs(corner.y)).toBeGreaterThan((height * corner.zoom) / 2)
+    expect(clamped.y).toBeCloseTo((-height * corner.zoom) / 2)
+    expect(Math.abs(clamped.x)).toBeLessThanOrEqual((width * corner.zoom) / 2 + 1e-6)
+    expect(clamped).toMatchObject({ zoom: corner.zoom, yaw: 20, pitch: 12 })
+  })
+
+  it('한계 안의 위치는 크기가 바뀌어도 그대로다', () => {
+    const inside = panView(zoomView(FLAT_VIEW, 2, long), 120, 40, long)
+    expect(clampPan(inside, landscape)).toEqual(inside)
+    expect(clampPan(inside, long)).toEqual(inside)
+  })
+
+  it.each([long, landscape, smaller])('처음 보기와 전체 보기는 이미 한계 안이다', (stage) => {
+    expect(clampPan(homeView('2d', stage), stage)).toEqual(homeView('2d', stage))
+    expect(clampPan(fitView('3d', stage), stage)).toEqual(fitView('3d', stage))
+  })
+
+  it('화면이 넓어져 최소 배율보다 작아진 보기는 배율을 두고 가운데에 둔다', () => {
+    const narrow = fitView('2d', smaller)
+    const wide = { ...smaller, width: 900 }
+    expect(narrow.zoom).toBeLessThan(fitZoom(wide))
+    expect(clampPan({ ...narrow, x: 50 }, wide)).toMatchObject({ zoom: narrow.zoom, x: 0 })
   })
 })
 

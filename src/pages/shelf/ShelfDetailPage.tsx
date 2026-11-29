@@ -123,8 +123,8 @@ export default function ShelfDetailPage() {
   }
 
   const session = basis.status === 'ready' ? basis.session : null
-  // 그사이 새 회차가 확정됐으면 기준 회차를 최근 점검이라고 하지 않는다.
-  const isLatest = session !== null && latest.data?.id === session.id
+  // 그사이 새 회차가 확정됐거나, 최근 회차를 확인하지 못하면 기준 회차를 최근 점검이라고 하지 않는다.
+  const isLatest = session !== null && !latest.isError && latest.data?.id === session.id
   const dateText =
     basis.status !== 'ready'
       ? BASIS_DATE_TEXT[basis.status]

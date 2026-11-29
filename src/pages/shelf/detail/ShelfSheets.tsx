@@ -281,13 +281,18 @@ interface MissingListProps {
   candidates: MissingCandidateResponse[]
   /** 예상 위치를 추정한 후보. 이 후보만 위치를 볼 수 있다. */
   expected?: readonly ExpectedPosition[]
+  /** 판단을 마쳤지만 예상 위치를 추정할 수 없는 후보. 아직 판단하지 못했으면 null */
+  unlocated: readonly MissingCandidateResponse[] | null
+  /** 위의 두 목록에 없는 종결되지 않은 후보에 보여 줄 까닭 */
+  pendingText: string
   onShow?: (candidateId: number) => void
   onClose: () => void
 }
 
-export function MissingList({ candidates, expected = [], onShow, onClose }: MissingListProps) {
+export function MissingList({ candidates, expected = [], unlocated, pendingText, onShow, onClose }: MissingListProps) {
   const title = `${MARKER_LABEL.missing} ${candidates.length}권`
   const located = new Set(expected.map(({ candidate }) => candidate.candidateId))
+  const unestimable = new Set(unlocated?.map(({ candidateId }) => candidateId))
   return (
     <Sheet label={title} onClose={onClose} head={<h3 className="shelf-list-title">{title}</h3>}>
       <p className="shelf-list-note">이 서가가 정상 배치 서가인데 발견하지 못한 도서입니다.</p>
@@ -304,7 +309,9 @@ export function MissingList({ candidates, expected = [], onShow, onClose }: Miss
                   위치 보기
                 </button>
               ) : (
-                !CLOSED_STATUSES.has(status) && <span>위치 추정 불가</span>
+                !CLOSED_STATUSES.has(status) && (
+                  <span>{unestimable.has(candidateId) ? '위치 추정 불가' : pendingText}</span>
+                )
               )}
             </div>
           </li>

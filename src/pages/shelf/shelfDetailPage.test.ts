@@ -22,10 +22,10 @@ import ShelfDetailPage from './ShelfDetailPage'
 import ShelfSummaryCard from './ShelfSummaryCard'
 import { BookInfoCard, DisposalList, ExpectedBookCard, MissingList } from './detail/ShelfSheets'
 import type { ShelfBook, ShelfDetailModel } from './detail/shelfDetailModel'
-import { bookCardView, disposalText, type CardContext } from './detail/shelfDetailText'
+import { bookCardView, disposalText, pendingPositionText, type CardContext } from './detail/shelfDetailText'
 import { useShelfDetail } from './detail/useShelfDetail'
 import type { ShelfMapEntry } from './shelfMapModel'
-import { FROM_MAP_STATE, isFromMap, shelfPaths } from './shelfPaths'
+import { FROM_MAP_STATE, isFromMap, sessionDetailBackPath, shelfPaths } from './shelfPaths'
 
 // 서가 상세 화면을 정적 마크업으로 렌더링해 진입 경로, 기준 회차, 상태별 화면과 카드를 확인한다.
 // 2D·3D 전환, 회전·이동·확대와 눌러서 고르는 조작은 브라우저에서 확인한다.
@@ -105,6 +105,34 @@ describe('진입 경로와 기준 회차', () => {
     expect(shelfPaths.map('가 나')).toBe(`/shelf?zone=${encodeURIComponent('가 나')}`)
     expect([getActiveNavKey('/shelf/3'), getActiveNavKey('/scan/5/shelf-map/3')]).toEqual(['shelf', 'scan'])
     expect([isFromMap(FROM_MAP_STATE), isFromMap(null), isFromMap({ fromDetail: true })]).toEqual([true, false, false])
+  })
+
+  it.each<[number | null, boolean, string]>([
+    [5, false, '/scan/5/shelf-map'],
+    [99_999, true, '/scan'],
+    [null, false, '/scan'],
+  ])('주소로 들어온 회차 %s의 상세(없는 회차 %s)는 %s로 돌아간다', (sessionId, notFound, path) => {
+    expect(sessionDetailBackPath(sessionId, notFound)).toBe(path)
+  })
+
+  it.each([
+    ['주소에 회차가 있는 상세', '?session=5'],
+    ['주소에 회차가 없는 상세', ''],
+  ])('%s는 최근 회차를 다시 확인하지 못하면 받아 둔 결과를 최근 점검이라 하지 않고 확정일로 쓴다', async (_label, query) => {
+    const shelf = await load('A-02', 5)
+    expect(textOf(renderTab(shelf.id, query))).toContain('최근 점검: 2026.06.20')
+
+    vi.spyOn(getScanStore(), 'getSessions').mockImplementation(() => {
+      throw new Error('실패')
+    })
+    await client.refetchQueries({ queryKey: completedSessionsQueryOptions().queryKey })
+    const text = textOf(renderTab(shelf.id, query))
+
+    expect(text).toContain('확정일: 2026.06.20')
+    expect(text).not.toContain('최근 점검:')
+    // 받아 둔 서가는 계속 보여 준다. 최근 회차로 기준을 정하는 상세는 기존대로 실패도 알린다.
+    expect(text).toContain('A-02 서가')
+    expect(text.includes('최근 점검 회차')).toBe(query === '')
   })
 
   it('배치도의 요약 카드는 상세보기로 이동한다', () => {
@@ -320,6 +348,8 @@ describe('소재불명 예상 위치', () => {
       createElement(MissingList, {
         candidates: [located, of(2, 'NOT_FOUND', '추정 못 한 도서'), of(3, 'FOUND', '찾은 도서')],
         expected: [{ candidate: located, previous: reference, next: reference }],
+        unlocated: [of(2, 'NOT_FOUND', '추정 못 한 도서')],
+        pendingText: '위치 판단 보류',
         onShow: () => {},
         onClose: () => {},
       }),
@@ -331,6 +361,39 @@ describe('소재불명 예상 위치', () => {
     expect(items[1]).not.toContain('위치 보기')
     expect(textOf(`<li${items[2]}`)).not.toMatch(/위치 보기|위치 추정 불가/)
     expect(textOf(html)).toContain('소재불명 3권')
+  })
+
+  it.each([
+    ['loading', 'ready', '위치 확인 중'],
+    ['ready', 'loading', '위치 확인 중'],
+    ['error', 'ready', '위치 정보 조회 실패'],
+    ['ready', 'error', '위치 정보 조회 실패'],
+    ['loading', 'error', '위치 정보 조회 실패'],
+    ['ready', 'ready', '위치 판단 보류'],
+    ['notProduced', 'ready', '위치 판단 보류'],
+  ] as const)('관측 %s, 검토 %s이면 판단하지 못한 후보는 "%s"이다', (observations, reviews, text) => {
+    expect(pendingPositionText(observations, reviews)).toBe(text)
+  })
+
+  it('판단 전의 후보는 추정 불가라 하지 않고, 추정한 후보와 종결 후보의 표시는 그대로다', () => {
+    const base = getScanStore().getMissingCandidates(5, { size: 100 }).content[0]
+    const of = (candidateId: number, status: MissingCandidateStatus) => ({ ...base, candidateId, status })
+    const reference = { observationId: 1, book: base.book }
+    const html = render(
+      createElement(MissingList, {
+        candidates: [of(1, 'PENDING'), of(2, 'NOT_FOUND'), of(3, 'RESOLVED')],
+        expected: [{ candidate: of(1, 'PENDING'), previous: reference, next: null }],
+        unlocated: null,
+        pendingText: '위치 확인 중',
+        onClose: () => {},
+      }),
+    )
+    const items = html.split('<li').slice(1).map((item) => textOf(`<li${item}`))
+
+    expect(items[0]).toContain('위치 보기')
+    expect(items[1]).toContain('위치 확인 중')
+    expect(items[2]).not.toMatch(/위치/)
+    expect(textOf(html)).not.toContain('위치 추정 불가')
   })
 })
 
@@ -613,7 +676,7 @@ describe('도서 정보 카드', () => {
 
   it('후보 목록은 소재불명 도서와 폐기 검토 도서를 읽기 전용으로 보여 준다', async () => {
     const { missing, disposal } = await booksOf(5, 'A-02')
-    const missingText = textOf(render(createElement(MissingList, { candidates: missing!, onClose: () => {} })))
+    const missingText = textOf(render(createElement(MissingList, { candidates: missing!, unlocated: null, pendingText: '', onClose: () => {} })))
     expect(missingText).toContain(`소재불명 1권`)
     expect(missingText).toContain(`${missing![0].book.title}`)
     expect(missingText).toContain('확인 전')

@@ -11,6 +11,10 @@ export const shelfPaths = {
   sessionDetail: (sessionId: number, shelfId: number) => `${scanPaths.shelfMap(sessionId)}/${shelfId}`,
 }
 
+/** 주소로 직접 들어온 회차 서가 상세에서 돌아갈 곳. 회차를 알 수 없거나 없는 회차면 점검 목록이다. */
+export const sessionDetailBackPath = (sessionId: number | null, notFound: boolean) =>
+  sessionId === null || notFound ? scanPaths.list : scanPaths.shelfMap(sessionId)
+
 // 배치도에서 들어왔으면 상세의 뒤로가기가 이전 배치도로 돌아간다.
 export const FROM_MAP_STATE = { fromMap: true } as const
 

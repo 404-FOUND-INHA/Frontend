@@ -13,6 +13,7 @@ import type { ExpectedPosition } from './missingPosition'
 import {
   MAX_SCENE_ZOOM,
   ZOOM_STEP,
+  clampPan,
   fitView,
   fitZoom,
   homeView,
@@ -90,9 +91,14 @@ export default function ShelfViewer({
   const [mode, setMode] = useState<Mode>('rotate')
   const { booksWidth } = scene
   const area: Stage = useMemo(() => ({ ...stage, booksWidth }), [stage, booksWidth])
-  const view = useMemo(() => moved ?? homeView(dimension, area), [moved, dimension, area])
+  /** 화면 크기가 바뀌어 한계를 벗어난 위치는 지금의 한계 안으로 옮겨 보여 준다. */
+  const view = useMemo(
+    () => (moved ? clampPan(moved, area) : homeView(dimension, area)),
+    [moved, dimension, area],
+  )
+  // 이어지는 조작은 보이는 위치에서 시작한다.
   const change = (next: (view: SceneView) => SceneView) =>
-    setView((old) => next(old ?? homeView(dimension, area)))
+    setView((old) => next(old ? clampPan(old, area) : homeView(dimension, area)))
   const flat = dimension === '2d'
   /** 한 손가락 끌기가 하는 일. 2D에는 회전이 없다. */
   const dragMode: Mode = flat ? 'move' : mode
