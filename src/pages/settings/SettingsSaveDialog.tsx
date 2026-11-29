@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef } from 'react'
 import { SyncCheckIcon } from '@/components/common/icons'
 import { handleDialogCancel, handleDialogClose } from '@/pages/scan/scanReviewView'
-import { CRITERION_LABEL, previewDeltaText, signed, type DraftChanges } from './settingsView'
+import { CRITERION_LABEL, formatNumber, previewDeltaText, signed, type DraftChanges } from './settingsView'
 
 interface SettingsSaveDialogProps {
   changes: DraftChanges
@@ -55,7 +55,7 @@ export default function SettingsSaveDialog({ changes, preview, pending, errorTex
           <div>
             <dt>기준 점수</dt>
             <dd>
-              {threshold.from}점 → <strong>{threshold.to}점</strong>{' '}
+              {formatNumber(threshold.from)}점 → <strong>{formatNumber(threshold.to)}점</strong>{' '}
               <span className="st-chip-delta">({signed(threshold.to - threshold.from, '점')})</span>
             </dd>
           </div>

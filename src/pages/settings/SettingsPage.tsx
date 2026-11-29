@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useId, useState, type CSSProperties, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Page from '@/components/common/Page'
 import {
@@ -24,7 +24,9 @@ import {
   countDisposalCandidates,
   diffDraft,
   formatConfiguredDate,
+  formatNumber,
   isSameDraft,
+  percentToWeight,
   previewDeltaText,
   saveButtonState,
   saveErrorText,
@@ -32,6 +34,7 @@ import {
   toRequest,
   weightSum,
   weightSumLabel,
+  weightToPercent,
   type SettingsDraft,
 } from './settingsView'
 import './settings.css'
@@ -89,6 +92,7 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
   const [lastEdited, setLastEdited] = useState<CriterionType | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
+  const sumErrorId = useId()
   const mutation = useUpdateEvaluationSettings()
   const previewQuery = useDisposalPreviewScores()
 
@@ -107,9 +111,9 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
     setSavedNotice(null)
   }
   const setThreshold = (value: number) => update({ ...draft, threshold: value })
-  const setWeight = (type: CriterionType, value: number) => {
+  const setWeight = (type: CriterionType, percent: number) => {
     setLastEdited(type)
-    update({ ...draft, weights: { ...draft.weights, [type]: value } })
+    update({ ...draft, weights: { ...draft.weights, [type]: percentToWeight(percent) } })
   }
   const resetToDefault = () => {
     setLastEdited(null)
@@ -167,9 +171,10 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
               기준 점수
             </h2>
             <span className="st-value-chip">
-              <strong>{draft.threshold}</strong> 점
+              <strong>{formatNumber(draft.threshold)}</strong> 점
             </span>
           </div>
+          {/* 슬라이더는 1점 단위로 움직인다. 조회한 값이 소수(예: 62.5)이면 손잡이만 가까운 눈금에 놓이고, 건드리기 전까지 값은 그대로다. */}
           <input
             type="range"
             className="st-range"
@@ -179,7 +184,7 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
             value={draft.threshold}
             style={fill(draft.threshold)}
             aria-labelledby="st-threshold-title"
-            aria-valuetext={`${draft.threshold}점`}
+            aria-valuetext={`${formatNumber(draft.threshold)}점`}
             onChange={(e) => setThreshold(Number(e.target.value))}
           />
           <div className="st-scale" aria-hidden="true">
@@ -201,7 +206,7 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
             </span>
           </div>
           {!sumLabel.ok && (
-            <p className="st-alert" role="alert">
+            <p id={sumErrorId} className="st-alert" role="alert">
               <AlertTriangleIcon size={18} />
               가중치 합계가 100%가 되도록 조정해 주세요.
             </p>
@@ -209,7 +214,7 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
           <ul className="st-weights">
             {CRITERION_TYPES.map((type) => {
               const { name, hint } = CRITERION_LABEL[type]
-              const value = draft.weights[type]
+              const value = weightToPercent(draft.weights[type])
               const id = `st-weight-${type}`
               const highlighted = !sumLabel.ok && lastEdited === type
               return (
@@ -219,7 +224,7 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
                       {name} <span className="st-weight-hint">({hint})</span>
                     </label>
                     <span className="st-weight-value">
-                      <strong>{value}</strong>%
+                      <strong>{formatNumber(value)}</strong>%
                     </span>
                   </div>
                   <input
@@ -231,7 +236,10 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
                     step={5}
                     value={value}
                     style={fill(value)}
-                    aria-valuetext={`${value}%`}
+                    aria-valuetext={`${formatNumber(value)}%`}
+                    // 합계 오류는 개별 입력이 아니라 입력 전체의 상태이므로 모든 가중치 입력에 같은 안내를 연결한다.
+                    aria-invalid={sumLabel.ok ? undefined : true}
+                    aria-describedby={sumLabel.ok ? undefined : sumErrorId}
                     onChange={(e) => setWeight(type, Number(e.target.value))}
                   />
                 </li>
