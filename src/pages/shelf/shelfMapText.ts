@@ -69,28 +69,40 @@ function unknownCandidateTexts({ disposal }: ShelfMapEntry, status: ShelfMapStat
   return texts
 }
 
+/** 폐기 검토 후보와 겹치는지 확인하지 못해 정상 건수를 말할 수 없으면 알린다. */
+function pendingNormalText({ normal }: ShelfMapEntry): string | null {
+  if (normal === 'loading') return '정상 확인 중'
+  return normal === 'error' || normal === 'mismatch' ? '정상 확인 불가' : null
+}
+
 /**
- * 선택한 서가의 요약: 점검 상태와 0건이 아닌 분류의 건수(정상 포함). 알 수 없는 분류는 0건으로 읽히지 않게 짧게
- * 알리고, 쓸 것이 없는 서가는 판정 보류다.
+ * 선택한 서가의 요약: 점검 상태와 0건이 아닌 분류의 건수. 정상은 폐기 검토 후보가 아닌 정상 관측의 건수다.
+ * 알 수 없는 분류는 0건으로 읽히지 않게 짧게 알리고, 쓸 것이 없는 서가는 판정 보류다.
  */
 export function shelfSummary(entry: ShelfMapEntry, status: ShelfMapStatus): SummaryItem[] {
   const counts = [
-    ['normal', entry.counts?.normal, '건'],
+    ['normal', typeof entry.normal === 'number' ? entry.normal : 0, '건'],
     ['misplaced', entry.counts?.misplaced, '건'],
     ['reviewRequired', entry.counts?.reviewRequired, '건'],
     ['missing', entry.missing?.total, '권'],
     ['disposal', entry.disposal, '권'],
   ] as const
   const state = inspectionText(entry, status)
+  const pendingNormal = pendingNormalText(entry)
   const unknown = [
     unconfirmedText(entry, status),
     ...(entry.inspection === 'noSession' ? [] : unknownCandidateTexts(entry, status)),
   ].filter((text) => text !== null)
   const items: SummaryItem[] = [
     ...(state ? [{ text: state }] : []),
+    ...(pendingNormal ? [{ text: pendingNormal }] : []),
     ...counts.flatMap(([marker, count, unit]) =>
       count ? [{ marker, text: `${MARKER_LABEL[marker]} ${count}${unit}` }] : [],
     ),
+    // 이 서가에서 정상으로 관측했지만 지금은 다른 서가의 후보인 도서. 이 서가의 폐기 검토 표시나 건수에는 넣지 않는다.
+    ...(entry.movedCandidates
+      ? [{ text: `다른 서가 소속 ${MARKER_LABEL.disposal} ${entry.movedCandidates}권` }]
+      : []),
     ...[...new Set(unknown)].filter((text) => text !== state).map((text) => ({ text })),
   ]
   return items.length > 0 ? items : [{ text: '판정 보류' }]

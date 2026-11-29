@@ -35,10 +35,20 @@ function detailOf(
     overrides
   const reviews = overrides.reviews ?? ready(store.getReviews(sessionId, { size: 100 }).items.content)
   const finalized = completed
-  const map = buildShelfMapModel({ shelves, analysis, reviews, finalized, missing, disposal, evaluation })
   const target = analysis.data.shelves.find((s) => s.shelfId === shelfId)
   const observations =
-    target?.scanStatus === 'RESULT_RECEIVED' ? ready(store.getShelfObservations(sessionId, shelfId)) : NOT_PRODUCED
+    rest.observations ??
+    (target?.scanStatus === 'RESULT_RECEIVED' ? ready(store.getShelfObservations(sessionId, shelfId)) : NOT_PRODUCED)
+  const map = buildShelfMapModel({
+    shelves,
+    analysis,
+    reviews,
+    finalized,
+    missing,
+    disposal,
+    evaluation,
+    observations: new Map([[shelfId, observations]]),
+  })
   const model = buildShelfDetail(map, 'loading', shelfId, {
     observations,
     reviews,
@@ -116,6 +126,8 @@ describe('시드 전체의 정합성', () => {
           }).toEqual(entry.counts)
           expect(count('UNCONFIRMED')).toBe(0)
           if (session.status === 'COMPLETED') expect(count('REVIEW_REQUIRED')).toBe(0)
+          // 요약의 정상 건수는 서가에 폐기 검토 표시 없이 놓인 정상 도서의 수다.
+          expect(entry.normal).toBe(books!.filter((b) => b.status === 'NORMAL' && b.disposalCandidate !== true).length)
           checked += 1
         } else expect([books, unshown]).toEqual([null, null])
 

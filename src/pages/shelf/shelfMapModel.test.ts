@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { ApiError, ERROR_CODE } from '@/api/ApiError'
 import { SEED_SESSION_IDS, createSeedData } from '@/mocks/scan/seed'
 import { createScanStore } from '@/mocks/scan/store'
-import type { AnalysisCounts, ScanAnalysisResponse } from '@/types/scan/analysis'
+import type { AnalysisCounts, ObservationItem, ScanAnalysisResponse, ShelfObservationsResponse } from '@/types/scan/analysis'
 import type { EvaluationSummary, ShelfCandidatesResponse } from '@/types/scan/evaluation'
 import type { MissingCandidateResponse, MissingCandidateStatus } from '@/types/scan/missingCandidate'
 import type { ReviewFinalStatus, ReviewItem } from '@/types/scan/review'
@@ -11,6 +11,7 @@ import type { ShelfResponse } from '@/types/scan/shelf'
 import {
   NOT_PRODUCED,
   buildShelfMapModel,
+  observationShelfIds,
   toSource,
   type ReadySource,
   type ShelfMapSources,
@@ -54,12 +55,14 @@ const reviewsOf = (shelfId: number, ...results: (ReviewFinalStatus | null)[]) =>
 const candidates = (...items: [expectedShelfId: number | null, status?: MissingCandidateStatus][]) =>
   items.map(([expectedShelfId, status = 'PENDING']) => ({ expectedShelfId, status }) as MissingCandidateResponse)
 
+/** 서가별 후보. 도서 ID는 서가마다 서로 다르게 만들어 아래의 관측 도서와 겹치지 않는다. */
 const byShelf = (...groups: [shelfId: number | null, count: number][]) =>
   ({
     totalCandidates: groups.reduce((sum, [, count]) => sum + count, 0),
-    shelves: groups.map(([shelfId, candidateCount]) => ({
+    shelves: groups.map(([shelfId, candidateCount], index) => ({
       shelf: shelfId === null ? null : { shelfId },
       candidateCount,
+      books: Array.from({ length: candidateCount }, (_, book) => ({ bookId: 9000 + index * 100 + book })),
     })),
   }) as ShelfCandidatesResponse
 
@@ -70,6 +73,13 @@ const summary = (total: number, notEvaluable = 0): EvaluationSummary => ({
   notEvaluable,
 })
 
+/** 후보 목록과 같은 시점의 평가 현황: 폐기 검토 수가 후보 수와 같고 평가 불가가 없다. */
+const summaryFor = (disposal: ShelfMapSources['disposal'] | undefined): EvaluationSummary => {
+  const candidates = disposal?.status === 'ready' ? disposal.data.totalCandidates : 0
+  const total = Math.max(3, candidates)
+  return { total, disposalReview: candidates, keep: total - candidates, notEvaluable: 0 }
+}
+
 /** 서가 1: 관측 3건 모두 정상, 후보 없음, 평가 불가 없음 */
 const clean = (overrides: Partial<ShelfMapSources> = {}): ShelfMapSources => ({
   shelves: ready([shelf(1)]),
@@ -78,7 +88,8 @@ const clean = (overrides: Partial<ShelfMapSources> = {}): ShelfMapSources => ({
   finalized: true,
   missing: ready(candidates()),
   disposal: ready(byShelf()),
-  evaluation: ready(summary(3)),
+  evaluation: ready(summaryFor(overrides.disposal)),
+  observations: new Map(),
   ...overrides,
 })
 
@@ -430,6 +441,7 @@ describe('지도에 담는 서가', () => {
       missing: none,
       disposal: none,
       evaluation: none,
+      observations: new Map(),
     })
     expect(model.entry(1)).toMatchObject({ inspection: 'noSession', counts: null, markers: [] })
   })
@@ -525,6 +537,11 @@ describe('시드 데이터와의 정합성', () => {
       missing: missing ? ready(missing.content) : NOT_PRODUCED,
       disposal: disposal ? ready(disposal) : NOT_PRODUCED,
       evaluation: completed ? ready(store.getDisposalCandidates(sessionId).summary) : NOT_PRODUCED,
+      observations: new Map(
+        analysis.shelves
+          .filter((shelf) => shelf.scanStatus === 'RESULT_RECEIVED')
+          .map((shelf) => [shelf.shelfId, ready(store.getShelfObservations(sessionId, shelf.shelfId))]),
+      ),
     })
     return { model, analysis, missing, disposal }
   }
@@ -551,6 +568,23 @@ describe('시드 데이터와의 정합성', () => {
     )
   })
 
+  it.each([COMPLETED_LATEST, 6, 7, 100, 121])('회차 %i의 정상 건수는 후보가 아닌 정상 도서의 수다', (sessionId) => {
+    const store = createScanStore(createSeedData())
+    const { model, disposal } = modelOf(sessionId, store)
+    const candidates = new Set(disposal!.shelves.flatMap((group) => group.books.map((book) => book.bookId)))
+    const reviews = store.getReviews(sessionId, { size: 100 }).items.content
+
+    for (const entry of model.entries.filter((e) => e.counts)) {
+      const expected = store.getShelfObservations(sessionId, entry.shelfId).observations.filter((o) => {
+        const review = reviews.find((r) => r.observationId === o.observationId)?.review
+        const status = o.analysisStatus === 'REVIEW_REQUIRED' ? review?.finalStatus : o.analysisStatus
+        const bookId = o.analysisStatus === 'REVIEW_REQUIRED' ? review?.finalBook?.bookId : o.matchedBook?.bookId
+        return status === 'NORMAL' && !candidates.has(bookId!)
+      })
+      expect([entry.shelfCode, entry.normal]).toEqual([entry.shelfCode, expected.length])
+    }
+  })
+
   it('위치를 등록하지 않은 대상 서가는 결과를 유지한 채 지도에서 제외한다', () => {
     const entry = modelOf(REVIEW_PARTIAL).model.entries.find((e) => e.shelfCode === 'B-04')!
     expect(entry).toMatchObject({ placed: false, inspection: 'observed', missing: null, disposal: null })
@@ -564,5 +598,338 @@ describe('시드 데이터와의 정합성', () => {
     const { model } = modelOf(REVIEW_COMPLETE, store)
     expect(sum(model.entries.map((e) => e.missing!.total))).toBe(21)
     expect(model.evaluation).toBe('none')
+  })
+})
+
+describe('서가 화면의 정상 건수', () => {
+  type Status = ObservationItem['analysisStatus']
+  const seen = (observationId: number, bookId: number | null, analysisStatus: Status = 'NORMAL') =>
+    ({
+      observationId,
+      analysisStatus,
+      bookId,
+      matchedBook: bookId === null ? null : { bookId },
+    }) as ObservationItem
+  const observed = (shelfId: number, ...list: ObservationItem[]) =>
+    [shelfId, ready({ observations: list } as ShelfObservationsResponse)] as const
+  /** 서가별 후보 도서. 서가 null은 서가 미지정이다. */
+  const candidatesOf = (...groups: [shelfId: number | null, ...bookIds: number[]][]) =>
+    ready({
+      totalCandidates: groups.reduce((sum, [, ...ids]) => sum + ids.length, 0),
+      shelves: groups.map(([shelfId, ...ids]) => ({
+        shelf: shelfId === null ? null : { shelfId },
+        candidateCount: ids.length,
+        books: ids.map((bookId) => ({ bookId })),
+      })),
+    } as ShelfCandidatesResponse)
+  const reviewed = (observationId: number, finalStatus: ReviewFinalStatus, bookId: number | null = null) =>
+    ({
+      observationId,
+      shelfId: 1,
+      review: { finalStatus, finalBook: bookId === null ? null : { bookId } },
+    }) as ReviewItem
+  /** 서가 1에서 도서 11, 12를 정상으로 관측했다. */
+  const two = (overrides: Partial<ShelfMapSources> = {}) =>
+    clean({
+      analysis: ready(analysisOf([1, counts(2)])),
+      observations: new Map([observed(1, seen(1, 11), seen(2, 12))]),
+      ...overrides,
+    })
+  const resultOf = (sources: ShelfMapSources, shelfId = 1) => {
+    const entry = mapOf(sources).entry(shelfId)
+    return { normal: entry.normal, judged: entry.counts!.normal, markers: entry.markers }
+  }
+
+  it('후보가 아닌 정상 도서만 있으면 판정 정상과 같고 정상으로 표시한다', () => {
+    expect(resultOf(two({ disposal: candidatesOf([2, 99]) }))).toEqual({ normal: 2, judged: 2, markers: ['normal'] })
+  })
+
+  it('폐기 검토 후보인 정상 도서는 빼고, 판정 정상 건수는 그대로다', () => {
+    expect(resultOf(two({ disposal: candidatesOf([1, 11]) }))).toEqual({ normal: 1, judged: 2, markers: ['disposal'] })
+    expect(resultOf(two({ disposal: candidatesOf([1, 11, 12]) }))).toEqual({
+      normal: 0,
+      judged: 2,
+      markers: ['disposal'],
+    })
+  })
+
+  it('오배치인 후보와 이 서가에서 관측하지 않은 후보는 정상 건수에서 빼지 않는다', () => {
+    const sources = clean({
+      analysis: ready(analysisOf([1, counts(2, 1)])),
+      observations: new Map([observed(1, seen(1, 11), seen(2, 12), seen(3, 13, 'MISPLACED'))]),
+      disposal: candidatesOf([1, 13, 98, 99]),
+    })
+    expect(resultOf(sources)).toEqual({ normal: 2, judged: 2, markers: ['misplaced', 'disposal'] })
+    expect(mapOf(sources).entry(1)).toMatchObject({ disposal: 3, counts: { misplaced: 1 }, movedCandidates: 0 })
+  })
+
+  it('사서가 확정한 관측은 확정한 도서로 비교하고, 식별 불가·제외는 세지 않는다', () => {
+    const sources = (candidate: number) =>
+      clean({
+        analysis: ready(analysisOf([1, counts(0, 0, 3)])),
+        reviews: ready([reviewed(1, 'NORMAL', 21), reviewed(2, 'UNIDENTIFIED'), reviewed(3, 'EXCLUDED')]),
+        observations: new Map([
+          observed(1, seen(1, 22, 'REVIEW_REQUIRED'), seen(2, null, 'REVIEW_REQUIRED'), seen(3, 23, 'REVIEW_REQUIRED')),
+        ]),
+        disposal: candidatesOf([1, candidate]),
+      })
+    expect(mapOf(sources(21)).entry(1).normal).toBe(0)
+    // 자동 매칭 도서(22)나 제외한 관측의 도서(23)가 후보여도 확정한 도서(21)는 정상이다.
+    expect(mapOf(sources(22)).entry(1).normal).toBe(1)
+    expect(mapOf(sources(23)).entry(1).normal).toBe(1)
+  })
+
+  it('같은 도서를 두 번 관측하면 관측마다 판단하고, 옮겨 간 도서는 한 권으로 센다', () => {
+    const sources = (...candidates: [number, number]) =>
+      two({
+        observations: new Map([observed(1, seen(1, 11), seen(2, 11))]),
+        disposal: candidatesOf(candidates),
+      })
+    expect(mapOf(sources(1, 99)).entry(1).normal).toBe(2)
+    expect(mapOf(sources(1, 11)).entry(1)).toMatchObject({ normal: 0, movedCandidates: 0 })
+    expect(mapOf(sources(2, 11)).entry(1)).toMatchObject({ normal: 0, movedCandidates: 1 })
+  })
+
+  it.each<[string, number | null]>([
+    ['다른 서가', 2],
+    ['서가 미지정', null],
+  ])('후보의 현재 서가가 %s면 관측한 서가에서도 빼고, 폐기 표시는 붙이지 않는다', (_label, current) => {
+    const model = mapOf(two({ shelves: ready([shelf(1), shelf(2)]), disposal: candidatesOf([current, 11, 12]) }))
+    expect(model.entry(1)).toMatchObject({ normal: 0, movedCandidates: 2, disposal: 0, markers: [] })
+    if (current !== null) expect(model.entry(current)).toMatchObject({ disposal: 2, markers: ['disposal'] })
+  })
+
+  it.each<[string, Partial<ShelfMapSources>]>([
+    ['후보가 없음', { disposal: candidatesOf() }],
+    ['평가 결과 없음', { disposal: candidatesOf(), evaluation: ready(summary(0)) }],
+    ['전체 평가 불가', { disposal: candidatesOf(), evaluation: ready(summary(2, 2)) }],
+    ['확정 전', { finalized: false, disposal: NOT_PRODUCED, missing: NOT_PRODUCED, evaluation: NOT_PRODUCED }],
+  ])('%s이면 관측 목록 없이 판정 정상 건수를 쓴다', (_label, overrides) => {
+    const sources = two({ observations: new Map(), ...overrides })
+    expect(observationShelfIds(sources)).toEqual([])
+    expect(resultOf(sources)).toEqual({ normal: 2, judged: 2, markers: ['normal'] })
+  })
+
+  it('후보가 있으면 후보의 서가와 상관없이 정상 판정 관측이 있는 서가의 관측이 필요하다', () => {
+    const sources = clean({
+      shelves: ready([shelf(1), shelf(2), shelf(3), shelf(4), shelf(5)]),
+      analysis: ready(
+        analysisOf([1, counts(2)], [2, counts(0, 2)], [3, counts(0, 0, 1)], [4, counts(0), 'WAITING'], [5, counts(1)]),
+      ),
+      reviews: ready([{ ...reviewed(300, 'NORMAL', 31), shelfId: 3 }]),
+      disposal: candidatesOf([2, 99]),
+    })
+    // 2는 정상 판정이 없고 4는 수신 전이다. 3은 사서가 정상으로 확정했다.
+    expect(observationShelfIds(sources)).toEqual([1, 3, 5])
+    expect(observationShelfIds({ ...sources, reviews: { status: 'error' } })).toEqual([1, 5])
+    for (const disposal of [{ status: 'loading' }, { status: 'error' }] as const) {
+      expect(observationShelfIds({ ...sources, disposal })).toEqual([])
+    }
+  })
+
+  const candidates = candidatesOf([1, 11])
+  const list = observed(1, seen(1, 11), seen(2, 12))[1]
+
+  it.each<[string, Partial<ShelfMapSources>, 'loading' | 'error']>([
+    ['후보를 처음 조회하는 중', { disposal: { status: 'loading' } }, 'loading'],
+    ['후보의 첫 조회 실패', { disposal: { status: 'error' } }, 'error'],
+    ['관측을 아직 받지 못함', { disposal: candidates, observations: new Map() }, 'loading'],
+    ['관측을 처음 조회하는 중', { disposal: candidates, observations: new Map([[1, { status: 'loading' }]]) }, 'loading'],
+    ['관측의 첫 조회 실패', { disposal: candidates, observations: new Map([[1, { status: 'error' }]]) }, 'error'],
+  ])('%s이면 정상 건수를 정하지 않고 정상으로 표시하지 않는다', (_label, overrides, normal) => {
+    expect(resultOf(two(overrides))).toMatchObject({ normal, judged: 2 })
+    expect(mapOf(two(overrides)).entry(1).markers).not.toContain('normal')
+    expect(mapOf(two(overrides)).entry(1).movedCandidates).toBe(0)
+  })
+
+  it.each<[string, Partial<ShelfMapSources>]>([
+    ['후보 재조회 실패', { disposal: { ...candidates, stale: true } }],
+    ['관측 재조회 실패', { disposal: candidates, observations: new Map([[1, { ...list, stale: true }]]) }],
+    ['평가 현황 조회 실패', { disposal: candidates, evaluation: { status: 'error' } }],
+  ])('%s에도 받아 둔 후보와 관측으로 정상 건수를 정한다', (_label, overrides) => {
+    expect(mapOf(two({ disposal: candidates, ...overrides })).entry(1).normal).toBe(1)
+  })
+
+  it.each<[string, Partial<ShelfMapSources>]>([
+    ['관측 수가 분석보다 적음', { observations: new Map([observed(1, seen(1, 11))]) }],
+    ['관측 수가 분석보다 많음', { observations: new Map([observed(1, seen(1, 11), seen(2, 12), seen(3, 13))]) }],
+    ['정상 관측 수가 다름', { observations: new Map([observed(1, seen(1, 11), seen(2, 12, 'MISPLACED'))]) }],
+    ['정상 관측의 도서를 알 수 없음', { observations: new Map([observed(1, seen(1, 11), seen(2, null))]) }],
+    [
+      '후보 목록이 회차 전체보다 적음',
+      { disposal: ready({ ...candidates.data, totalCandidates: 2 }) },
+    ],
+  ])('%s이면 건수를 확정하지 않는다', (_label, overrides) => {
+    const sources = two({ disposal: candidates, ...overrides })
+    expect(mapOf(sources).entry(1).normal).toBe('mismatch')
+    expect(mapOf(sources).entry(1).markers).not.toContain('normal')
+  })
+
+  it('불완전한 후보 목록으로는 관측을 조회하지도 않는다', () => {
+    const incomplete = ready({ ...candidates.data, totalCandidates: 2 })
+    expect(observationShelfIds(two({ disposal: incomplete }))).toEqual([])
+  })
+
+  it('관측 조회에서 회차가 없다는 응답을 받으면 배치도 전체가 무효다', () => {
+    const sources = two({ observations: new Map([[1, { status: 'sessionMissing' }]]) })
+    expect(buildShelfMapModel(sources)).toEqual({ kind: 'sessionMissing' })
+  })
+})
+
+describe('받은 응답이 서로 맞지 않을 때의 정상 건수', () => {
+  type Status = ObservationItem['analysisStatus']
+  const seen = (observationId: number, analysisStatus: Status = 'NORMAL') =>
+    ({ observationId, analysisStatus, bookId: observationId, matchedBook: { bookId: observationId } }) as ObservationItem
+  const observed = (...list: ObservationItem[]) =>
+    new Map([[1, ready({ observations: list } as ShelfObservationsResponse)]])
+  const candidatesOf = (shelfId: number | null, ...bookIds: number[]) =>
+    ready({
+      totalCandidates: bookIds.length,
+      shelves: bookIds.length
+        ? [{ shelf: shelfId === null ? null : { shelfId }, books: bookIds.map((bookId) => ({ bookId })) }]
+        : [],
+    } as unknown as ShelfCandidatesResponse)
+  const judged = (disposalReview: number) => ready({ total: 3, disposalReview, keep: 3 - disposalReview, notEvaluable: 0 })
+  const entryOf = (overrides: Partial<ShelfMapSources>) =>
+    mapOf(clean({ analysis: ready(analysisOf([1, counts(2)])), ...overrides })).entry(1)
+
+  describe('후보 목록과 평가 현황', () => {
+    it.each<[string, Partial<ShelfMapSources>]>([
+      ['후보 0건, 평가의 폐기 검토 1건', { disposal: candidatesOf(1), evaluation: judged(1) }],
+      [
+        '받아 둔 후보 0건(재조회 실패), 새 평가의 폐기 검토 1건',
+        { disposal: { ...candidatesOf(1), stale: true }, evaluation: judged(1) },
+      ],
+      [
+        '후보 1건, 평가의 폐기 검토 0건',
+        { disposal: candidatesOf(1, 1), evaluation: judged(0), observations: observed(seen(1), seen(2)) },
+      ],
+    ])('%s이면 정상 건수를 정하지 않고 정상으로 표시하지 않는다', (_label, overrides) => {
+      const entry = entryOf(overrides)
+      expect(entry.normal).toBe('mismatch')
+      expect(entry.markers).not.toContain('normal')
+      expect(entry.counts!.normal).toBe(2)
+    })
+
+    it.each<[string, Partial<ShelfMapSources>, number]>([
+      ['둘 다 0건', { disposal: candidatesOf(1), evaluation: judged(0) }, 2],
+      [
+        '둘 다 1건',
+        { disposal: candidatesOf(1, 1), evaluation: judged(1), observations: observed(seen(1), seen(2)) },
+        1,
+      ],
+      ['둘 다 재조회에 실패해 받아 둔 값', { disposal: { ...candidatesOf(1), stale: true }, evaluation: { ...judged(0), stale: true } }, 2],
+      ['평가 결과 없음', { disposal: candidatesOf(1), evaluation: ready(summary(0)) }, 2],
+      ['평가 현황의 첫 조회 실패', { disposal: candidatesOf(1), evaluation: { status: 'error' } }, 2],
+    ])('%s이면 정상 건수를 정한다', (_label, overrides, normal) => {
+      expect(entryOf(overrides).normal).toBe(normal)
+    })
+  })
+
+  describe('관측 목록과 분석 결과', () => {
+    it.each<[string, Parameters<typeof counts>, ObservationItem[]]>([
+      ['분석 정상 2건인데 관측 정상이 1건', [2], [seen(1)]],
+      ['정상 수는 같고 전체가 다름', [2], [seen(1), seen(2), seen(3, 'MISPLACED')]],
+      ['전체·정상은 같고 오배치와 검토 필요가 다름', [1, 1, 0], [seen(1), seen(2, 'REVIEW_REQUIRED')]],
+      ['전체·정상은 같고 검토 필요가 오배치로 옴', [1, 0, 1], [seen(1), seen(2, 'MISPLACED')]],
+    ])('%s: 후보가 없어도 건수를 확정하지 않는다', (_label, analysisCounts, list) => {
+      for (const disposal of [candidatesOf(1), candidatesOf(1, 99)]) {
+        const entry = entryOf({
+          analysis: ready(analysisOf([1, counts(...analysisCounts)])),
+          reviews: ready(list.filter((o) => o.analysisStatus === 'REVIEW_REQUIRED').map((o) => ({ observationId: o.observationId, shelfId: 1, review: null }) as ReviewItem)),
+          disposal,
+          observations: observed(...list),
+        })
+        expect(entry.normal).toBe('mismatch')
+        expect(entry.markers).not.toContain('normal')
+      }
+    })
+
+    it('확정 전 회차에서 받은 관측 목록도 분석과 대조한다', () => {
+      const entry = entryOf({
+        finalized: false,
+        disposal: NOT_PRODUCED,
+        missing: NOT_PRODUCED,
+        evaluation: NOT_PRODUCED,
+        observations: observed(seen(1)),
+      })
+      expect(entry.normal).toBe('mismatch')
+      expect(entry.markers).toEqual([])
+    })
+
+    it('자동 분석 건수는 자동 상태끼리 대조하며, 검토로 바뀐 최종 상태는 불일치가 아니다', () => {
+      const entry = entryOf({
+        analysis: ready(analysisOf([1, counts(1, 0, 1)])),
+        reviews: ready([{ observationId: 2, shelfId: 1, review: { finalStatus: 'MISPLACED', finalBook: { bookId: 2 } } } as ReviewItem]),
+        disposal: candidatesOf(1),
+        observations: observed(seen(1), seen(2, 'REVIEW_REQUIRED')),
+      })
+      expect(entry).toMatchObject({ normal: 1, markers: ['misplaced'] })
+    })
+
+    it('검토 대상이 관측 목록에 없는 관측을 가리키면 건수를 확정하지 않는다', () => {
+      const entry = entryOf({
+        analysis: ready(analysisOf([1, counts(1, 0, 1)])),
+        reviews: ready([{ observationId: 9, shelfId: 1, review: { finalStatus: 'MISPLACED', finalBook: { bookId: 9 } } } as ReviewItem]),
+        observations: observed(seen(1), seen(2, 'REVIEW_REQUIRED')),
+      })
+      expect(entry.normal).toBe('mismatch')
+    })
+
+    it('관측 목록을 받지 않은 서가는 후보가 없으면 판정 정상 건수를 그대로 쓴다', () => {
+      const sources = clean({ analysis: ready(analysisOf([1, counts(2)])), disposal: candidatesOf(1) })
+      expect(observationShelfIds(sources)).toEqual([])
+      expect(mapOf(sources).entry(1)).toMatchObject({ normal: 2, markers: ['normal'] })
+    })
+  })
+
+  describe('검토 결과를 확인하지 못한 서가', () => {
+    /** 자동 정상 1건, 검토 대상 1건 */
+    const withTarget = (overrides: Partial<ShelfMapSources>) =>
+      entryOf({ analysis: ready(analysisOf([1, counts(1, 0, 1)])), ...overrides })
+    const pending = [{ observationId: 2, shelfId: 1, review: null } as ReviewItem]
+
+    it.each<[string, Partial<ShelfMapSources>, 'loading' | 'error' | 'mismatch']>([
+      ['검토를 처음 조회하는 중', { reviews: { status: 'loading' } }, 'loading'],
+      ['검토의 첫 조회 실패', { reviews: { status: 'error' } }, 'error'],
+      ['확정 회차인데 검토 기록이 없음', { reviews: ready(pending) }, 'mismatch'],
+      ['검토 대상이 목록에서 빠짐', { reviews: ready([]) }, 'mismatch'],
+    ])('%s이면 자동 정상만으로 정상 건수를 정하지 않는다', (_label, overrides, normal) => {
+      const entry = withTarget(overrides)
+      expect(entry.normal).toBe(normal)
+      expect(entry.markers).not.toContain('normal')
+      // 원본 판정 정상과 검토 집계는 그대로다.
+      expect(entry.counts).toMatchObject({ normal: 1, unconfirmed: 1 })
+    })
+
+    it('정상적으로 받은 미처리 검토 대상은 확인하지 못한 것이 아니다', () => {
+      const entry = withTarget({
+        finalized: false,
+        reviews: ready(pending),
+        disposal: NOT_PRODUCED,
+        missing: NOT_PRODUCED,
+        evaluation: NOT_PRODUCED,
+      })
+      expect(entry).toMatchObject({ normal: 1, counts: { reviewRequired: 1, unconfirmed: 0 }, markers: ['reviewRequired'] })
+    })
+
+    it('재조회에 실패해도 받아 둔 검토 결과로 정상 건수를 정한다', () => {
+      const done = [{ observationId: 2, shelfId: 1, review: { finalStatus: 'NORMAL', finalBook: { bookId: 2 } } } as ReviewItem]
+      expect(withTarget({ reviews: ready(done, true) })).toMatchObject({ normal: 2, markers: ['normal'] })
+    })
+  })
+
+  describe('다른 서가로 옮겨 간 후보', () => {
+    it.each<[string, number | null]>([
+      ['다른 서가', 2],
+      ['서가 미지정', null],
+    ])('일부만 %s의 후보여도 정상 건수는 남기고 정상 표시는 붙이지 않는다', (_label, current) => {
+      const entry = entryOf({
+        shelves: ready([shelf(1), shelf(2)]),
+        disposal: candidatesOf(current, 1),
+        observations: observed(seen(1), seen(2)),
+      })
+      expect(entry).toMatchObject({ normal: 1, movedCandidates: 1, disposal: 0, markers: [] })
+    })
   })
 })

@@ -1,11 +1,17 @@
 import { ERROR_CODE, isApiError } from '@/api/ApiError'
 import { getEvaluationOutcome } from '@/pages/scan/scanResultsView'
-import type { ScanAnalysisResponse } from '@/types/scan/analysis'
+import type {
+  AnalysisCounts,
+  ObservationAnalysisStatus,
+  ObservationItem,
+  ScanAnalysisResponse,
+  ShelfObservationsResponse,
+} from '@/types/scan/analysis'
 import type { EvaluationSummary, ShelfCandidatesResponse } from '@/types/scan/evaluation'
 import type { MissingCandidateResponse } from '@/types/scan/missingCandidate'
 import type { ReviewItem } from '@/types/scan/review'
 import type { ShelfResponse } from '@/types/scan/shelf'
-import { shelfStatusCounts, type ShelfStatusCounts } from './observationStatus'
+import { displayStatusOf, shelfStatusCounts, type ShelfStatusCounts } from './observationStatus'
 
 // 서가 배치도의 서가별 표시 모델(순수 함수). 점검 결과, 소재불명 후보, 폐기 검토 후보는 서로 다른 기준의
 // 분류라 따로 판단하고, 한 분류를 알 수 없어도 나머지는 표시한다. 좌표의 해석은 여기서 하지 않는다.
@@ -48,7 +54,16 @@ export interface ShelfMapSources {
   disposal: Source<ShelfCandidatesResponse>
   /** 회차 전체의 평가 현황 */
   evaluation: Source<EvaluationSummary>
+  /** 서가별 관측 목록. observationShelfIds의 서가가 없으면 아직 조회 중으로 본다. */
+  observations: ReadonlyMap<number, Source<ShelfObservationsResponse>>
 }
+
+/**
+ * 서가 화면의 정상 건수: 정상으로 판정한 관측(사서의 정상 확정 포함) 가운데 도서가 폐기 검토 후보가 아닌 것.
+ * 검토 결과나 후보와의 겹침을 확인하지 못하면 건수가 아니다. loading: 조회 중, error: 조회 실패,
+ * mismatch: 받은 분석·검토·후보·평가 현황·관측이 서로 맞지 않는다.
+ */
+export type NormalCount = number | 'loading' | 'error' | 'mismatch'
 
 /**
  * notTargeted: 회차의 점검 대상이 아니다. waiting: 결과 수신 대기. noObservation: 수신했고 관측 0건.
@@ -72,6 +87,10 @@ export interface ShelfMapEntry {
   missing: { total: number; closed: number } | null
   /** 이 서가가 현재 서가인 폐기 검토 후보 수. 알 수 없으면 null (0건과 다르다) */
   disposal: number | null
+  /** 화면에 보여 주는 정상 건수. counts가 없으면 null. 판정 정상 건수(counts.normal)와 다를 수 있다. */
+  normal: NormalCount | null
+  /** 정상 건수에서 뺀 후보 도서 가운데 현재 서가가 이 서가가 아닌 권수. 확인한 것만 센다. */
+  movedCandidates: number
   markers: ShelfMarker[]
 }
 
@@ -129,9 +148,122 @@ function offMapOf(counts: Map<number | null, number>, shown: Set<number>): OffMa
   return { outside, unassigned: counts.get(null) ?? 0 }
 }
 
+/** 후보 도서별 현재 서가. 도서 목록이 회차 전체의 후보 수와 맞지 않으면 null이며 비교에 쓰지 않는다. */
+function candidateShelves({ shelves, totalCandidates }: ShelfCandidatesResponse): Map<number, number | null> | null {
+  const books = new Map(
+    shelves.flatMap((group) => group.books.map((book) => [book.bookId, group.shelf?.shelfId ?? null] as const)),
+  )
+  return books.size === totalCandidates ? books : null
+}
+
+/**
+ * 정상 건수를 정하는 데 관측 목록이 필요한 서가. 확정 회차에 폐기 검토 후보가 있으면, 정상 판정 관측이 있는 서가가
+ * 모두 해당한다. 후보의 현재 서가는 관측한 서가와 다를 수 있어 후보가 있는 서가로 좁히지 않는다.
+ */
+export function observationShelfIds({
+  analysis,
+  reviews,
+  finalized,
+  disposal,
+}: Pick<ShelfMapSources, 'analysis' | 'reviews' | 'finalized' | 'disposal'>): number[] {
+  if (!finalized || analysis.status !== 'ready' || disposal.status !== 'ready') return []
+  if (!candidateShelves(disposal.data)?.size) return []
+  const items = reviews.status === 'ready' ? reviews.data : []
+  return analysis.data.shelves
+    .filter((shelf) => {
+      if (shelf.scanStatus === 'WAITING') return false
+      const own = items.filter((item) => item.shelfId === shelf.shelfId)
+      return shelfStatusCounts(shelf.counts, own, finalized).normal > 0
+    })
+    .map((shelf) => shelf.shelfId)
+}
+
+const reviewMap = (items: readonly ReviewItem[]) => new Map(items.map((item) => [item.observationId, item]))
+
+/** 검토를 반영한 최종 상태가 정상인 관측 */
+function normalObservations(
+  list: readonly ObservationItem[],
+  items: readonly ReviewItem[],
+  finalized: boolean,
+): ObservationItem[] {
+  const reviewed = reviewMap(items)
+  return list.filter((o) => displayStatusOf(o.analysisStatus, reviewed.get(o.observationId), finalized) === 'NORMAL')
+}
+
+/**
+ * 관측 목록이 분석, 검토 대상과 맞는가. 분석의 건수는 자동 분석 상태이므로 자동 상태끼리 대조하고,
+ * 검토를 반영한 정상 수는 같은 검토를 반영한 판정 정상 건수와 대조한다.
+ */
+function matchesRound(
+  list: readonly ObservationItem[],
+  automatic: AnalysisCounts,
+  items: readonly ReviewItem[],
+  judged: number,
+  finalized: boolean,
+): boolean {
+  const count = (status: ObservationAnalysisStatus) => list.filter((o) => o.analysisStatus === status).length
+  const targets = new Set(list.filter((o) => o.analysisStatus === 'REVIEW_REQUIRED').map((o) => o.observationId))
+  return (
+    list.length === automatic.total &&
+    count('NORMAL') === automatic.normal &&
+    count('MISPLACED') === automatic.misplaced &&
+    count('REVIEW_REQUIRED') === automatic.reviewRequired &&
+    items.every((item) => targets.has(item.observationId)) &&
+    normalObservations(list, items, finalized).length === judged
+  )
+}
+
+/**
+ * 한 서가의 화면 정상 건수. 판정 정상 관측을 도서 ID로 후보와 비교한다(검토한 관측은 확정한 도서).
+ * 후보 수를 빼지 않는다. 후보에는 오배치 도서나 다른 서가에서 관측한 도서가 있다.
+ */
+function normalCountOf(
+  shelfId: number,
+  counts: ShelfStatusCounts,
+  automatic: AnalysisCounts,
+  items: readonly ReviewItem[],
+  { reviews, finalized, disposal, evaluation, observations }: ShelfMapSources,
+): { normal: NormalCount; movedCandidates: number } {
+  const unknown = (normal: NormalCount) => ({ normal, movedCandidates: 0 })
+  const judged = counts.normal
+  const source = observations.get(shelfId)
+  const list = source?.status === 'ready' ? source.data.observations : null
+  // 받은 관측 목록은 후보가 없어도 분석, 검토와 대조한다.
+  if (list && !matchesRound(list, automatic, items, judged, finalized)) return unknown('mismatch')
+  // 검토 대상의 결과를 모르면 정상이 몇 건인지 정할 수 없다. 아직 검토하지 않은 대상(검토 필요)은 아는 결과다.
+  if (counts.unconfirmed > 0) {
+    return unknown(reviews.status === 'loading' || reviews.status === 'error' ? reviews.status : 'mismatch')
+  }
+  // 확정 전에는 폐기 검토 후보를 산출하지 않는다.
+  if (judged === 0 || !finalized || disposal.status === 'notProduced') return unknown(judged)
+  if (disposal.status !== 'ready') return unknown(disposal.status === 'loading' ? 'loading' : 'error')
+  const candidates = candidateShelves(disposal.data)
+  if (!candidates) return unknown('mismatch')
+  // 평가 현황의 폐기 검토 수는 후보 목록과 같은 범위(회차의 폐기 검토 도서 전체)다.
+  if (evaluation.status === 'ready' && evaluation.data.disposalReview !== candidates.size) return unknown('mismatch')
+  if (candidates.size === 0) return unknown(judged)
+
+  if (!source || source.status === 'loading') return unknown('loading')
+  if (!list) return unknown('error')
+  const reviewed = reviewMap(items)
+  const bookIds = normalObservations(list, items, finalized).map((o) =>
+    o.analysisStatus === 'REVIEW_REQUIRED'
+      ? reviewed.get(o.observationId)?.review?.finalBook?.bookId
+      : o.matchedBook?.bookId,
+  )
+  if (bookIds.some((id) => id === undefined)) return unknown('mismatch')
+
+  const excluded = bookIds.filter((id) => candidates.has(id!))
+  return {
+    normal: bookIds.length - excluded.length,
+    movedCandidates: new Set(excluded.filter((id) => candidates.get(id!) !== shelfId)).size,
+  }
+}
+
 export function buildShelfMapModel(sources: ShelfMapSources): ShelfMapModel {
-  const { shelves, analysis, reviews, finalized, missing, disposal, evaluation } = sources
-  if ([analysis, reviews, missing, disposal, evaluation].some((source) => source.status === 'sessionMissing')) {
+  const { shelves, analysis, reviews, finalized, missing, disposal, evaluation, observations } = sources
+  const reads: Source<unknown>[] = [analysis, reviews, missing, disposal, evaluation, ...observations.values()]
+  if (reads.some((source) => source.status === 'sessionMissing')) {
     return { kind: 'sessionMissing' }
   }
 
@@ -164,13 +296,12 @@ export function buildShelfMapModel(sources: ShelfMapSources): ShelfMapModel {
     const inspection = inspectionOf(shelfId)
     const received = inspection === 'observed' || inspection === 'noObservation'
     const automatic = received ? (targets.get(shelfId)?.counts ?? null) : null
-    const counts =
-      automatic &&
-      shelfStatusCounts(
-        automatic,
-        reviewItems.filter((item) => item.shelfId === shelfId),
-        finalized,
-      )
+    const ownReviews = reviewItems.filter((item) => item.shelfId === shelfId)
+    const counts = automatic && shelfStatusCounts(automatic, ownReviews, finalized)
+    const { normal, movedCandidates } =
+      automatic && counts
+        ? normalCountOf(shelfId, counts, automatic, ownReviews, sources)
+        : { normal: null, movedCandidates: 0 }
     const missingCount = missingCounts && {
       total: missingCounts.get(shelfId) ?? 0,
       closed: closedCounts?.get(shelfId) ?? 0,
@@ -184,7 +315,7 @@ export function buildShelfMapModel(sources: ShelfMapSources): ShelfMapModel {
     if (counts && counts.reviewRequired > 0) markers.push('reviewRequired')
     if (missingCount && missingCount.total > 0) markers.push('missing')
     if (disposalCount !== null && disposalCount > 0) markers.push('disposal')
-    // 정상은 확인한 이상이 없다는 표시다. 정상으로 판정한 관측(사서의 정상 확정 포함)이 있고 위의 표시가 하나도 없을 때만
+    // 정상은 확인한 이상이 없다는 표시다. 화면 정상(폐기 검토 후보가 아닌 정상 관측)이 있고 위의 표시가 하나도 없을 때만
     // 붙인다. 조회 중이거나 실패해 확인하지 못한 분류가 있으면 이상이 없다고 하지 않는다. 확정 전이라 산출하지 않은 후보와
     // 평가 결과가 없는 폐기 검토(미산출)는 확인 실패가 아니라서 막지 않는다.
     // 재조회에 실패해 받아 둔 값은 다른 분류처럼 그대로 쓴다(화면이 실패를 알린다).
@@ -192,7 +323,9 @@ export function buildShelfMapModel(sources: ShelfMapSources): ShelfMapModel {
     const disposalChecked =
       disposal.status === 'notProduced' ||
       (disposal.status === 'ready' && evaluationState !== 'loading' && evaluationState !== 'error')
-    if (markers.length === 0 && counts && counts.normal > 0 && counts.unconfirmed === 0 && missingChecked && disposalChecked) {
+    // 이 서가에서 정상으로 관측한 도서가 지금 다른 서가의 후보여도 이상 없는 서가로 표시하지 않는다.
+    const clearNormal = typeof normal === 'number' && normal > 0 && movedCandidates === 0
+    if (markers.length === 0 && clearNormal && counts?.unconfirmed === 0 && missingChecked && disposalChecked) {
       markers.push('normal')
     }
 
@@ -205,6 +338,8 @@ export function buildShelfMapModel(sources: ShelfMapSources): ShelfMapModel {
       counts,
       missing: missingCount,
       disposal: disposalCount,
+      normal,
+      movedCandidates,
       markers,
     }
   }

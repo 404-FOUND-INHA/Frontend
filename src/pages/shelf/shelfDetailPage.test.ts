@@ -530,6 +530,9 @@ describe('상태별 화면', () => {
 
     expect(textOf(html)).toContain('불러오지 못한 정보: 사서 검토 결과')
     expect(chipsOf(html)).toContain('검토 결과 확인 불가')
+    // 검토 대상의 결과를 모르면 자동 정상만으로 정상 건수를 쓰지 않는다.
+    expect(chipsOf(html)).toContain('정상 확인 불가')
+    expect(chipsOf(html)).not.toMatch(/정상 \d+건/)
     expect(fillsOf(html)).toContain('unconfirmed')
     expect(fillsOf(html)).not.toContain('reviewRequired')
   })

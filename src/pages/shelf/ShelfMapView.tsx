@@ -3,9 +3,10 @@ import { SearchIcon, UserIcon } from '@/components/common/icons'
 import ShelfMapCanvas, { type PlacedShelf } from './ShelfMapCanvas'
 import ShelfSummaryCard from './ShelfSummaryCard'
 import { shelfShape } from './mapGeometry'
-import { buildShelfMapModel, type ShelfMapModel } from './shelfMapModel'
+import { buildShelfMapModel, observationShelfIds, type ShelfMapModel } from './shelfMapModel'
 import { LEGEND_MARKERS, MARKER_LABEL, formatFloor, shelfAccessibleName, type ShelfMapStatus } from './shelfMapText'
-import { useShelfRoundData, type MapBasis, type MapProblem, type RoundFailure } from './useShelfRoundData'
+import { useShelfObservationSources } from './useShelfObservationSources'
+import { mismatchFailures, useShelfRoundData, type MapBasis, type MapProblem, type RoundFailure } from './useShelfRoundData'
 import './shelfMap.css'
 
 export type { MapBasis, MapProblem }
@@ -23,8 +24,20 @@ interface ShelfMapViewProps {
  * 자료실이나 기준 회차가 바뀌면 key로 새로 마운트해 선택과 확대 상태를 이어받지 않는다.
  */
 export default function ShelfMapView({ zone, basis, problems, detailPath }: ShelfMapViewProps) {
-  const { shelvesQuery, failures, retryFailed, shelves, ...results } = useShelfRoundData(zone, basis, problems)
+  const { shelvesQuery, failures, retryFailed, refetchNormalSources, shelves, ...results } = useShelfRoundData(
+    zone,
+    basis,
+    problems,
+  )
   const { analysis, reviews, missing, disposal, evaluation } = results
+  // 결과를 받은 서가는 상세에서 받아 둔 관측이 있으면 분석과 대조한다.
+  const received =
+    analysis.status === 'ready' ? analysis.data.shelves.filter((s) => s.scanStatus !== 'WAITING') : []
+  const observed = useShelfObservationSources(
+    basis.status === 'ready' ? basis.session.id : Number.NaN,
+    observationShelfIds(results),
+    received.map((s) => s.shelfId),
+  )
 
   if (shelves.status !== 'ready') {
     return shelves.status === 'loading' ? (
@@ -46,12 +59,16 @@ export default function ShelfMapView({ zone, basis, problems, detailPath }: Shel
     )
   }
 
-  const model = buildShelfMapModel({ shelves, ...results })
+  const model = buildShelfMapModel({ shelves, ...results, observations: observed.sources })
+  const retryAll = () => {
+    retryFailed()
+    observed.retryFailed()
+  }
   if (model.kind === 'sessionMissing') {
     return (
       <div className="shelf-map-state" role="alert">
         <p>장서점검 회차를 찾을 수 없습니다.</p>
-        <button type="button" className="scan-detail-btn" onClick={retryFailed}>
+        <button type="button" className="scan-detail-btn" onClick={retryAll}>
           다시 시도
         </button>
       </div>
@@ -65,11 +82,16 @@ export default function ShelfMapView({ zone, basis, problems, detailPath }: Shel
     disposal: disposal.status,
     evaluation: model.evaluation,
   }
-  const loading = [analysis, reviews, missing, disposal, evaluation].some((source) => source.status === 'loading')
+  const loading =
+    observed.loading || [analysis, reviews, missing, disposal, evaluation].some((source) => source.status === 'loading')
+  const mismatched = mismatchFailures(model.entries, (shelfIds) => {
+    refetchNormalSources()
+    observed.refetchShelves(shelfIds)
+  })
 
   return (
     <>
-      <FailureNotice failures={failures} />
+      <FailureNotice failures={[...failures, ...observed.failures, ...mismatched]} />
       {loading && (
         <p className="shelf-map-note" role="status">
           점검 결과를 불러오는 중…

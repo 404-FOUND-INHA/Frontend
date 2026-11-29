@@ -13,6 +13,7 @@ import { scanAnalysisQueryOptions } from '@/hooks/scan/useScanAnalysis'
 import { scanRoomsQueryOptions } from '@/hooks/scan/useScanRooms'
 import { scanSessionQueryOptions } from '@/hooks/scan/useScanSession'
 import { loadMoreScanSessions } from '@/hooks/scan/useScanSessions'
+import { shelfObservationsQueryOptions } from '@/hooks/scan/useShelfObservations'
 import { shelvesQueryOptions } from '@/hooks/scan/useShelves'
 import { SEED_ZONES, createSeedData } from '@/mocks/scan/seed'
 import { getScanStore, resetScanStore } from '@/mocks/scan/store'
@@ -20,7 +21,7 @@ import SessionShelfMapPage from './SessionShelfMapPage'
 import ShelfMapPage from './ShelfMapPage'
 import { shelfAccessibleName, shelfSummary, type ShelfMapStatus } from './shelfMapText'
 import type { ShelfStatusCounts } from './observationStatus'
-import type { ShelfMapEntry } from './shelfMapModel'
+import { observationShelfIds, toSource, type ShelfMapEntry } from './shelfMapModel'
 
 // 배치도 화면을 정적 마크업으로 렌더링해 조회 상태에 따른 화면을 확인한다. 필요한 상태는 캐시에 먼저 만든다.
 // 이동·확대·선택 같은 조작은 브라우저에서 확인한다.
@@ -66,6 +67,20 @@ async function loadMap(zone: string, sessionId?: number) {
   await client.fetchQuery(allMissingCandidatesQueryOptions(sessionId))
   await client.fetchQuery(disposalCandidatesByShelfQueryOptions(sessionId))
   await client.fetchInfiniteQuery(disposalCandidatesInfiniteQueryOptions(sessionId))
+  for (const shelfId of neededShelves(sessionId)) {
+    await client.fetchQuery(shelfObservationsQueryOptions(sessionId, shelfId))
+  }
+}
+/** 확정 회차의 배치도가 관측을 조회하는 서가. 화면과 같은 함수로 정한다. */
+function neededShelves(sessionId: number) {
+  const read = <T,>(data: T) => toSource({ data, isError: false, error: null })
+  const store = getScanStore()
+  return observationShelfIds({
+    analysis: read(store.getAnalysis(sessionId)),
+    reviews: read(store.getReviews(sessionId, { size: 100 }).items.content),
+    finalized: true,
+    disposal: read(store.getDisposalCandidatesByShelf(sessionId)),
+  })
 }
 async function loadTab(zone: string, sessionId?: number) {
   await client.fetchQuery(scanRoomsQueryOptions())
@@ -288,6 +303,58 @@ describe('회차의 배치도', () => {
     expect(textOf(html)).not.toContain('가치평가 현황')
   })
 
+  const failObservations = async (sessionId: number) => {
+    vi.spyOn(getScanStore(), 'getShelfObservations').mockImplementation(() => {
+      throw new Error('실패')
+    })
+    await loadWithout(sessionId)
+    for (const shelfId of neededShelves(sessionId)) {
+      await client.prefetchQuery(shelfObservationsQueryOptions(sessionId, shelfId))
+    }
+  }
+  /** 관측을 뺀 배치도의 조회 */
+  async function loadWithout(sessionId: number) {
+    const session = await client.fetchQuery(scanSessionQueryOptions(sessionId))
+    await client.fetchQuery(shelvesQueryOptions({ zone: session.zone!, includeInactive: true }))
+    await client.fetchQuery(scanAnalysisQueryOptions(sessionId))
+    await client.fetchQuery(allScanReviewsQueryOptions(sessionId))
+    await client.fetchQuery(allMissingCandidatesQueryOptions(sessionId))
+    await client.fetchQuery(disposalCandidatesByShelfQueryOptions(sessionId))
+    await client.fetchInfiniteQuery(disposalCandidatesInfiniteQueryOptions(sessionId))
+  }
+
+  it('필요한 관측을 불러오지 못하면 한 번만 알리고 다시 시도를 보여 준다', async () => {
+    await failObservations(5)
+    const text = textOf(renderSession(5))
+
+    expect(text).toContain('불러오지 못한 정보: 관측 도서 다시 시도')
+    expect(text.match(/관측 도서/g)).toHaveLength(1)
+  })
+
+  it('받은 관측이 분석과 맞지 않으면 정상 도서 집계를 알리고 다시 시도를 보여 준다', async () => {
+    await loadSessionMap(5)
+    const [shelfId] = neededShelves(5)
+    const options = shelfObservationsQueryOptions(5, shelfId)
+    client.setQueryData(options.queryKey, (old) => old && { ...old, observations: old.observations.slice(1) })
+
+    expect(textOf(renderSession(5))).toContain('불러오지 못한 정보: 정상 도서 집계 다시 시도')
+  })
+
+  it('상세에서 받아 둔 관측이 분석과 다르면 배치도도 그 서가를 정상으로 표시하지 않는다', async () => {
+    await loadSessionMap(7)
+    expect(neededShelves(7)).toEqual([])
+    const [shelfId] = getScanStore().getAnalysis(7).shelves.map((s) => s.shelfId)
+    const options = shelfObservationsQueryOptions(7, shelfId)
+    const full = await client.fetchQuery(options)
+    expect(markersOf(renderSession(7))['A-01']).toBe('normal')
+    client.setQueryData(options.queryKey, { ...full, observations: full.observations.slice(1) })
+    const html = renderSession(7)
+
+    expect(markersOf(html)['A-01']).toBe('')
+    expect(markersOf(html)['A-02']).toBe('normal')
+    expect(textOf(html)).toContain('불러오지 못한 정보: 정상 도서 집계 다시 시도')
+  })
+
   it('올바르지 않은 회차 주소를 알린다', () => {
     expect(textOf(renderSession(0))).toContain('올바르지 않은 회차 주소입니다')
   })
@@ -308,6 +375,8 @@ describe('서가 요약', () => {
     counts: countsOf({ normal: 2, misplaced: 2, reviewRequired: 1 }),
     missing: { total: 3, closed: 1 },
     disposal: 0,
+    normal: overrides.counts === null ? null : 2,
+    movedCandidates: 0,
     markers: ['misplaced', 'reviewRequired', 'missing'],
     ...overrides,
   })
@@ -320,13 +389,17 @@ describe('서가 요약', () => {
     ...overrides,
   })
   const texts = (e: ShelfMapEntry, s: ShelfMapStatus) => shelfSummary(e, s).map((item) => item.text)
-  const clean = (overrides: Partial<ShelfMapEntry> = {}) =>
-    entry({
-      counts: countsOf({ normal: 5 }),
+  const clean = (overrides: Partial<ShelfMapEntry> = {}) => {
+    const counts = overrides.counts === undefined ? countsOf({ normal: 5 }) : overrides.counts
+    return entry({
+      counts,
+      // 후보가 없으면 화면의 정상 건수는 판정 정상 건수와 같다.
+      normal: counts?.normal ?? null,
       missing: { total: 0, closed: 0 },
       markers: [],
       ...overrides,
     })
+  }
 
   it('0건이 아닌 분류만 색 표시, 건수와 함께 쓴다', () => {
     expect(shelfSummary(entry(), status())).toEqual([
@@ -336,6 +409,25 @@ describe('서가 요약', () => {
       { marker: 'missing', text: '소재불명 3권' },
     ])
     expect(texts(entry({ disposal: 2 }), status())).toContain('폐기 검토 2권')
+  })
+
+  it('정상 건수는 판정 정상이 아니라 화면의 정상 건수이고, 0건이면 쓰지 않는다', () => {
+    expect(texts(clean({ normal: 3 }), status())).toEqual(['정상 3건'])
+    expect(texts(clean({ normal: 0, disposal: 5 }), status())).toEqual(['폐기 검토 5권'])
+  })
+
+  it.each([
+    ['loading', '정상 확인 중'],
+    ['error', '정상 확인 불가'],
+    ['mismatch', '정상 확인 불가'],
+  ] as const)('정상 건수가 %s이면 "%s"이고 건수를 쓰지 않는다', (normal, text) => {
+    expect(shelfSummary(clean({ normal }), status())).toEqual([{ text }])
+  })
+
+  it('다른 서가의 후보인 도서가 있으면 표시 없이 알리고, 판정 보류로 두지 않는다', () => {
+    expect(shelfSummary(clean({ normal: 0, movedCandidates: 2 }), status())).toEqual([
+      { text: '다른 서가 소속 폐기 검토 2권' },
+    ])
   })
 
   it('정상만 있는 서가는 정상 건수를 쓴다', () => {
