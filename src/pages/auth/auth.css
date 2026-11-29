@@ -62,3 +62,9 @@ body:has(.au) { background:#fff; color-scheme:light; }
 .au-done > h1 { animation-delay:.15s; }
 .au-done > p { animation-delay:.3s; }
 @media (prefers-reduced-motion:reduce) { .au-done > * { animation:none; } }
+
+/* API 연동 상태 */
+.au-btn:disabled { opacity:.6; cursor:default; }
+.au-hint { margin:8px 0 0; font-size:12px; line-height:1.5; color:#64748b; }
+.au-retry { padding:0; border:0; background:none; font:inherit; color:var(--navy); text-decoration:underline; cursor:pointer; }
+.au-notice { margin:16px auto 0; padding:12px 14px; max-width:300px; border-radius:10px; background:#eff6ff; font-size:13px; line-height:1.55; color:#1e3a8a; }
