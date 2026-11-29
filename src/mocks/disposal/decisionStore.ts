@@ -1,0 +1,139 @@
+import { ApiError, ERROR_CODE } from '@/api/ApiError'
+import { SEED_SESSION_IDS } from '@/mocks/scan/seed'
+import { SEED_LIBRARIAN } from '@/mocks/scan/seedReview'
+import type { MockData } from '@/mocks/scan/types'
+import {
+  DISPOSAL_DECISIONS,
+  type DisposalDecision,
+  type DisposalDecisionListParams,
+  type DisposalDecisionPage,
+  type DisposalDecisionResponse,
+} from '@/types/disposal/decision'
+import type { ShelfInfo } from '@/types/scan/evaluation'
+
+// 폐기 검토 후보에 대한 사서 조치의 메모리 저장소(Mock 전용 계약, types/disposal/decision.ts 참고).
+// 조치 기록만 보관하고, 도서·회차·평가·서가 정보는 조회할 때마다 장서점검 저장소의 현재 데이터에서 읽는다.
+
+const DEFAULT_PAGE_SIZE = 20
+const MAX_PAGE_SIZE = 100
+
+export interface StoredDecision {
+  id: number
+  sessionId: number
+  bookId: number
+  decision: DisposalDecision
+  memo: string | null
+  decidedBy: number
+  decidedAt: string
+}
+
+/** 시드: 2026년 1학기 인문과학 회차(폐기 검토 후보 23권)의 일부를 조치했다. 나머지는 미조치다. */
+export const SEED_DECISIONS: readonly StoredDecision[] = (
+  [
+    [269, 'DISPOSE', '내용 갱신본 소장, 대출 이력 없음', '2026-06-24T10:12:00'],
+    [224, 'DISPOSE', null, '2026-06-24T10:20:00'],
+    [239, 'DISPOSE', '표지 훼손 심함', '2026-06-25T14:05:00'],
+    [259, 'DISPOSE', null, '2026-06-25T14:11:00'],
+    [314, 'DISPOSE', '복본 3권 중 1권 폐기', '2026-06-26T09:40:00'],
+    [289, 'DISPOSE', null, '2026-06-26T09:52:00'],
+    [249, 'KEEP', '지역 자료로 보존', '2026-06-25T15:00:00'],
+    [304, 'KEEP', null, '2026-06-26T10:05:00'],
+    [219, 'HOLD', '오배치 확인 후 재검토', '2026-06-24T11:30:00'],
+    [234, 'HOLD', null, '2026-06-26T10:30:00'],
+  ] as const
+).map(([bookId, decision, memo, decidedAt], i) => ({
+  id: i + 1,
+  sessionId: SEED_SESSION_IDS.COMPLETED_LATEST,
+  bookId,
+  decision,
+  memo,
+  decidedBy: SEED_LIBRARIAN.id,
+  decidedAt,
+}))
+
+function invalidInput(field: string, reason: string): ApiError {
+  return new ApiError(400, { code: ERROR_CODE.INVALID_INPUT, message: '잘못된 입력입니다.', errors: [{ field, reason }] })
+}
+
+function shelfInfo(data: MockData, shelfId: number | null): ShelfInfo | null {
+  const shelf = shelfId === null ? undefined : data.shelves.find((s) => s.id === shelfId)
+  if (!shelf) return null
+  return {
+    shelfId: shelf.id,
+    shelfCode: shelf.shelfCode,
+    zone: shelf.zone,
+    floorNo: shelf.floorNo,
+    shelfNo: null,
+    levelNo: null,
+    mapX: shelf.mapX,
+    mapY: shelf.mapY,
+    mapZ: null,
+  }
+}
+
+function toResponse(data: MockData, d: StoredDecision): DisposalDecisionResponse {
+  const book = data.books.find((b) => b.id === d.bookId)
+  const session = data.sessions.find((s) => s.id === d.sessionId)
+  const evaluation = data.evaluations.find((e) => e.sessionId === d.sessionId && e.bookId === d.bookId)
+  if (!book || !session || !evaluation) throw new Error(`조치 ${d.id}의 도서·회차·평가가 Mock 데이터에 없습니다`)
+  return {
+    decisionId: d.id,
+    sessionId: session.id,
+    sessionName: session.sessionName,
+    evaluationId: evaluation.id,
+    bookId: book.id,
+    title: book.title,
+    registrationNo: book.registrationNo,
+    callNumber: book.callNumber,
+    finalScore: evaluation.finalScore,
+    decision: d.decision,
+    memo: d.memo,
+    decidedBy: d.decidedBy,
+    decidedAt: d.decidedAt,
+    shelf: shelfInfo(data, book.currentShelfId),
+  }
+}
+
+export interface DisposalDecisionStore {
+  list(data: MockData, params?: DisposalDecisionListParams): DisposalDecisionPage
+}
+
+export function createDisposalDecisionStore(decisions: readonly StoredDecision[]): DisposalDecisionStore {
+  const records = decisions.map((d) => ({ ...d }))
+  return {
+    list(data, params = {}) {
+      const { decision, zone } = params
+      if (decision !== undefined && !DISPOSAL_DECISIONS.includes(decision)) throw invalidInput('decision', 'invalid value')
+      const page = params.page ?? 0
+      if (!Number.isInteger(page) || page < 0) throw invalidInput('page', 'must be greater than or equal to 0')
+      const requestedSize = params.size ?? DEFAULT_PAGE_SIZE
+      if (!Number.isInteger(requestedSize)) throw invalidInput('size', 'must be an integer')
+      const size = Math.min(Math.max(requestedSize, 1), MAX_PAGE_SIZE)
+      const zoneFilter = zone?.trim() || undefined
+
+      const filtered = records
+        .filter((d) => decision === undefined || d.decision === decision)
+        .filter((d) => zoneFilter === undefined || data.sessions.find((s) => s.id === d.sessionId)?.zone === zoneFilter)
+        .sort((a, b) => b.decidedAt.localeCompare(a.decidedAt) || b.id - a.id)
+      return {
+        content: filtered.slice(page * size, page * size + size).map((d) => toResponse(data, d)),
+        page,
+        size,
+        totalElements: filtered.length,
+        totalPages: Math.ceil(filtered.length / size),
+      }
+    },
+  }
+}
+
+let current: DisposalDecisionStore | null = null
+
+export function getDisposalDecisionStore(): DisposalDecisionStore {
+  current ??= createDisposalDecisionStore(SEED_DECISIONS)
+  return current
+}
+
+/** 테스트용: 시드(또는 지정한 조치 기록)로 되돌린다. */
+export function resetDisposalDecisionStore(decisions: readonly StoredDecision[] = SEED_DECISIONS): void {
+  current = createDisposalDecisionStore(decisions)
+}
