@@ -55,6 +55,12 @@ export async function getSignupZones(): Promise<string[]> {
     .map((room) => room.zone)
 }
 
+/** POST /api/auth/logout. 서버의 현재 세션(Refresh Token)을 폐기한다. 토큰 삭제는 호출하는 쪽이 맡는다. */
+export async function logout(): Promise<void> {
+  if (apiMode() === 'http') return request<void>({ method: 'POST', url: '/api/auth/logout' })
+  await simulateLatency()
+}
+
 /** GET /api/users/me */
 export async function getMe(): Promise<UserResponse> {
   if (apiMode() === 'http') return request<UserResponse>({ method: 'GET', url: '/api/users/me' })

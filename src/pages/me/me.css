@@ -1,0 +1,128 @@
+/* 마이페이지·사서 승인 요청. 클래스는 me- 접두어를 쓴다. 색 토큰은 .app(layouts/mainLayout.css)을 따른다. */
+
+.me { display: flex; flex-direction: column; gap: 12px; padding-top: 16px; }
+.me p { margin: 0; word-break: keep-all; }
+
+.me-state { display: flex; flex-direction: column; align-items: center; gap: 12px; margin: 48px 0 0; text-align: center; font-size: 14px; color: #6b7280; }
+.me-state p { margin: 0; }
+.me-retry {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  background: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-primary);
+  cursor: pointer;
+}
+.me-retry:disabled { opacity: 0.5; cursor: default; }
+
+.me-card {
+  padding: 16px 18px;
+  border: 1px solid var(--app-border);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 2px 6px rgb(15 23 42 / 0.04);
+}
+
+/* 프로필 */
+.me-profile { display: flex; align-items: center; gap: 14px; padding: 4px 2px 8px; }
+.me-avatar {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--app-primary-strong);
+  font-size: 22px;
+  font-weight: 700;
+  color: #fff;
+}
+.me-profile-main { min-width: 0; }
+.me .me-name { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 700; color: var(--app-text); }
+.me .me-email { margin-top: 2px; font-size: 13px; color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.me-role { padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.me-role--librarian { background: #dbeafe; color: var(--app-primary); }
+.me-role--worker { background: #f1f5f9; color: #475569; }
+
+/* 내 사서 권한 신청 상태 */
+.me-status { padding: 12px 14px; border-radius: 10px; }
+.me-status--pending { background: #eff6ff; color: #1e3a8a; }
+.me-status--rejected { background: #fef2f2; color: #991b1b; }
+.me .me-status-title { font-size: 14px; font-weight: 700; }
+.me .me-status-desc { margin-top: 4px; font-size: 13px; line-height: 1.5; }
+
+/* 정보 목록 */
+.me-info { margin: 0; padding-block: 6px; }
+.me-info div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; font-size: 14px; }
+.me-info div + div { border-top: 1px solid #f1f5f9; }
+.me-info dt { color: #6b7280; }
+.me-info dd { margin: 0; font-weight: 600; color: var(--app-text); text-align: right; }
+
+/* 메뉴 */
+.me-menu { display: flex; align-items: center; gap: 8px; min-height: 56px; color: var(--app-text); -webkit-tap-highlight-color: transparent; }
+.me-menu:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
+.me-menu svg { flex: none; color: #94a3b8; }
+.me-menu-label { flex: 1; font-size: 15px; font-weight: 600; }
+.me-count { font-size: 13px; color: #94a3b8; }
+.me-count--active { padding: 2px 8px; border-radius: 999px; background: #fff4e8; font-weight: 700; color: #c2410c; }
+
+.me-logout {
+  min-height: 48px;
+  margin-top: 8px;
+  border: 1px solid var(--app-border);
+  border-radius: 10px;
+  background: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  color: #b91c1c;
+  cursor: pointer;
+}
+.me-logout:disabled { opacity: 0.5; cursor: default; }
+.me-logout:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
+
+/* 사서 승인 요청 */
+.me .me-lead { font-size: 13px; line-height: 1.5; color: #64748b; }
+.me .me-notice { padding: 10px 12px; border-radius: 8px; font-size: 13px; line-height: 1.45; }
+.me-notice--done { background: #ecfdf5; color: #047857; }
+.me-notice--error { background: #fef2f2; color: #b91c1c; }
+.me .me-empty { margin-top: 32px; text-align: center; font-size: 14px; color: #6b7280; }
+
+.me-requests { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.me-request { display: flex; flex-direction: column; gap: 12px; }
+.me-request-main { min-width: 0; }
+.me .me-request-name { font-size: 16px; font-weight: 700; color: var(--app-text); }
+.me .me-request-email { margin-top: 2px; font-size: 13px; color: #475569; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.me .me-request-meta { margin-top: 4px; font-size: 12px; color: #94a3b8; }
+.me-request-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+
+.me-btn { min-height: 40px; border: 0; border-radius: 8px; font-size: 14px; font-weight: 700; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.me-btn--ghost { background: #f1f5f9; color: #334155; }
+.me-btn--primary { background: var(--app-primary-strong); color: #fff; }
+.me-btn--danger { background: #b91c1c; color: #fff; }
+.me-btn:disabled { opacity: 0.5; cursor: default; }
+.me-btn:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
+
+/* 승인·반려 확인 모달 */
+.me-dialog {
+  width: min(340px, calc(100% - 40px));
+  max-height: calc(100dvh - 40px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 24px 20px 20px;
+  border: 0;
+  border-radius: 16px;
+  background: #fff;
+  color: var(--app-text);
+  text-align: center;
+  box-shadow: 0 20px 40px rgb(0 0 0 / 0.2);
+}
+.me-dialog::backdrop { background: rgb(17 24 39 / 0.5); backdrop-filter: blur(2px); }
+.me-dialog p { margin: 0; word-break: keep-all; }
+.me-dialog .me-dialog-title { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.4; letter-spacing: 0; color: var(--app-text); }
+.me-dialog .me-dialog-desc { margin-top: 8px; font-size: 14px; line-height: 1.5; color: #4b5563; }
+.me-dialog .me-dialog-who { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: #f8fafc; font-size: 12px; color: #64748b; overflow-wrap: anywhere; }
+.me-dialog-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 20px; }
+.me-dialog-actions .me-btn { min-height: 48px; font-size: 15px; }

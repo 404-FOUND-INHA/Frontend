@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeAdapter, ok, type RecordedRequest } from '@/test/fakeAdapter'
-import { getMe, getSignupZones, login, signup } from './auth'
+import { getMe, getSignupZones, login, logout, signup } from './auth'
 import { apiClient } from './client'
 import { getDisposalDecisions } from './disposalDecisions'
 import { getEvaluationSettings, previewEvaluationSettings, updateEvaluationSettings } from './evaluationSettings'
@@ -12,6 +12,7 @@ import {
   getHomeRooms,
   getHomeSessions,
 } from './home'
+import { getLibrarianRequests, reviewLibrarianRequest } from './users'
 
 // http 모드에서 연동한 화면의 데이터 접근 계층이 Backend 계약대로 요청하고 응답을 읽는지 확인한다.
 
@@ -47,6 +48,17 @@ describe('인증 API (http)', () => {
     expect(last()).toMatchObject({ method: 'GET', url: '/api/auth/zones' })
     await getMe()
     expect(last()).toMatchObject({ method: 'GET', url: '/api/users/me' })
+    await logout()
+    expect(last()).toMatchObject({ method: 'POST', url: '/api/auth/logout' })
+  })
+
+  it('사서 권한 신청 목록과 승인·반려 경로와 본문', async () => {
+    await getLibrarianRequests()
+    expect(last()).toMatchObject({ method: 'GET', url: '/api/users/librarian-requests' })
+    await reviewLibrarianRequest(11, 'APPROVE')
+    expect(last()).toMatchObject({ method: 'PUT', url: '/api/users/11/librarian-request', data: { decision: 'APPROVE' } })
+    await reviewLibrarianRequest(12, 'REJECT')
+    expect(last()).toMatchObject({ method: 'PUT', url: '/api/users/12/librarian-request', data: { decision: 'REJECT' } })
   })
 })
 
