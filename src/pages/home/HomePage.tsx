@@ -11,6 +11,7 @@ import { formatRoomName } from '@/pages/scan/scanCreateForm'
 import { SESSION_STATUS_LABEL } from '@/pages/scan/scanListView'
 import { LEGEND_MARKERS, MARKER_LABEL } from '@/pages/shelf/shelfMapText'
 import type { ScanSessionResponse } from '@/types/scan/api'
+import DisposedBooksCard from './DisposedBooksCard'
 import TrendCard from './TrendCard'
 import { formatCount, heroAction, pickHeroSession, pickRoom, recentFinalizedSessions, statusCounts } from './homeView'
 import './home.css'
@@ -93,6 +94,7 @@ export default function HomePage() {
         </header>
         {hero ? <HeroCard key={hero.id} session={hero} /> : <EmptyHeroCard />}
         <TrendCard sessions={trend} />
+        <DisposedBooksCard zone={room.zone} />
       </div>
     </HomeFrame>
   )

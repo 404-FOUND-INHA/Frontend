@@ -137,3 +137,14 @@
   white-space: nowrap;
   border: 0;
 }
+
+/* 폐기 확정 도서 */
+.home-disposed { margin: 12px 0 0; padding: 0; list-style: none; }
+.home-disposed-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; }
+.home-disposed-item + .home-disposed-item { border-top: 1px solid #f1f5f9; }
+.home-disposed-main { min-width: 0; }
+.home .home-disposed-title { margin: 0; font-size: 15px; font-weight: 600; color: var(--app-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.home-disposed-meta { margin: 2px 0 0; font-size: 12px; color: #64748b; }
+.home-disposed-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.home-disposed-score { padding: 1px 8px; border-radius: 6px; background: #fff4e8; font-size: 13px; font-weight: 700; color: #c2410c; font-variant-numeric: tabular-nums; }
+.home-disposed-date { font-size: 11px; color: #94a3b8; white-space: nowrap; }
