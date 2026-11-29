@@ -4,6 +4,8 @@ export type UserRole = 'LIBRARIAN' | 'STUDENT_WORKER'
 export type UserStatus = 'ACTIVE' | 'WITHDRAWN'
 /** 사서 권한 신청 상태. 신청하지 않았으면 null */
 export type LibrarianRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED'
+/** 사서 권한 신청 처리 (PUT /api/users/{userId}/librarian-request) */
+export type LibrarianRequestDecision = 'APPROVE' | 'REJECT'
 
 export interface LoginRequest {
   email: string

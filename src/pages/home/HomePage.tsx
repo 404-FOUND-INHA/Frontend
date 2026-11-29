@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import Page from '@/components/common/Page'
-import { UserIcon } from '@/components/common/icons'
 import {
   useCompletedSessions,
   useHomeRooms,
@@ -12,6 +11,7 @@ import {
 import { latestFinalizedSession } from '@/hooks/scan/useLatestCompletedSession'
 import { formatRoomName } from '@/pages/scan/scanCreateForm'
 import { SESSION_STATUS_LABEL } from '@/pages/scan/scanListView'
+import ProfileButton from '@/pages/me/ProfileButton'
 import { LEGEND_MARKERS, MARKER_LABEL } from '@/pages/shelf/shelfMapText'
 import type { ScanSessionResponse } from '@/types/scan/api'
 import DisposedBooksCard from './DisposedBooksCard'
@@ -33,12 +33,7 @@ function HomeFrame({ children }: { children: ReactNode }) {
     <Page
       title="홈"
       tone="gray"
-      right={
-        // 아직 연결된 기능이 없는 버튼: 동작하지 않도록 disabled
-        <button type="button" className="pg-action" disabled aria-label="내 정보 (준비 중)">
-          <UserIcon size={18} />
-        </button>
-      }
+      right={<ProfileButton />}
     >
       {children}
     </Page>

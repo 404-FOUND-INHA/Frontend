@@ -11,13 +11,13 @@ import {
   RotateCcwIcon,
   TrendingDownIcon,
   TrendingUpIcon,
-  UserIcon,
 } from '@/components/common/icons'
 import { useMe } from '@/hooks/auth/useMe'
 import { useEvaluationPreview } from '@/hooks/evaluation/useEvaluationPreview'
 import { useEvaluationSettings } from '@/hooks/evaluation/useEvaluationSettings'
 import { useUpdateEvaluationSettings } from '@/hooks/evaluation/useUpdateEvaluationSettings'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
+import ProfileButton from '@/pages/me/ProfileButton'
 import { CRITERION_TYPES, type CriterionType, type EvaluationSettingsResponse } from '@/types/evaluation/settings'
 import SettingsSaveDialog from './SettingsSaveDialog'
 import {
@@ -52,12 +52,7 @@ function SettingsFrame({ footer, children }: { footer?: ReactNode; children: Rea
       title="설정"
       tone="gray"
       onBack={() => navigate('/')}
-      right={
-        // 아직 연결된 기능이 없는 버튼: 동작하지 않도록 disabled
-        <button type="button" className="pg-action" disabled aria-label="내 정보 (준비 중)">
-          <UserIcon size={18} />
-        </button>
-      }
+      right={<ProfileButton />}
       footer={footer}
     >
       {children}
