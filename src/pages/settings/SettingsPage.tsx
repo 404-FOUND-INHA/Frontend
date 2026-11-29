@@ -13,15 +13,16 @@ import {
   TrendingUpIcon,
   UserIcon,
 } from '@/components/common/icons'
-import { useDisposalPreviewScores } from '@/hooks/evaluation/useDisposalPreviewScores'
+import { useMe } from '@/hooks/auth/useMe'
+import { useEvaluationPreview } from '@/hooks/evaluation/useEvaluationPreview'
 import { useEvaluationSettings } from '@/hooks/evaluation/useEvaluationSettings'
 import { useUpdateEvaluationSettings } from '@/hooks/evaluation/useUpdateEvaluationSettings'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { CRITERION_TYPES, type CriterionType, type EvaluationSettingsResponse } from '@/types/evaluation/settings'
 import SettingsSaveDialog from './SettingsSaveDialog'
 import {
   CRITERION_LABEL,
   DEFAULT_DRAFT,
-  countDisposalCandidates,
   diffDraft,
   formatConfiguredDate,
   formatNumber,
@@ -86,6 +87,8 @@ export default function SettingsPage() {
   )
 }
 
+const PREVIEW_DEBOUNCE_MS = 250
+
 function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) {
   const saved = toDraft(settings)
   const [edits, setEdits] = useState<SettingsDraft | null>(null)
@@ -94,7 +97,8 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
   const sumErrorId = useId()
   const mutation = useUpdateEvaluationSettings()
-  const previewQuery = useDisposalPreviewScores()
+  // 근로생은 기준을 볼 수만 있다(저장은 사서 전용). 역할을 모르면(조회 중·실패) 편집을 막지 않고 저장 시 Backend가 판단한다.
+  const readOnly = useMe().data?.role === 'STUDENT_WORKER'
 
   const draft = edits ?? saved
   const dirty = !isSameDraft(draft, saved)
@@ -102,9 +106,17 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
   const sumLabel = weightSumLabel(sum)
   const saveButton = saveButtonState({ dirty, sumOk: sumLabel.ok, pending: mutation.isPending })
 
-  const books = previewQuery.data?.books
+  // 미리보기는 슬라이더를 멈춘 뒤에 요청한다. 합계 오류면 요청하지 않는다.
+  const draftRequest = sumLabel.ok ? toRequest(draft) : null
+  const debounced = useDebouncedValue(draftRequest, JSON.stringify(draftRequest), PREVIEW_DEBOUNCE_MS)
+  const previewQuery = useEvaluationPreview(debounced.value)
+  // 지금 기준의 결과일 때만 숫자를 보여 준다(이전 기준의 결과는 계산 중으로 본다).
+  const previewSettled =
+    debounced.key === JSON.stringify(draftRequest) && previewQuery.data !== undefined && !previewQuery.isPlaceholderData
   const preview =
-    books && sumLabel.ok ? { current: countDisposalCandidates(books, saved), next: countDisposalCandidates(books, draft) } : null
+    previewSettled && previewQuery.data.sessionId !== null
+      ? { current: previewQuery.data.current.disposalReview, next: previewQuery.data.preview.disposalReview }
+      : null
 
   const update = (next: SettingsDraft) => {
     setEdits(next)
@@ -152,11 +164,17 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
   )
 
   return (
-    <SettingsFrame footer={footer}>
+    <SettingsFrame footer={readOnly ? undefined : footer}>
       <div className="st">
         <p className="st-meta">
           {settings.isDefault ? '저장된 기준이 없어 기본값을 사용 중입니다' : `적용 중인 기준 ${settings.profileVersion} · ${configuredDate ?? '-'} 저장`}
         </p>
+        {readOnly && (
+          <p className="st-notice st-notice--info" role="status">
+            <LockIcon size={16} />
+            근로 학생은 기준을 볼 수만 있어요. 변경은 사서 권한이 필요해요.
+          </p>
+        )}
 
         {savedNotice && (
           <p className="st-notice" role="status">
@@ -185,6 +203,7 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
             style={fill(draft.threshold)}
             aria-labelledby="st-threshold-title"
             aria-valuetext={`${formatNumber(draft.threshold)}점`}
+            disabled={readOnly}
             onChange={(e) => setThreshold(Number(e.target.value))}
           />
           <div className="st-scale" aria-hidden="true">
@@ -237,6 +256,7 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
                     value={value}
                     style={fill(value)}
                     aria-valuetext={`${formatNumber(value)}%`}
+                    disabled={readOnly}
                     // 합계 오류는 개별 입력이 아니라 입력 전체의 상태이므로 모든 가중치 입력에 같은 안내를 연결한다.
                     aria-invalid={sumLabel.ok ? undefined : true}
                     aria-describedby={sumLabel.ok ? undefined : sumErrorId}
@@ -249,11 +269,11 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
         </section>
 
         <PreviewCard
-          zone={previewQuery.data?.zone ?? null}
+          zone={previewSettled ? previewQuery.data.zone : null}
           preview={preview}
           sumOk={sumLabel.ok}
-          loading={previewQuery.isPending}
-          error={previewQuery.isError}
+          noSession={previewSettled && previewQuery.data.sessionId === null}
+          error={previewQuery.isError && !previewQuery.isFetching}
           retrying={previewQuery.isFetching}
           onRetry={() => void previewQuery.refetch()}
         />
@@ -277,13 +297,14 @@ interface PreviewCardProps {
   zone: string | null
   preview: { current: number; next: number } | null
   sumOk: boolean
-  loading: boolean
+  /** 종합 평가를 실행한 회차가 없다 */
+  noSession: boolean
   error: boolean
   retrying: boolean
   onRetry: () => void
 }
 
-function PreviewCard({ zone, preview, sumOk, loading, error, retrying, onRetry }: PreviewCardProps) {
+function PreviewCard({ zone, preview, sumOk, noSession, error, retrying, onRetry }: PreviewCardProps) {
   const title = zone ? `예상 폐기 후보 (${zone})` : '예상 폐기 후보'
 
   if (!sumOk) {
@@ -301,11 +322,13 @@ function PreviewCard({ zone, preview, sumOk, loading, error, retrying, onRetry }
     )
   }
 
-  if (loading || error || !preview) {
+  if (error || !preview) {
     return (
       <section className="st-card st-preview" aria-label={title}>
         <h2 className="st-preview-title">{title}</h2>
-        {error ? (
+        {noSession ? (
+          <p className="st-preview-muted">종합 평가를 실행한 회차가 없어 미리볼 수 없습니다.</p>
+        ) : error ? (
           <div className="st-preview-row">
             <span className="st-preview-muted">예상 영향을 불러오지 못했습니다</span>
             <button type="button" className="st-retry" disabled={retrying} onClick={onRetry}>

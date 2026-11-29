@@ -11,6 +11,8 @@ export const updateEvaluationSettingsMutationOptions = (queryClient: QueryClient
     onSuccess: async (response) => {
       await queryClient.cancelQueries({ queryKey: evaluationKeys.settings() })
       queryClient.setQueryData(evaluationKeys.settings(), response)
+      // 현재 기준이 바뀌어 미리보기의 current가 달라진다.
+      void queryClient.invalidateQueries({ queryKey: evaluationKeys.allPreviews() })
     },
   })
 

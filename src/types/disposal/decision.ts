@@ -1,7 +1,8 @@
 // 폐기 검토 후보에 대한 사서의 조치 결과 조회 API의 DTO 타입.
-// Backend에는 아직 이 API가 없다. Frontend가 먼저 정한 Mock 계약이며, Backend 구현 시 함께 맞춘다.
+// 필드명, nullable 여부는 Backend(DisposalDecisionResponse, Backend PR #36)를 따른다.
 //   GET /api/disposal-decisions?decision=&zone=&page=&size=
-// 조치는 서가 상세의 "조치 결과(사서 권한)"에서 저장한다: 폐기 대상으로 선정 / 유지 / 조치 보류.
+//   PUT /api/evaluations/{evaluationId}/disposal-decision (사서, 서가 상세의 "조치 결과 저장"에서 사용)
+// 조치: 폐기 대상으로 선정 / 유지 / 조치 보류.
 import type { PageResponse } from '@/types/scan/api'
 import type { ShelfInfo } from '@/types/scan/evaluation'
 

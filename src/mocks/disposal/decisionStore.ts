@@ -11,7 +11,7 @@ import {
 } from '@/types/disposal/decision'
 import type { ShelfInfo } from '@/types/scan/evaluation'
 
-// 폐기 검토 후보에 대한 사서 조치의 메모리 저장소(Mock 전용 계약, types/disposal/decision.ts 참고).
+// 폐기 검토 후보에 대한 사서 조치의 메모리 저장소. 조회 규칙은 Backend GET /api/disposal-decisions 를 따른다.
 // 조치 기록만 보관하고, 도서·회차·평가·서가 정보는 조회할 때마다 장서점검 저장소의 현재 데이터에서 읽는다.
 
 const DEFAULT_PAGE_SIZE = 20
@@ -104,8 +104,10 @@ export function createDisposalDecisionStore(decisions: readonly StoredDecision[]
     list(data, params = {}) {
       const { decision, zone } = params
       if (decision !== undefined && !DISPOSAL_DECISIONS.includes(decision)) throw invalidInput('decision', 'invalid value')
-      const page = params.page ?? 0
-      if (!Number.isInteger(page) || page < 0) throw invalidInput('page', 'must be greater than or equal to 0')
+      // Backend(DisposalDecisionService)와 같이 page는 0 미만이면 0, size는 1~100으로 보정한다. 정수가 아니면 400(int 바인딩 실패).
+      const requestedPage = params.page ?? 0
+      if (!Number.isInteger(requestedPage)) throw invalidInput('page', 'must be an integer')
+      const page = Math.max(requestedPage, 0)
       const requestedSize = params.size ?? DEFAULT_PAGE_SIZE
       if (!Number.isInteger(requestedSize)) throw invalidInput('size', 'must be an integer')
       const size = Math.min(Math.max(requestedSize, 1), MAX_PAGE_SIZE)

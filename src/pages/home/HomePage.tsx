@@ -1,12 +1,15 @@
-import { useQuery } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import Page from '@/components/common/Page'
 import { UserIcon } from '@/components/common/icons'
-import { useOpenSessions, useSessionStatusQueries } from '@/hooks/home/homeQueries'
-import { completedSessionsQueryOptions, latestFinalizedSession } from '@/hooks/scan/useLatestCompletedSession'
-import { useScanReviews } from '@/hooks/scan/useScanReviews'
-import { useScanRooms } from '@/hooks/scan/useScanRooms'
+import {
+  useCompletedSessions,
+  useHomeRooms,
+  useOpenSessions,
+  useReviewSummary,
+  useSessionStatusQueries,
+} from '@/hooks/home/homeQueries'
+import { latestFinalizedSession } from '@/hooks/scan/useLatestCompletedSession'
 import { formatRoomName } from '@/pages/scan/scanCreateForm'
 import { SESSION_STATUS_LABEL } from '@/pages/scan/scanListView'
 import { LEGEND_MARKERS, MARKER_LABEL } from '@/pages/shelf/shelfMapText'
@@ -44,8 +47,8 @@ function HomeFrame({ children }: { children: ReactNode }) {
 
 /** 홈: 기준 자료실의 현재 회차 요약과 최근 확정 회차의 상태 추이 */
 export default function HomePage() {
-  const rooms = useScanRooms()
-  const completed = useQuery(completedSessionsQueryOptions())
+  const rooms = useHomeRooms()
+  const completed = useCompletedSessions()
   const open = useOpenSessions()
   const queries = [rooms, completed, open]
 
@@ -117,11 +120,11 @@ function EmptyHeroCard() {
 function HeroCard({ session }: { session: ScanSessionResponse }) {
   const finalized = session.status === 'COMPLETED'
   const { analyses, missing, disposal } = useSessionStatusQueries([session.id], [finalized])
-  const reviews = useScanReviews(session.status === 'REVIEW' ? session.id : Number.NaN)
+  const reviews = useReviewSummary(session.status === 'REVIEW' ? session.id : Number.NaN)
   const [analysis, missingQuery, disposalQuery] = [analyses[0], missing[0], disposal[0]]
 
   const counts = statusCounts({ session, analysis: analysis.data, missing: missingQuery.data, disposal: disposalQuery.data })
-  const action = heroAction(session, reviews.data?.summary.remaining)
+  const action = heroAction(session, reviews.data?.remaining)
   const failed = [analysis, missingQuery, disposalQuery, reviews].filter((q) => q.isError)
   const total = session.processingStage === 'ANALYSIS_DONE' ? analysis.data?.counts.total : undefined
   const badge = session.status === 'IN_PROGRESS' ? 'in-progress' : session.status === 'REVIEW' ? 'review' : 'completed'
