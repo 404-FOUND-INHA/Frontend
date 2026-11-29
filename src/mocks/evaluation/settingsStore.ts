@@ -116,6 +116,13 @@ function validateWeights(items: CriterionWeight[]): CriterionWeight[] {
   return CRITERION_TYPES.map((criterion) => ({ criterion, weight: byType.get(criterion)! / WEIGHT_SCALE }))
 }
 
+/** 저장·미리보기 요청 검증(Backend Bean Validation → 가중치 검증 순서). 평가축 순서로 정리한 가중치를 돌려준다. */
+export function validateUpdateRequest(request: EvaluationSettingsUpdateRequest): CriterionWeight[] {
+  const errors = validateFields(request)
+  if (errors.length > 0) throw invalidInput(errors)
+  return validateWeights(request.weights)
+}
+
 function toResponse(profile: StoredProfile): EvaluationSettingsResponse {
   return {
     profileVersion: profile.profileVersion,
@@ -156,9 +163,7 @@ export function createEvaluationSettingsStore(
     },
 
     update(request) {
-      const errors = validateFields(request)
-      if (errors.length > 0) throw invalidInput(errors)
-      const weights = validateWeights(request.weights)
+      const weights = validateUpdateRequest(request)
 
       let n = history.length + 1
       while (history.some((p) => p.profileVersion === `v${n}`)) n++

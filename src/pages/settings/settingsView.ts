@@ -1,5 +1,4 @@
 import { isApiError, ERROR_CODE } from '@/api/ApiError'
-import type { PreviewBookScores } from '@/types/evaluation/preview'
 import {
   CRITERION_TYPES,
   type CriterionType,
@@ -107,35 +106,6 @@ export function diffDraft(saved: SettingsDraft, draft: SettingsDraft): DraftChan
       delta: weightToPercent(draft.weights[criterion] - saved.weights[criterion]),
     })),
   }
-}
-
-/**
- * 예상 폐기 검토 후보 수. Backend CompositeScoreCalculator와 같은 규칙이다:
- * 종합 점수 = Σ(점수 × 가중치)를 소수 둘째 자리에서 반올림(HALF_UP)하고, 기준 점수 이상이면 후보다.
- * 가중치가 0보다 큰 평가축의 점수가 없으면 평가 불가이며 후보에 넣지 않는다.
- * 부동소수 오차가 없도록 (점수 × 100) × 가중치(만분율)를 정수로 계산한다. 점수는 소수 둘째 자리까지라고 가정한다.
- */
-export function countDisposalCandidates(books: readonly PreviewBookScores[], draft: SettingsDraft): number {
-  // 종합 점수 × 100 (소수 둘째 자리까지의 정수) 과 기준 점수 × 100을 비교한다.
-  const thresholdHundredths = Math.round(draft.threshold * 100)
-  let count = 0
-  for (const { scores } of books) {
-    let sum = 0 // 종합 점수 × 1000000
-    let evaluable = true
-    for (const type of CRITERION_TYPES) {
-      const weight = draft.weights[type]
-      const score = scores[type]
-      if (score === null) {
-        if (weight > 0) evaluable = false
-        continue
-      }
-      sum += Math.round(score * 100) * weight // (점수 × 100) × 가중치(만분율)
-    }
-    if (!evaluable) continue
-    const finalHundredths = Math.floor((sum + WEIGHT_SCALE / 2) / WEIGHT_SCALE) // HALF_UP (sum ≥ 0)
-    if (finalHundredths >= thresholdHundredths) count++
-  }
-  return count
 }
 
 /** 예상 후보 수의 변화 표시 */

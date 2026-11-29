@@ -1,13 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError, ERROR_CODE } from '@/api/ApiError'
-import { getPreviewScores } from '@/mocks/evaluation/previewScores'
 import { DEFAULT_SETTINGS, SEED_PROFILE } from '@/mocks/evaluation/settingsStore'
-import type { PreviewBookScores } from '@/types/evaluation/preview'
 import type { EvaluationSettingsResponse } from '@/types/evaluation/settings'
 import {
   DEFAULT_DRAFT,
   SAVE_ERROR_TEXT,
-  countDisposalCandidates,
   diffDraft,
   formatConfiguredDate,
   formatNumber,
@@ -36,17 +33,7 @@ const SEED_DRAFT: SettingsDraft = {
   weights: { DEMAND: 3000, RARITY: 2000, DUPLICATION: 2000, CONTENT_VALIDITY: 1500, PHYSICAL_CONDITION: 1500 },
 }
 
-/** % 단위로 적은 가중치를 만분율 초안 가중치로 바꾼다. */
-function pct(d: number, r: number, du: number, c: number, p: number): SettingsDraft['weights'] {
-  return { DEMAND: d * 100, RARITY: r * 100, DUPLICATION: du * 100, CONTENT_VALIDITY: c * 100, PHYSICAL_CONDITION: p * 100 }
-}
 
-function book(scores: Partial<PreviewBookScores['scores']>, fill = 0): PreviewBookScores {
-  return {
-    bookId: 1,
-    scores: { DEMAND: fill, RARITY: fill, DUPLICATION: fill, CONTENT_VALIDITY: fill, PHYSICAL_CONDITION: fill, ...scores },
-  }
-}
 
 describe('초안 변환', () => {
   it('응답의 가중치(0~1)를 만분율로 바꾼다', () => {
@@ -156,55 +143,6 @@ describe('변경 내역', () => {
     expect(previewDeltaText(12, 12)).toBe('(변동 없음)')
     expect(previewDeltaText(12, 18)).toBe('(+6권)')
     expect(previewDeltaText(12, 9)).toBe('(-3권)')
-  })
-})
-
-describe('예상 폐기 후보 수', () => {
-  it('종합 점수가 기준 점수 이상이면 후보다 (경계값 포함)', () => {
-    const draft = { ...DEFAULT_DRAFT, threshold: 50 }
-    expect(countDisposalCandidates([book({}, 50)], draft)).toBe(1)
-    expect(countDisposalCandidates([book({}, 49)], draft)).toBe(0)
-  })
-
-  it('소수 기준 점수와 소수 가중치로도 계산한다', () => {
-    const draft = { threshold: 62.5, weights: { ...DEFAULT_DRAFT.weights } }
-    expect(countDisposalCandidates([book({}, 63)], draft)).toBe(1)
-    expect(countDisposalCandidates([book({}, 62)], draft)).toBe(0)
-    // 100×0.3333 + 100×0.3333 + 100×0.3334 = 100
-    const thirds = { threshold: 100, weights: { DEMAND: 3333, RARITY: 3333, DUPLICATION: 3334, CONTENT_VALIDITY: 0, PHYSICAL_CONDITION: 0 } }
-    expect(countDisposalCandidates([book({}, 100)], thirds)).toBe(1)
-  })
-
-  it('종합 점수의 소수 부분까지 비교한다', () => {
-    // 100×0.01 + 99×0.99 = 99.01 → 기준 99 이상, 100 미만
-    const weights = pct(1, 99, 0, 0, 0)
-    const b = book({ DEMAND: 100, RARITY: 99 })
-    expect(countDisposalCandidates([b], { threshold: 99, weights })).toBe(1)
-    expect(countDisposalCandidates([b], { threshold: 100, weights })).toBe(0)
-  })
-
-  it('부동소수 오차 없이 계산한다 (0.1 + 0.2 형태의 가중치)', () => {
-    const weights = pct(10, 20, 70, 0, 0)
-    // 30×0.1 + 30×0.2 + 30×0.7 = 30 (부동소수로는 29.999…)
-    expect(countDisposalCandidates([book({}, 30)], { threshold: 30, weights })).toBe(1)
-  })
-
-  it('가중치가 0보다 큰 평가축의 점수가 없으면 평가 불가로 제외하고, 가중치가 0이면 계산한다', () => {
-    const missing = book({ RARITY: null }, 100)
-    expect(countDisposalCandidates([missing], DEFAULT_DRAFT)).toBe(0)
-    const noRarity = { threshold: 50, weights: { ...DEFAULT_DRAFT.weights, RARITY: 0, DEMAND: 4000 } }
-    expect(countDisposalCandidates([missing], noRarity)).toBe(1)
-  })
-
-  it('Mock fixture는 기준을 낮추거나 수요성 가중치를 올리면 후보가 늘어난다', () => {
-    const { books } = getPreviewScores()
-    const current = countDisposalCandidates(books, SEED_DRAFT)
-    const next = countDisposalCandidates(books, {
-      threshold: 55,
-      weights: { ...SEED_DRAFT.weights, DEMAND: 3500, DUPLICATION: 1500 },
-    })
-    expect(current).toBeGreaterThan(0)
-    expect(next).toBeGreaterThan(current)
   })
 })
 
