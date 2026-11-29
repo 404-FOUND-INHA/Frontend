@@ -1,4 +1,5 @@
-/* 상태 배지 색. 목록 카드와 상세 요약이 각자 import해서 CSS 로딩 순서에 의존하지 않는다. 완료 색은 피그마 기준. */
+/* 회차 상태 배지. 목록 카드와 상세 요약이 각자 import해서 CSS 로딩 순서에 의존하지 않는다.
+   색은 .app(layouts/mainLayout.css)의 상태 색을 쓴다. */
 
 .scan-badge {
   padding: 2px 10px;
@@ -8,6 +9,6 @@
   font-weight: 700;
   line-height: 1.5;
 }
-.scan-badge--in-progress { background: #eff6ff; border-color: #bcd2ee; color: var(--app-primary); }
-.scan-badge--review { background: #fefce8; border-color: #fde68a; color: #92400e; }
-.scan-badge--completed { background: rgba(34, 167, 107, 0.12); border-color: rgba(34, 167, 107, 0.25); color: #22A76B; }
+.scan-badge--in-progress { background: var(--app-status-progress-bg); border-color: var(--app-status-progress-border); color: var(--app-status-progress-text); }
+.scan-badge--review { background: var(--app-status-attention-bg); border-color: var(--app-status-attention-border); color: var(--app-status-attention-text); }
+.scan-badge--completed { background: var(--app-status-success-bg); border-color: var(--app-status-success-border); color: var(--app-status-success-text); }

@@ -1,94 +1,30 @@
 import { useState, type ReactNode } from 'react'
 import { SearchIcon, UserIcon } from '@/components/common/icons'
-import { useAllMissingCandidates } from '@/hooks/scan/useAllMissingCandidates'
-import { useDisposalCandidates } from '@/hooks/scan/useDisposalCandidates'
-import { useDisposalCandidatesByShelf } from '@/hooks/scan/useDisposalCandidatesByShelf'
-import { useScanAnalysis } from '@/hooks/scan/useScanAnalysis'
-import { useShelves } from '@/hooks/scan/useShelves'
-import type { ScanSessionResponse } from '@/types/scan/api'
 import ShelfMapCanvas, { type PlacedShelf } from './ShelfMapCanvas'
 import ShelfSummaryCard from './ShelfSummaryCard'
 import { shelfShape } from './mapGeometry'
-import { NOT_PRODUCED, buildShelfMapModel, toSource, type ShelfMapModel, type Source } from './shelfMapModel'
+import { buildShelfMapModel, type ShelfMapModel } from './shelfMapModel'
 import { LEGEND_MARKERS, MARKER_LABEL, formatFloor, shelfAccessibleName, type ShelfMapStatus } from './shelfMapText'
+import { useShelfRoundData, type MapBasis, type MapProblem, type RoundFailure } from './useShelfRoundData'
 import './shelfMap.css'
 
-/** 배치도의 기준 회차. none: 점검 이력이 없다. loading·error: 기준 회차를 아직 정하지 못했다. */
-export type MapBasis = { status: 'ready'; session: ScanSessionResponse } | { status: 'none' | 'loading' | 'error' }
-
-/** 배치도 바깥(화면)에서 조회에 실패한 정보 */
-export interface MapProblem {
-  label: string
-  /** 받아 둔 값을 보여 주는 중인가 */
-  stale: boolean
-  retry: () => void
-}
+export type { MapBasis, MapProblem }
 
 interface ShelfMapViewProps {
   zone: string
   basis: MapBasis
   problems: MapProblem[]
-}
-
-interface TrackedQuery {
-  data: unknown
-  isError: boolean
-  isFetching: boolean
-  refetch: (options: { cancelRefetch: boolean }) => unknown
+  /** 선택한 서가의 상세 화면 경로 */
+  detailPath: (shelfId: number) => string
 }
 
 /**
  * 한 자료실의 서가 배치도. 기준 회차의 분석 결과와 후보를 조회해 서가별로 표시한다.
  * 자료실이나 기준 회차가 바뀌면 key로 새로 마운트해 선택과 확대 상태를 이어받지 않는다.
  */
-export default function ShelfMapView({ zone, basis, problems }: ShelfMapViewProps) {
-  const session = basis.status === 'ready' ? basis.session : null
-  // 후보는 확정한 회차에만 있다. 조회하지 않을 때는 NaN을 넘긴다.
-  const completedId = session?.status === 'COMPLETED' ? session.id : Number.NaN
-  const shelvesQuery = useShelves({ zone, includeInactive: true })
-  const analysisQuery = useScanAnalysis(session?.id ?? Number.NaN)
-  const missingQuery = useAllMissingCandidates(completedId)
-  const disposalQuery = useDisposalCandidatesByShelf(completedId)
-  const evaluationQuery = useDisposalCandidates(completedId)
-
-  // 조회하지 않는 분류: 이력이 없거나 확정 전이면 산출 대상이 아니고, 기준 회차를 모르면 로딩·오류다.
-  const idle: Source<never> =
-    basis.status === 'loading' || basis.status === 'error' ? { status: basis.status } : NOT_PRODUCED
-  const candidateSource = <T,>(query: { data: T | undefined; isError: boolean; error: unknown }): Source<T> =>
-    Number.isNaN(completedId) ? idle : toSource(query)
-
-  const analysis = session ? toSource(analysisQuery) : idle
-  const missing = candidateSource(missingQuery)
-  const disposal = candidateSource(disposalQuery)
-  const evaluationRead = candidateSource({
-    data: evaluationQuery.data?.summary,
-    isError: evaluationQuery.isError,
-    error: evaluationQuery.error,
-  })
-  // 상세 화면의 "더보기" 실패는 받아 둔 평가 현황에 영향이 없다.
-  // 회차가 없다는 응답은 어느 페이지에서 받아도 우선하므로 ready가 아니라 여기에 해당하지 않는다.
-  const nextPageOnly = evaluationQuery.isFetchNextPageError && evaluationRead.status === 'ready'
-  const evaluation = nextPageOnly ? { ...evaluationRead, stale: false } : evaluationRead
-  const shelves = toSource(shelvesQuery)
-
-  const tracked: [label: string, query: TrackedQuery, failed: boolean][] = [
-    ['서가 목록', shelvesQuery, shelvesQuery.isError],
-    ['자동 분석 결과', analysisQuery, session !== null && analysisQuery.isError],
-    ['소재불명 후보', missingQuery, !Number.isNaN(completedId) && missingQuery.isError],
-    ['폐기 검토 후보', disposalQuery, !Number.isNaN(completedId) && disposalQuery.isError],
-    ['가치평가 현황', evaluationQuery, !Number.isNaN(completedId) && evaluationQuery.isError && !nextPageOnly],
-  ]
-  const failures: (MapProblem & { busy: boolean })[] = [
-    ...problems.map((problem) => ({ ...problem, busy: false })),
-    ...tracked
-      .filter(([, , failed]) => failed)
-      .map(([label, query]) => ({
-        label,
-        stale: query.data !== undefined,
-        busy: query.isFetching,
-        retry: () => void query.refetch({ cancelRefetch: false }),
-      })),
-  ]
+export default function ShelfMapView({ zone, basis, problems, detailPath }: ShelfMapViewProps) {
+  const { shelvesQuery, failures, retryFailed, shelves, ...results } = useShelfRoundData(zone, basis, problems)
+  const { analysis, reviews, missing, disposal, evaluation } = results
 
   if (shelves.status !== 'ready') {
     return shelves.status === 'loading' ? (
@@ -110,19 +46,12 @@ export default function ShelfMapView({ zone, basis, problems }: ShelfMapViewProp
     )
   }
 
-  const model = buildShelfMapModel({ shelves, analysis, missing, disposal, evaluation })
+  const model = buildShelfMapModel({ shelves, ...results })
   if (model.kind === 'sessionMissing') {
     return (
       <div className="shelf-map-state" role="alert">
         <p>장서점검 회차를 찾을 수 없습니다.</p>
-        <button
-          type="button"
-          className="scan-detail-btn"
-          onClick={() => {
-            for (const [, query, failed] of tracked) if (failed) void query.refetch({ cancelRefetch: false })
-            for (const problem of problems) problem.retry()
-          }}
-        >
+        <button type="button" className="scan-detail-btn" onClick={retryFailed}>
           다시 시도
         </button>
       </div>
@@ -131,11 +60,12 @@ export default function ShelfMapView({ zone, basis, problems }: ShelfMapViewProp
 
   const status: ShelfMapStatus = {
     analysis: analysis.status,
+    reviews: reviews.status,
     missing: missing.status,
     disposal: disposal.status,
     evaluation: model.evaluation,
   }
-  const loading = [analysis, missing, disposal, evaluation].some((source) => source.status === 'loading')
+  const loading = [analysis, reviews, missing, disposal, evaluation].some((source) => source.status === 'loading')
 
   return (
     <>
@@ -146,12 +76,12 @@ export default function ShelfMapView({ zone, basis, problems }: ShelfMapViewProp
         </p>
       )}
       <RoundNotes basis={basis} model={model} />
-      <ShelfMapBoard model={model} status={status} />
+      <ShelfMapBoard model={model} status={status} detailPath={detailPath} />
     </>
   )
 }
 
-function FailureNotice({ failures }: { failures: (MapProblem & { busy: boolean })[] }) {
+export function FailureNotice({ failures }: { failures: RoundFailure[] }) {
   if (failures.length === 0) return null
   const labels = (stale: boolean) =>
     failures
@@ -200,7 +130,15 @@ function RoundNotes({ basis, model }: { basis: MapBasis; model: Extract<ShelfMap
 }
 
 /** 층 선택, 범례, 위치 미등록 서가, 지도와 선택한 서가의 요약 */
-function ShelfMapBoard({ model, status }: { model: Extract<ShelfMapModel, { kind: 'map' }>; status: ShelfMapStatus }) {
+function ShelfMapBoard({
+  model,
+  status,
+  detailPath,
+}: {
+  model: Extract<ShelfMapModel, { kind: 'map' }>
+  status: ShelfMapStatus
+  detailPath: (shelfId: number) => string
+}) {
   const [floor, setFloor] = useState<number | null | undefined>(undefined)
   const [selectedId, setSelectedId] = useState<number | null>(null)
 
@@ -219,7 +157,9 @@ function ShelfMapBoard({ model, status }: { model: Extract<ShelfMapModel, { kind
   const onFloor = placed.filter((p) => p.entry.shelf!.floorNo === currentFloor)
   const selected =
     [...onFloor.map((p) => p.entry), ...unplaced].find((entry) => entry.shelfId === selectedId) ?? null
-  const summary = selected && <ShelfSummaryCard entry={selected} status={status} />
+  const summary = selected && (
+    <ShelfSummaryCard entry={selected} status={status} detailTo={detailPath(selected.shelfId)} />
+  )
 
   return (
     <>

@@ -248,7 +248,7 @@ describe('시드 회차 4 확정 (필수 검토와 관측 0건)', () => {
     const all = store.snapshot().missingCandidates
 
     expect(all.slice(0, first.length)).toStrictEqual(first)
-    expect(all.map((c) => c.id)).toEqual(Array.from({ length: 6 + 21 + 30 }, (_, i) => i + 1)) // 시드 6건 포함
+    expect(all.map((c) => c.id)).toEqual(Array.from({ length: 12 + 21 + 30 }, (_, i) => i + 1)) // 시드 12건 포함
   })
 
   it('점검 서가에 대상 도서가 없으면 후보 0건으로 확정한다', () => {

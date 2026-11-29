@@ -127,9 +127,8 @@
 .shelf-card { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border: 1px solid var(--app-nav-border); border-radius: 16px; background: #fff; box-shadow: 0 4px 16px rgb(15 23 42 / 14%); }
 .shelf-card-body { min-width: 0; }
 .shelf-card-title { margin: 0; font-size: 16px; font-weight: 700; line-height: 1.4; letter-spacing: 0; color: #0f172a; }
-.shelf-card-detail { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px 6px 16px; border: 0; border-radius: 999px; background: var(--app-primary); font-size: 13px; font-weight: 700; line-height: 1.25; color: #fff; }
-.shelf-card-detail small { display: block; font-size: 10px; font-weight: 500; }
-.shelf-card-detail:disabled { background: #94a3b8; cursor: not-allowed; }
+.shelf-card-detail { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 40px; padding: 6px 12px 6px 16px; border-radius: 999px; background: var(--app-primary); font-size: 13px; font-weight: 700; line-height: 1.25; color: #fff; }
+.shelf-card-detail:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
 .shelf-card-items { display: flex; flex-direction: column; gap: 1px; margin: 4px 0 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.45; color: #475569; }
 .shelf-card-items li { display: flex; align-items: center; gap: 6px; }
 

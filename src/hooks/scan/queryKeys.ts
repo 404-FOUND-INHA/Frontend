@@ -52,6 +52,8 @@ export const scanKeys = {
   sessionReviews: (sessionId: number) => ['scan', 'reviews', sessionId] as const,
   reviews: (sessionId: number, params?: ReviewListParams) =>
     ['scan', 'reviews', sessionId, normalizeReviewParams(params)] as const,
+  /** 한 회차의 검토 대상 전체(모든 페이지). 회차의 검토 조회 접두사에 포함된다. */
+  allReviews: (sessionId: number) => ['scan', 'reviews', sessionId, { all: true }] as const,
   /** 한 회차의 모든 조건의 소재불명 후보 조회를 가리키는 접두사 (무효화용) */
   sessionMissingCandidates: (sessionId: number) => ['scan', 'missingCandidates', sessionId] as const,
   missingCandidates: (sessionId: number, params?: Omit<MissingCandidateListParams, 'page'>) =>
@@ -70,6 +72,8 @@ export const scanKeys = {
   /** 모든 조건의 서가 조회를 가리키는 접두사 (무효화용) */
   allShelves: () => ['scan', 'shelves'] as const,
   shelves: (params?: ShelfListParams) => ['scan', 'shelves', normalizeShelfParams(params)] as const,
+  /** 서가 하나. 서가 조회 접두사에 포함된다. */
+  shelf: (shelfId: number) => ['scan', 'shelves', 'detail', shelfId] as const,
   /** 회차 확정 mutation */
   finalize: (sessionId: number) => ['scan', 'finalize', sessionId] as const,
 }

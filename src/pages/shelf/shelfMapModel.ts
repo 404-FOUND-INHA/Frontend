@@ -1,13 +1,15 @@
 import { ERROR_CODE, isApiError } from '@/api/ApiError'
 import { getEvaluationOutcome } from '@/pages/scan/scanResultsView'
-import type { AnalysisCounts, ScanAnalysisResponse } from '@/types/scan/analysis'
+import type { ScanAnalysisResponse } from '@/types/scan/analysis'
 import type { EvaluationSummary, ShelfCandidatesResponse } from '@/types/scan/evaluation'
 import type { MissingCandidateResponse } from '@/types/scan/missingCandidate'
+import type { ReviewItem } from '@/types/scan/review'
 import type { ShelfResponse } from '@/types/scan/shelf'
+import { shelfStatusCounts, type ShelfStatusCounts } from './observationStatus'
 
-// 서가 배치도의 서가별 표시 모델(순수 함수). 자동 분석 결과, 소재불명 후보, 폐기 검토 후보는 서로 다른 기준의
+// 서가 배치도의 서가별 표시 모델(순수 함수). 점검 결과, 소재불명 후보, 폐기 검토 후보는 서로 다른 기준의
 // 분류라 따로 판단하고, 한 분류를 알 수 없어도 나머지는 표시한다. 좌표의 해석은 여기서 하지 않는다.
-//   - 자동 분석: 그 회차에서 관측한 서가
+//   - 점검 결과: 그 회차에서 관측한 서가. 자동 분석에 사서 검토 결과를 겹친 상태다. (observationStatus.ts)
 //   - 소재불명 후보: 후보를 만든 시점의 예상 서가
 //   - 폐기 검토 후보: 조회 시점의 도서 원장의 현재 서가 (대상 서가가 아니거나 관측이 0건이어도 있을 수 있다)
 
@@ -38,6 +40,10 @@ export interface ShelfMapSources {
   /** zone의 서가(비활성 포함). 최초 조회의 로딩과 실패는 화면이 처리하고, 서가를 받은 뒤의 상태를 넘긴다. */
   shelves: ReadySource<readonly ShelfResponse[]>
   analysis: Source<ScanAnalysisResponse>
+  /** 회차의 검토 대상 전체와 각 검토 결과 */
+  reviews: Source<readonly ReviewItem[]>
+  /** 확정한 회차인가 */
+  finalized: boolean
   missing: Source<readonly MissingCandidateResponse[]>
   disposal: Source<ShelfCandidatesResponse>
   /** 회차 전체의 평가 현황 */
@@ -60,8 +66,8 @@ export interface ShelfMapEntry {
   /** 지도 좌표가 모두 있는가. false인 서가는 지도에 놓지 않는다. */
   placed: boolean
   inspection: ShelfInspection
-  /** 이 서가에서 관측한 건수. 대상 서가가 아니거나 수신 전이거나 분석 결과를 모르면 null */
-  analysis: AnalysisCounts | null
+  /** 이 서가에서 관측한 표시 상태별 건수. 대상 서가가 아니거나 수신 전이거나 분석 결과를 모르면 null */
+  counts: ShelfStatusCounts | null
   /** 이 서가가 예상 서가인 소재불명 후보. closed는 그중 찾음·종결. 알 수 없으면 null (0건과 다르다) */
   missing: { total: number; closed: number } | null
   /** 이 서가가 현재 서가인 폐기 검토 후보 수. 알 수 없으면 null (0건과 다르다) */
@@ -98,7 +104,7 @@ export type ShelfMapModel =
       offMap: { missing: OffMapCandidates | null; disposal: OffMapCandidates | null }
     }
 
-const CLOSED_STATUSES = new Set(['FOUND', 'RESOLVED'])
+export const CLOSED_STATUSES: ReadonlySet<string> = new Set(['FOUND', 'RESOLVED'])
 
 function evaluationOf(source: Source<EvaluationSummary>): ShelfMapEvaluation {
   if (source.status !== 'ready') return source.status === 'sessionMissing' ? 'error' : source.status
@@ -124,8 +130,8 @@ function offMapOf(counts: Map<number | null, number>, shown: Set<number>): OffMa
 }
 
 export function buildShelfMapModel(sources: ShelfMapSources): ShelfMapModel {
-  const { shelves, analysis, missing, disposal, evaluation } = sources
-  if ([analysis, missing, disposal, evaluation].some((source) => source.status === 'sessionMissing')) {
+  const { shelves, analysis, reviews, finalized, missing, disposal, evaluation } = sources
+  if ([analysis, reviews, missing, disposal, evaluation].some((source) => source.status === 'sessionMissing')) {
     return { kind: 'sessionMissing' }
   }
 
@@ -141,8 +147,9 @@ export function buildShelfMapModel(sources: ShelfMapSources): ShelfMapModel {
       ? countByShelf(disposal.data.shelves, (g) => g.shelf?.shelfId ?? null, (g) => g.candidateCount)
       : null
   const evaluationState = evaluationOf(evaluation)
-  // 평가 결과가 없거나 모두 평가 불가이면 후보가 없는 서가를 "0권"이라 할 수 없다.
-  const disposalUnjudged = evaluationState === 'none' || evaluationState === 'allNotEvaluable'
+  // 평가한 결과를 확인하지 못하면(조회 중·실패, 결과 없음, 전부 평가 불가) 후보가 없는 서가를 "0권"이라 할 수 없다.
+  const disposalUnjudged = evaluationState !== 'complete' && evaluationState !== 'partial'
+  const reviewItems = reviews.status === 'ready' ? reviews.data : []
 
   const inspectionOf = (shelfId: number): ShelfInspection => {
     if (analysis.status === 'notProduced') return 'noSession'
@@ -156,7 +163,14 @@ export function buildShelfMapModel(sources: ShelfMapSources): ShelfMapModel {
   const entryOf = (shelfId: number, shelfCode: string, shelf: ShelfResponse | null): ShelfMapEntry => {
     const inspection = inspectionOf(shelfId)
     const received = inspection === 'observed' || inspection === 'noObservation'
-    const counts = received ? (targets.get(shelfId)?.counts ?? null) : null
+    const automatic = received ? (targets.get(shelfId)?.counts ?? null) : null
+    const counts =
+      automatic &&
+      shelfStatusCounts(
+        automatic,
+        reviewItems.filter((item) => item.shelfId === shelfId),
+        finalized,
+      )
     const missingCount = missingCounts && {
       total: missingCounts.get(shelfId) ?? 0,
       closed: closedCounts?.get(shelfId) ?? 0,
@@ -170,12 +184,16 @@ export function buildShelfMapModel(sources: ShelfMapSources): ShelfMapModel {
     if (missingCount && missingCount.total > 0) markers.push('missing')
     if (disposalCount !== null && disposalCount > 0) markers.push('disposal')
     // 정상은 서가 목록과 모든 분류를 최신 조회로 확인했을 때만 표시한다. 평가 불가인 도서가 하나라도 있으면 표시하지 않는다.
-    const confirmed = [shelves, analysis, missing, disposal, evaluation].every((s) => s.status === 'ready' && !s.stale)
+    // 검토 대상이 없는 서가는 검토 결과에 따라 달라지지 않는다.
+    const needed: Source<unknown>[] = [shelves, analysis, missing, disposal, evaluation]
+    if (automatic && automatic.reviewRequired > 0) needed.push(reviews)
+    const confirmed = needed.every((s) => s.status === 'ready' && !s.stale)
     if (
       confirmed &&
       evaluationState === 'complete' &&
       inspection === 'observed' &&
       counts !== null &&
+      counts.total > 0 &&
       counts.normal === counts.total &&
       missingCount?.total === 0 &&
       disposalCount === 0
@@ -189,7 +207,7 @@ export function buildShelfMapModel(sources: ShelfMapSources): ShelfMapModel {
       shelf,
       placed: shelf !== null && shelf.mapX !== null && shelf.mapY !== null,
       inspection,
-      analysis: counts,
+      counts,
       missing: missingCount,
       disposal: disposalCount,
       markers,

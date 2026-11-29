@@ -31,7 +31,20 @@ const SCENARIOS: Record<number, SeedCandidate[]> = {
   ],
 }
 
-/** 확정 순서대로 만든다. 후보 ID는 그 순서이고, 연속 미발견 횟수는 회차 확정과 같은 규칙으로 정한다. */
+// 서가 상세의 예상 위치 확인용 후보. 앞의 후보 ID를 바꾸지 않도록 뒤에 이어 만든다.
+const SHELF_DETAIL_SCENARIOS: Record<number, SeedCandidate[]> = {
+  // 2025년 2학기 참고열람실의 E-02: 양끝 두 권, 위치를 추정할 수 없는 세 권, 찾은 한 권
+  123: [
+    { bookId: 370, status: 'PENDING' },
+    { bookId: 397, status: 'NOT_FOUND', reviewedAt: '2025-12-17T09:00:00' },
+    { bookId: 398, status: 'PENDING' },
+    { bookId: 407, status: 'LOST_CANDIDATE', reviewedAt: '2025-12-19T09:00:00' },
+    { bookId: 413, status: 'PENDING' },
+    { bookId: 412, status: 'FOUND', reviewedAt: '2025-12-17T11:00:00', note: '반납함에서 찾음' },
+  ],
+}
+
+/** 시나리오 묶음마다 확정 순서대로 만든다. 후보 ID는 만든 순서이고, 연속 미발견 횟수는 회차 확정과 같은 규칙으로 정한다. */
 export function buildSeedMissingCandidates(
   source: Pick<MockData, 'sessions' | 'sessionShelves' | 'books'>,
 ): MockMissingCandidate[] {
@@ -40,8 +53,11 @@ export function buildSeedMissingCandidates(
     .sort((a, b) => a.finalizedAt.localeCompare(b.finalizedAt) || a.sessionId - b.sessionId)
 
   const candidates: MockMissingCandidate[] = []
-  for (const session of completed) {
-    for (const { bookId, status, reviewedAt = null, note = null } of SCENARIOS[session.sessionId] ?? []) {
+  const planned = [SCENARIOS, SHELF_DETAIL_SCENARIOS].flatMap((scenarios) =>
+    completed.map((session) => ({ session, seeds: scenarios[session.sessionId] ?? [] })),
+  )
+  for (const { session, seeds } of planned) {
+    for (const { bookId, status, reviewedAt = null, note = null } of seeds) {
       const expectedShelfId = source.books.find((b) => b.id === bookId)?.expectedShelfId
       if (expectedShelfId == null) throw new Error(`후보 시드의 도서 ${bookId}에 예상 서가가 없습니다`)
       candidates.push({

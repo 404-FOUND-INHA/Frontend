@@ -6,6 +6,7 @@ import { createScanStore } from '@/mocks/scan/store'
 import type { AnalysisCounts, ScanAnalysisResponse } from '@/types/scan/analysis'
 import type { EvaluationSummary, ShelfCandidatesResponse } from '@/types/scan/evaluation'
 import type { MissingCandidateResponse, MissingCandidateStatus } from '@/types/scan/missingCandidate'
+import type { ReviewFinalStatus, ReviewItem } from '@/types/scan/review'
 import type { ShelfResponse } from '@/types/scan/shelf'
 import {
   NOT_PRODUCED,
@@ -39,6 +40,17 @@ const analysisOf = (...targets: Target[]) =>
     })),
   }) as ScanAnalysisResponse
 
+/** 서가의 검토 대상. null은 아직 검토하지 않은 관측이다. */
+const reviewsOf = (shelfId: number, ...results: (ReviewFinalStatus | null)[]) =>
+  results.map(
+    (finalStatus, index) =>
+      ({
+        observationId: shelfId * 100 + index,
+        shelfId,
+        review: finalStatus && { finalStatus },
+      }) as ReviewItem,
+  )
+
 const candidates = (...items: [expectedShelfId: number | null, status?: MissingCandidateStatus][]) =>
   items.map(([expectedShelfId, status = 'PENDING']) => ({ expectedShelfId, status }) as MissingCandidateResponse)
 
@@ -62,6 +74,8 @@ const summary = (total: number, notEvaluable = 0): EvaluationSummary => ({
 const clean = (overrides: Partial<ShelfMapSources> = {}): ShelfMapSources => ({
   shelves: ready([shelf(1)]),
   analysis: ready(analysisOf([1, counts(3)])),
+  reviews: ready([]),
+  finalized: true,
   missing: ready(candidates()),
   disposal: ready(byShelf()),
   evaluation: ready(summary(3)),
@@ -110,6 +124,7 @@ describe('분류별 독립 집계', () => {
   const sources = (overrides: Partial<ShelfMapSources> = {}) =>
     clean({
       analysis: ready(analysisOf([1, counts(1, 1, 1)])),
+      reviews: ready(reviewsOf(1, 'UNIDENTIFIED')),
       missing: ready(candidates([1], [1, 'FOUND'], [1, 'RESOLVED'], [1, 'LOST_CANDIDATE'])),
       disposal: ready(byShelf([1, 2])),
       ...overrides,
@@ -117,15 +132,16 @@ describe('분류별 독립 집계', () => {
 
   it('여러 분류를 함께 표시하고, 찾음·종결 후보를 따로 센다', () => {
     const entry = mapOf(sources()).entry(1)
-    expect(entry.markers).toEqual(['misplaced', 'reviewRequired', 'missing', 'disposal'])
+    expect(entry.markers).toEqual(['misplaced', 'missing', 'disposal'])
     expect([entry.missing, entry.disposal]).toEqual([{ total: 4, closed: 2 }, 2])
   })
 
   it.each<[keyof ShelfMapSources, string[]]>([
     ['analysis', ['missing', 'disposal']],
-    ['missing', ['misplaced', 'reviewRequired', 'disposal']],
-    ['disposal', ['misplaced', 'reviewRequired', 'missing']],
-    ['evaluation', ['misplaced', 'reviewRequired', 'missing', 'disposal']],
+    ['reviews', ['misplaced', 'missing', 'disposal']],
+    ['missing', ['misplaced', 'disposal']],
+    ['disposal', ['misplaced', 'missing']],
+    ['evaluation', ['misplaced', 'missing', 'disposal']],
   ])('%s 조회에 실패해도 다른 분류는 표시한다', (failing, markers) => {
     expect(mapOf(sources({ [failing]: { status: 'error' } })).entry(1).markers).toEqual(markers)
   })
@@ -158,6 +174,100 @@ describe('분류별 독립 집계', () => {
       expect([model.evaluation, model.entry(1).disposal]).toEqual([state, null])
     }
     expect(mapOf(clean({ evaluation: ready(summary(3, 1)) })).entry(1).disposal).toBe(0)
+  })
+})
+
+describe('검토 결과를 겹친 상태', () => {
+  /** 서가 1: 자동 정상 1, 오배치 1, 검토 대상 4 */
+  const reviewed = (results: (ReviewFinalStatus | null)[], overrides: Partial<ShelfMapSources> = {}) =>
+    mapOf(
+      clean({
+        analysis: ready(analysisOf([1, counts(1, 1, results.length)])),
+        reviews: ready(reviewsOf(1, ...results)),
+        ...overrides,
+      }),
+    ).entry(1)
+  /** 서가 1: 자동 정상 2 + 검토 대상 */
+  const normalAnd = (results: (ReviewFinalStatus | null)[], overrides: Partial<ShelfMapSources> = {}) =>
+    mapOf(
+      clean({
+        analysis: ready(analysisOf([1, counts(2, 0, results.length)])),
+        reviews: ready(reviewsOf(1, ...results)),
+        ...overrides,
+      }),
+    ).entry(1)
+
+  it('확정한 상태로 세고, 검토를 마친 관측은 검토 필요로 세지 않는다', () => {
+    const entry = reviewed(['NORMAL', 'MISPLACED', 'UNIDENTIFIED', 'EXCLUDED'])
+
+    expect(entry.counts).toEqual({
+      total: 5,
+      normal: 2,
+      misplaced: 2,
+      reviewRequired: 0,
+      unidentified: 1,
+      unconfirmed: 0,
+      excluded: 1,
+    })
+    expect(entry.markers).toEqual(['misplaced'])
+  })
+
+  it('확정 전의 미검토 관측만 검토 필요다', () => {
+    const entry = reviewed(['NORMAL', null], { finalized: false })
+
+    expect(entry.counts).toMatchObject({ normal: 2, reviewRequired: 1, unconfirmed: 0 })
+    expect(entry.markers).toEqual(['misplaced', 'reviewRequired'])
+  })
+
+  it('검토로 모두 정상이 되거나 남은 관측이 모두 정상이면 정상이다', () => {
+    expect(normalAnd(['NORMAL']).markers).toEqual(['normal'])
+    expect(normalAnd(['EXCLUDED']).markers).toEqual(['normal'])
+  })
+
+  it.each<[string, (ReviewFinalStatus | null)[], Partial<ShelfMapSources>]>([
+    ['식별 불가가 있으면', ['UNIDENTIFIED'], {}],
+    ['검토 전이면', [null], { finalized: false }],
+    ['확정 회차인데 검토 기록이 없으면', [null], {}],
+    ['검토 결과를 다시 불러오지 못했으면', ['NORMAL'], { reviews: ready(reviewsOf(1, 'NORMAL'), true) }],
+    ['검토 결과를 불러오는 중이면', ['NORMAL'], { reviews: { status: 'loading' } }],
+    ['검토 결과 조회에 실패했으면', ['NORMAL'], { reviews: { status: 'error' } }],
+  ])('%s 정상 표시를 하지 않는다', (_label, results, overrides) => {
+    expect(normalAnd(results, overrides).markers).not.toContain('normal')
+  })
+
+  it.each<[string, Partial<ShelfMapSources>, number]>([
+    ['조회 실패', { reviews: { status: 'error' } }, 2],
+    ['확정 회차의 미검토 항목', { reviews: ready(reviewsOf(1, null, null)) }, 2],
+    ['일부 항목 누락', { reviews: ready(reviewsOf(1, 'UNIDENTIFIED')) }, 1],
+    ['분석보다 많은 항목', { reviews: ready(reviewsOf(1, 'NORMAL', 'NORMAL', 'NORMAL')) }, 2],
+  ])('%s은 검토 필요나 식별 불가가 아니라 미확인이다', (_label, overrides, unconfirmed) => {
+    const entry = reviewed([null, null], overrides)
+
+    expect(entry.counts).toMatchObject({ normal: 1, misplaced: 1, reviewRequired: 0, unconfirmed })
+    expect(entry.counts!.unidentified).toBe(unconfirmed === 1 ? 1 : 0)
+    expect(entry.markers).toEqual(['misplaced'])
+  })
+
+  it('모두 제외한 서가는 건수가 0이고 정상이 아니다', () => {
+    const entry = mapOf(
+      clean({ analysis: ready(analysisOf([1, counts(0, 0, 1)])), reviews: ready(reviewsOf(1, 'EXCLUDED')) }),
+    ).entry(1)
+    expect([entry.counts?.total, entry.counts?.excluded, entry.markers]).toEqual([0, 1, []])
+  })
+
+  it('검토 대상이 없는 서가는 검토 결과 조회에 실패해도 정상이다', () => {
+    expect(mapOf(clean({ reviews: { status: 'error' } })).entry(1).markers).toEqual(['normal'])
+  })
+
+  it('검토 조회에서 회차가 없다는 응답을 받으면 배치도 전체가 무효다', () => {
+    expect(buildShelfMapModel(clean({ reviews: { status: 'sessionMissing' } }))).toEqual({ kind: 'sessionMissing' })
+  })
+
+  it.each(['loading', 'error'] as const)('평가 현황이 %s이면 후보가 없는 서가를 0권으로 두지 않는다', (status) => {
+    const model = mapOf(
+      clean({ shelves: ready([shelf(1), shelf(2)]), disposal: ready(byShelf([2, 1])), evaluation: { status } }),
+    )
+    expect([model.entry(1).disposal, model.entry(2).disposal]).toEqual([null, 1])
   })
 })
 
@@ -204,8 +314,16 @@ describe('지도에 담는 서가', () => {
 
   it('기준 회차가 없으면 서가만 담는다', () => {
     const none = NOT_PRODUCED
-    const model = mapOf({ shelves: ready([shelf(1)]), analysis: none, missing: none, disposal: none, evaluation: none })
-    expect(model.entry(1)).toMatchObject({ inspection: 'noSession', analysis: null, markers: [] })
+    const model = mapOf({
+      shelves: ready([shelf(1)]),
+      analysis: none,
+      reviews: none,
+      finalized: false,
+      missing: none,
+      disposal: none,
+      evaluation: none,
+    })
+    expect(model.entry(1)).toMatchObject({ inspection: 'noSession', counts: null, markers: [] })
   })
 })
 
@@ -233,6 +351,8 @@ describe('서가 목록 재조회 실패', () => {
       clean({
         shelves: ready([shelf(1)], true),
         analysis: ready(analysisOf([1, counts(1, 1, 1)])),
+        reviews: ready(reviewsOf(1, null)),
+        finalized: false,
         missing: ready(candidates([1])),
         disposal: ready(byShelf([1, 2])),
       }),
@@ -292,6 +412,8 @@ describe('시드 데이터와의 정합성', () => {
     const model = mapOf({
       shelves: ready(store.getShelves({ zone: session.zone!, includeInactive: true })),
       analysis: ready(analysis),
+      reviews: ready(store.getReviews(sessionId, { size: 100 }).items.content),
+      finalized: completed,
       missing: missing ? ready(missing.content) : NOT_PRODUCED,
       disposal: disposal ? ready(disposal) : NOT_PRODUCED,
       evaluation: completed ? ready(store.getDisposalCandidates(sessionId).summary) : NOT_PRODUCED,
@@ -305,9 +427,14 @@ describe('시드 데이터와의 정합성', () => {
     const { model, analysis, missing, disposal } = modelOf(sessionId)
     const { entries, offMap } = model
 
-    for (const key of ['total', 'normal', 'misplaced', 'reviewRequired'] as const) {
-      expect(sum(entries.map((e) => e.analysis?.[key] ?? 0))).toBe(analysis.counts[key])
-    }
+    // 확정한 회차의 관측은 서가별로 정상·오배치·식별 불가·제외 가운데 하나다.
+    const total = (key: 'total' | 'normal' | 'misplaced' | 'reviewRequired' | 'unidentified' | 'unconfirmed' | 'excluded') =>
+      sum(entries.map((e) => e.counts?.[key] ?? 0))
+    expect(total('total') + total('excluded')).toBe(analysis.counts.total)
+    expect(total('normal') + total('misplaced') + total('unidentified')).toBe(total('total'))
+    expect(total('normal')).toBeGreaterThanOrEqual(analysis.counts.normal)
+    expect(total('misplaced')).toBeGreaterThanOrEqual(analysis.counts.misplaced)
+    expect([total('reviewRequired'), total('unconfirmed')]).toEqual([0, 0])
     expect(sum(entries.map((e) => e.missing!.total)) + offMap.missing!.outside + offMap.missing!.unassigned).toBe(
       missing!.totalElements,
     )
@@ -319,7 +446,7 @@ describe('시드 데이터와의 정합성', () => {
   it('위치를 등록하지 않은 대상 서가는 결과를 유지한 채 지도에서 제외한다', () => {
     const entry = modelOf(REVIEW_PARTIAL).model.entries.find((e) => e.shelfCode === 'B-04')!
     expect(entry).toMatchObject({ placed: false, inspection: 'observed', missing: null, disposal: null })
-    expect(entry.analysis?.total).toBeGreaterThan(0)
+    expect(entry.counts?.total).toBeGreaterThan(0)
   })
 
   it('회차를 확정하면 소재불명 후보가 예상 서가에 나타난다', () => {

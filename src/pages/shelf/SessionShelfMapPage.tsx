@@ -3,10 +3,10 @@ import Page from '@/components/common/Page'
 import { useScanSession } from '@/hooks/scan/useScanSession'
 import { formatRoomName } from '@/pages/scan/scanCreateForm'
 import { getDetailViewState, parseSessionId } from '@/pages/scan/scanDetailView'
-import { toDisplayDate } from '@/pages/scan/scanListView'
 import { isFromDetail, scanPaths } from '@/pages/scan/scanPaths'
-import type { ScanSessionResponse } from '@/types/scan/api'
 import ShelfMapView, { ShelfMapActions, ShelfMapToolbar } from './ShelfMapView'
+import { sessionDateText } from './shelfMapText'
+import { shelfPaths } from './shelfPaths'
 import '@/pages/scan/scanDetail.css'
 import './shelfMap.css'
 
@@ -16,13 +16,6 @@ const BODY_MESSAGE = {
   badRequest: '잘못된 요청입니다',
   error: '회차 정보를 불러오지 못했습니다',
 } as const
-
-function dateTextOf({ status, startedAt, finalizedAt }: ScanSessionResponse): string {
-  if (status === 'COMPLETED') return `확정일: ${toDisplayDate(finalizedAt) ?? '날짜 없음'}`
-  const label = status === 'REVIEW' ? '검토 중' : '결과 대기'
-  const started = toDisplayDate(startedAt)
-  return started ? `${label} · 시작 ${started}` : label
-}
 
 /** 점검 회차 상세에서 들어오는 배치도. 회차와 자료실이 고정된다. */
 export default function SessionShelfMapPage() {
@@ -78,12 +71,13 @@ export default function SessionShelfMapPage() {
             <>
               <ShelfMapToolbar
                 room={<p className="shelf-map-room shelf-map-room--fixed">{formatRoomName({ zone: session.zone, floorNo: session.floorNo })}</p>}
-                dateText={dateTextOf(session)}
+                dateText={sessionDateText(session)}
               />
               <ShelfMapView
                 key={session.id}
                 zone={session.zone}
                 basis={{ status: 'ready', session }}
+                detailPath={(shelfId) => shelfPaths.sessionDetail(session.id, shelfId)}
                 problems={
                   view.body === 'content' && view.refreshError
                     ? [{ label: '회차 정보', stale: true, retry: () => void query.refetch({ cancelRefetch: false }) }]
