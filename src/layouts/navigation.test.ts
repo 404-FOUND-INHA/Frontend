@@ -6,11 +6,11 @@ describe('NAV_ITEMS', () => {
     expect(NAV_ITEMS.map((item) => item.label)).toEqual(['홈', '점검', '서가', '설정'])
   })
 
-  it('아직 연결되지 않은 서가에는 이동 경로가 없고, 홈·점검·설정에만 있다', () => {
+  it('모든 탭에 이동 경로가 있다', () => {
     expect(NAV_ITEMS.map((item) => [item.key, item.to])).toEqual([
       ['home', '/'],
       ['scan', '/scan'],
-      ['shelf', undefined],
+      ['shelf', '/shelf'],
       ['settings', '/settings'],
     ])
   })
@@ -37,20 +37,19 @@ describe('getActiveNavKey', () => {
     expect(getActiveNavKey('/Scan/12')).toBe('scan')
   })
 
+  it('서가 탭은 /shelf에서 활성이고, 회차의 배치도에서는 점검 탭이 활성이다', () => {
+    expect(getActiveNavKey('/shelf')).toBe('shelf')
+    expect(getActiveNavKey('/scan/3/shelf-map')).toBe('scan')
+  })
+
   it.each(['/settings', '/settings/'])('설정 탭은 %s 에서 활성이다', (pathname) => {
     expect(getActiveNavKey(pathname)).toBe('settings')
   })
 
-  it.each(['/없는경로', '/login', '/shelf', '/settings-old', ''])(
+  it.each(['/없는경로', '/login', '/shelves', '/settings-old', ''])(
     '어느 탭에도 해당하지 않는 경로(%s)는 활성 탭이 없다',
     (pathname) => {
       expect(getActiveNavKey(pathname)).toBeNull()
     },
   )
-
-  it('연결되지 않은 탭(서가)은 어떤 경로에서도 활성이 되지 않는다', () => {
-    for (const pathname of ['/', '/scan', '/shelf', '/settings', '/shelves/1']) {
-      expect(getActiveNavKey(pathname)).not.toBe('shelf')
-    }
-  })
 })
