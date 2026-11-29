@@ -394,7 +394,7 @@ function ObservedBook({
     >
       <button type="button" className="s3d-front" aria-pressed={selected} aria-label={bookAccessibleName(book)}>
         {markers.length > 0 && (
-          <span className="s3d-markers" aria-hidden="true">
+          <span className={markers.length > 1 ? 's3d-markers s3d-markers--pair' : 's3d-markers'} aria-hidden="true">
             {markers.map((marker) => (
               <span key={marker} className={`s3d-marker shelf-swatch--${marker}`} />
             ))}
@@ -448,6 +448,7 @@ function geometryOf(scene: ShelfScene, stage: Stage, zoom: number) {
         left: wall + slot.left * zoom,
         top: floorOf(tier) - bookHeight,
         width: slot.width * zoom,
+        '--book-width': `${slot.width * zoom}px`,
         height: bookHeight,
         transform: `translateZ(${depth * (pulled ? 0.44 : 0.3)}px)`,
         '--book-depth': `${depth * 0.62}px`,

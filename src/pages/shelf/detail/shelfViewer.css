@@ -54,9 +54,11 @@ button.s3d-front:focus-visible { outline: 2px dashed var(--app-primary); outline
 .s3d-book--expected { --book: transparent; }
 .s3d-book--expected button.s3d-front { border: 2px dashed #e5484d; background-image: none; box-shadow: none; }
 
-/* 책 위의 상태 표시. 둘이면 위로 쌓아 옆 책을 가리지 않는다. */
-.s3d-markers { position: absolute; left: 50%; bottom: calc(100% - var(--marker, 12px) / 2); display: flex; flex-direction: column-reverse; gap: 2px; transform: translateX(-50%); }
-.s3d-marker { display: block; width: var(--marker, 12px); height: var(--marker, 12px); border: calc(var(--marker, 12px) / 6) solid #fff; box-shadow: 0 0 0 0.5px rgb(15 23 42 / 30%); }
+/* 책 위의 상태 표시. 앞면 위쪽 가장자리의 가운데에 가로로 놓는다. */
+.s3d-markers { --mark: var(--marker, 12px); position: absolute; left: 50%; bottom: calc(100% - var(--mark) / 2); display: flex; gap: calc(var(--mark) / 6); width: max-content; transform: translateX(-50%); }
+/* 표시가 둘이면 점검 상태, 폐기 검토 순서로 나란히 놓는다. 옆 책의 표시와 겹치지 않게 간격(표시의 1/6)까지 책 폭 안에 담는다. */
+.s3d-markers--pair { --mark: min(var(--marker, 12px), var(--book-width) * 6 / 13); }
+.s3d-marker { display: block; flex: none; width: var(--mark); height: var(--mark); border: calc(var(--mark) / 6) solid #fff; box-shadow: 0 0 0 0.5px rgb(15 23 42 / 30%); }
 
 .s3d-toolbar { position: absolute; top: 10px; right: 12px; z-index: 2; display: flex; align-items: center; gap: 2px; padding: 4px; border: 1px solid var(--app-border); border-radius: 14px; background: #fff; box-shadow: 0 2px 8px rgb(15 23 42 / 8%); }
 .s3d-toolbar button { width: 34px; height: 34px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 9px; background: none; color: #475569; cursor: pointer; -webkit-tap-highlight-color: transparent; }

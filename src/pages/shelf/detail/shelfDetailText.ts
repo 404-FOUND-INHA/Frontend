@@ -78,7 +78,8 @@ export interface Field {
 }
 
 export interface BookCardView {
-  statusLabel: string
+  /** 카드 위의 점검 상태 배지. 폐기 검토 후보인 정상 도서는 폐기 검토만 알리므로 null이다. */
+  statusLabel: string | null
   disposalCandidate: boolean
   /** 도서를 확정한 관측의 도서와 항목. 그 밖에는 null */
   identified: { title: string; callNumber: string; fields: Field[] } | null
@@ -92,7 +93,7 @@ export function bookCardView(book: ShelfBook, context: CardContext): BookCardVie
   const { observation, status } = book
   const identified = status === 'NORMAL' || status === 'MISPLACED'
   const base = {
-    statusLabel: BOOK_STATUS_LABEL[status],
+    statusLabel: status === 'NORMAL' && book.disposalCandidate === true ? null : BOOK_STATUS_LABEL[status],
     disposalCandidate: book.disposalCandidate === true,
   }
 

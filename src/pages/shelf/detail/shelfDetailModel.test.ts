@@ -229,7 +229,8 @@ describe('사서 검토 결과를 반영한 상태', () => {
     expect([hidden.review.finalStatus, hidden.observation.analysisStatus]).toEqual([finalStatus, 'REVIEW_REQUIRED'])
     expect(bookOf(model.books, observationId)).toBeUndefined()
     expect(model.scene.tiers[1].books).toHaveLength(model.books!.length)
-    expect(model.entry.markers).not.toContain('normal')
+    // 숨긴 관측은 정상 건수에 넣지 않는다. 정상은 서가에 놓은 정상 도서만 센다.
+    expect(model.entry.counts!.normal).toBe(model.books!.filter((b) => b.status === 'NORMAL').length)
   })
 
   it.each(['loading', 'error'] as const)('검토 결과가 %s이면 검토 대상만 미확인이다', (status) => {

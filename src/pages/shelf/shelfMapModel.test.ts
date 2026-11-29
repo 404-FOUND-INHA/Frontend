@@ -89,34 +89,127 @@ function mapOf(sources: ShelfMapSources) {
 }
 
 describe('정상 마커', () => {
-  it('관측이 있고 모두 정상이며 필요한 후보 결과에 후보가 없을 때 표시한다', () => {
+  const failed = { status: 'error' } as const
+  const loading = { status: 'loading' } as const
+  /** 확정 전 회차: 후보와 평가를 산출하지 않았다. */
+  const beforeFinalize = { finalized: false, missing: NOT_PRODUCED, disposal: NOT_PRODUCED, evaluation: NOT_PRODUCED }
+
+  it('정상으로 판정한 관측이 있고 확인한 이상이 없으면 표시한다', () => {
     expect(mapOf(clean()).entry(1).markers).toEqual(['normal'])
   })
 
-  const failed = { status: 'error' } as const
-  const loading = { status: 'loading' } as const
+  it.each<[string, Partial<ShelfMapSources>, string[]]>([
+    ['오배치', { analysis: ready(analysisOf([1, counts(2, 1)])) }, ['misplaced']],
+    [
+      '검토 필요',
+      { ...beforeFinalize, analysis: ready(analysisOf([1, counts(2, 0, 1)])), reviews: ready(reviewsOf(1, null)) },
+      ['reviewRequired'],
+    ],
+    ['소재불명 후보', { missing: ready(candidates([1])) }, ['missing']],
+    ['종결한 소재불명 후보(표시 대상)', { missing: ready(candidates([1, 'RESOLVED'])) }, ['missing']],
+    ['폐기 검토 후보', { disposal: ready(byShelf([1, 1])) }, ['disposal']],
+    [
+      '오배치와 폐기 검토',
+      { analysis: ready(analysisOf([1, counts(2, 1)])), disposal: ready(byShelf([1, 1])) },
+      ['misplaced', 'disposal'],
+    ],
+    [
+      '여러 이상',
+      {
+        analysis: ready(analysisOf([1, counts(1, 1, 1)])),
+        reviews: ready(reviewsOf(1, null)),
+        finalized: false,
+        missing: ready(candidates([1])),
+        disposal: ready(byShelf([1, 1])),
+      },
+      ['misplaced', 'reviewRequired', 'missing', 'disposal'],
+    ],
+  ])('정상 관측이 있어도 %s이 있으면 이상 표시만 붙인다', (_label, overrides, markers) => {
+    const entry = mapOf(clean(overrides)).entry(1)
+    expect(entry.markers).toEqual(markers)
+    // 표시와 별개로 정상 관측 건수는 그대로 센다.
+    expect(entry.counts!.normal).toBeGreaterThan(0)
+  })
+
+  it.each<[string, Partial<ShelfMapSources>]>([
+    ['소재불명 후보를 처음 조회하는 중', { missing: loading }],
+    ['소재불명 후보의 첫 조회 실패', { missing: failed }],
+    ['폐기 후보를 처음 조회하는 중', { disposal: loading }],
+    ['폐기 후보의 첫 조회 실패', { disposal: failed }],
+    ['평가 현황을 처음 조회하는 중', { evaluation: loading }],
+    ['평가 현황의 첫 조회 실패', { evaluation: failed }],
+    [
+      '검토 대상의 결과를 모름',
+      { analysis: ready(analysisOf([1, counts(2, 0, 1)])), reviews: failed },
+    ],
+  ])('%s이면 이상이 없다고 하지 않는다', (_label, overrides) => {
+    expect(mapOf(clean(overrides)).entry(1).markers).toEqual([])
+  })
+
+  it.each<[string, Partial<ShelfMapSources>]>([
+    ['확정 전 회차의 후보 미산출', beforeFinalize],
+    ['가치평가 결과 없음(미산출)', { evaluation: ready(summary(0)) }],
+    ['전체 평가 불가(미산출)', { evaluation: ready(summary(3, 3)) }],
+    ['일부 평가 불가이고 후보 없음', { evaluation: ready(summary(3, 1)) }],
+    ['서가 목록 재조회 실패', { shelves: ready([shelf(1)], true) }],
+    ['분석 재조회 실패', { analysis: ready(analysisOf([1, counts(3)]), true) }],
+    ['소재불명 후보 재조회 실패', { missing: ready(candidates(), true) }],
+    ['폐기 후보 재조회 실패', { disposal: ready(byShelf(), true) }],
+    ['평가 현황 재조회 실패', { evaluation: ready(summary(3), true) }],
+    ['검토 대상이 없는 서가의 검토 조회 실패', { reviews: failed }],
+    [
+      '식별 불가·제외만 함께 있음',
+      { analysis: ready(analysisOf([1, counts(2, 0, 2)])), reviews: ready(reviewsOf(1, 'UNIDENTIFIED', 'EXCLUDED')) },
+    ],
+  ])('%s은 정상 표시를 막지 않는다', (_label, overrides) => {
+    expect(mapOf(clean(overrides)).entry(1).markers).toEqual(['normal'])
+  })
+
+  it('재조회에 실패해도 받아 둔 이상 표시를 유지하고 정상을 새로 붙이지 않는다', () => {
+    const stale = { missing: ready(candidates([1]), true), disposal: ready(byShelf([1, 1]), true) }
+    expect(mapOf(clean(stale)).entry(1).markers).toEqual(['missing', 'disposal'])
+  })
+
   it.each<[string, Partial<ShelfMapSources>]>([
     ['관측 0건', { analysis: ready(analysisOf([1, counts(0)])) }],
     ['수신 대기', { analysis: ready(analysisOf([1, counts(0), 'WAITING'])) }],
     ['점검 대상 아님', { analysis: ready(analysisOf()) }],
-    ['서가 목록 재조회 실패', { shelves: ready([shelf(1)], true) }],
-    ['분석 재조회 실패', { analysis: ready(analysisOf([1, counts(3)]), true) }],
-    ['분석 조회 실패', { analysis: failed }],
-    ['소재불명 후보 미산출', { missing: NOT_PRODUCED }],
-    ['소재불명 후보 조회 중', { missing: loading }],
-    ['소재불명 후보 조회 실패', { missing: failed }],
-    ['소재불명 후보 재조회 실패', { missing: ready(candidates(), true) }],
-    ['폐기 후보 조회 실패', { disposal: failed }],
-    ['평가 현황 조회 실패', { evaluation: failed }],
-    ['가치평가 결과 없음', { evaluation: ready(summary(0)) }],
-    ['전체 평가 불가', { evaluation: ready(summary(3, 3)) }],
-    ['일부 평가 불가', { evaluation: ready(summary(3, 1)) }],
-    ['오배치', { analysis: ready(analysisOf([1, counts(2, 1)])) }],
-    ['검토 필요', { analysis: ready(analysisOf([1, counts(2, 0, 1)])) }],
-    ['소재불명 후보 있음(종결 포함)', { missing: ready(candidates([1, 'RESOLVED'])) }],
-    ['폐기 검토 후보 있음', { disposal: ready(byShelf([1, 1])) }],
+    ['분석 첫 조회 중', { analysis: loading }],
+    ['분석 첫 조회 실패', { analysis: failed }],
+    ['기준 회차 없음', { analysis: NOT_PRODUCED, reviews: NOT_PRODUCED }],
+    ['오배치만 있음', { analysis: ready(analysisOf([1, counts(0, 2)])) }],
+    ['검토 필요만 있음', { analysis: ready(analysisOf([1, counts(0, 0, 1)])), reviews: ready(reviewsOf(1, null)), finalized: false }],
   ])('%s이면 표시하지 않는다', (_label, overrides) => {
     expect(mapOf(clean(overrides)).entry(1).markers).not.toContain('normal')
+  })
+
+  it('분석의 첫 조회 실패에는 표시하지 않고, 받은 뒤의 재조회 실패에는 유지한다', async () => {
+    let failing = true
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const observer = new QueryObserver(client, {
+      queryKey: ['analysis'],
+      queryFn: () => {
+        if (failing) throw new Error('실패')
+        return analysisOf([1, counts(2)])
+      },
+    })
+    const unsubscribe = observer.subscribe(() => {})
+    const markersNow = () => mapOf(clean({ analysis: toSource(observer.getCurrentResult()) })).entry(1).markers
+
+    await observer.refetch()
+    expect(markersNow()).toEqual([])
+
+    failing = false
+    await observer.refetch()
+    expect(markersNow()).toEqual(['normal'])
+
+    failing = true
+    await observer.refetch()
+    expect(observer.getCurrentResult().isRefetchError).toBe(true)
+    expect(markersNow()).toEqual(['normal'])
+
+    unsubscribe()
+    client.clear()
   })
 })
 
@@ -224,15 +317,30 @@ describe('검토 결과를 겹친 상태', () => {
     expect(normalAnd(['EXCLUDED']).markers).toEqual(['normal'])
   })
 
+  /** 서가 1: 자동 정상 없이 검토 대상만 */
+  const reviewOnly = (results: (ReviewFinalStatus | null)[], overrides: Partial<ShelfMapSources> = {}) =>
+    mapOf(
+      clean({
+        analysis: ready(analysisOf([1, counts(0, 0, results.length)])),
+        reviews: ready(reviewsOf(1, ...results)),
+        ...overrides,
+      }),
+    ).entry(1)
+
+  it('사서가 정상으로 확정한 관측만 있어도 정상이고, 검토 재조회에 실패해도 받아 둔 확정은 유지한다', () => {
+    expect(reviewOnly(['NORMAL']).markers).toEqual(['normal'])
+    expect(reviewOnly(['NORMAL'], { reviews: ready(reviewsOf(1, 'NORMAL'), true) }).markers).toEqual(['normal'])
+  })
+
   it.each<[string, (ReviewFinalStatus | null)[], Partial<ShelfMapSources>]>([
-    ['식별 불가가 있으면', ['UNIDENTIFIED'], {}],
+    ['식별 불가만 있으면', ['UNIDENTIFIED'], {}],
+    ['제외만 있으면', ['EXCLUDED'], {}],
     ['검토 전이면', [null], { finalized: false }],
     ['확정 회차인데 검토 기록이 없으면', [null], {}],
-    ['검토 결과를 다시 불러오지 못했으면', ['NORMAL'], { reviews: ready(reviewsOf(1, 'NORMAL'), true) }],
-    ['검토 결과를 불러오는 중이면', ['NORMAL'], { reviews: { status: 'loading' } }],
-    ['검토 결과 조회에 실패했으면', ['NORMAL'], { reviews: { status: 'error' } }],
-  ])('%s 정상 표시를 하지 않는다', (_label, results, overrides) => {
-    expect(normalAnd(results, overrides).markers).not.toContain('normal')
+    ['검토 결과를 처음 불러오는 중이면', ['NORMAL'], { reviews: { status: 'loading' } }],
+    ['검토 결과의 첫 조회에 실패했으면', ['NORMAL'], { reviews: { status: 'error' } }],
+  ])('%s 정상으로 세지 않는다', (_label, results, overrides) => {
+    expect(reviewOnly(results, overrides).markers).not.toContain('normal')
   })
 
   it.each<[string, Partial<ShelfMapSources>, number]>([
@@ -366,7 +474,7 @@ describe('서가 목록 재조회 실패', () => {
     })
   })
 
-  it('받아 둔 서가로 정상 마커만 숨기고, 재조회에 성공하면 다시 표시한다', async () => {
+  it('받아 둔 서가를 쓰는 동안 정상 마커도 다른 마커처럼 유지한다', async () => {
     let failing = false
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const observer = new QueryObserver(client, {
@@ -389,7 +497,7 @@ describe('서가 목록 재조회 실패', () => {
     failing = true
     await observer.refetch()
     expect(observer.getCurrentResult().isRefetchError).toBe(true)
-    expect(entryNow()).toMatchObject({ placed: true, inspection: 'observed', markers: [] })
+    expect(entryNow()).toMatchObject({ placed: true, inspection: 'observed', markers: ['normal'] })
 
     failing = false
     await observer.refetch()

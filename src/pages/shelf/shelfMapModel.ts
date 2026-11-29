@@ -178,26 +178,21 @@ export function buildShelfMapModel(sources: ShelfMapSources): ShelfMapModel {
     const found = disposalCounts?.get(shelfId) ?? 0
     const disposalCount = disposalCounts === null || (found === 0 && disposalUnjudged) ? null : found
 
+    // 이상 분류는 확인한 것이 있으면 각각 표시한다.
     const markers: ShelfMarker[] = []
     if (counts && counts.misplaced > 0) markers.push('misplaced')
     if (counts && counts.reviewRequired > 0) markers.push('reviewRequired')
     if (missingCount && missingCount.total > 0) markers.push('missing')
     if (disposalCount !== null && disposalCount > 0) markers.push('disposal')
-    // 정상은 서가 목록과 모든 분류를 최신 조회로 확인했을 때만 표시한다. 평가 불가인 도서가 하나라도 있으면 표시하지 않는다.
-    // 검토 대상이 없는 서가는 검토 결과에 따라 달라지지 않는다.
-    const needed: Source<unknown>[] = [shelves, analysis, missing, disposal, evaluation]
-    if (automatic && automatic.reviewRequired > 0) needed.push(reviews)
-    const confirmed = needed.every((s) => s.status === 'ready' && !s.stale)
-    if (
-      confirmed &&
-      evaluationState === 'complete' &&
-      inspection === 'observed' &&
-      counts !== null &&
-      counts.total > 0 &&
-      counts.normal === counts.total &&
-      missingCount?.total === 0 &&
-      disposalCount === 0
-    ) {
+    // 정상은 확인한 이상이 없다는 표시다. 정상으로 판정한 관측(사서의 정상 확정 포함)이 있고 위의 표시가 하나도 없을 때만
+    // 붙인다. 조회 중이거나 실패해 확인하지 못한 분류가 있으면 이상이 없다고 하지 않는다. 확정 전이라 산출하지 않은 후보와
+    // 평가 결과가 없는 폐기 검토(미산출)는 확인 실패가 아니라서 막지 않는다.
+    // 재조회에 실패해 받아 둔 값은 다른 분류처럼 그대로 쓴다(화면이 실패를 알린다).
+    const missingChecked = missing.status === 'ready' || missing.status === 'notProduced'
+    const disposalChecked =
+      disposal.status === 'notProduced' ||
+      (disposal.status === 'ready' && evaluationState !== 'loading' && evaluationState !== 'error')
+    if (markers.length === 0 && counts && counts.normal > 0 && counts.unconfirmed === 0 && missingChecked && disposalChecked) {
       markers.push('normal')
     }
 

@@ -70,13 +70,12 @@ function unknownCandidateTexts({ disposal }: ShelfMapEntry, status: ShelfMapStat
 }
 
 /**
- * 선택한 서가의 요약: 점검 상태와 0건이 아닌 분류의 건수. 알 수 없는 분류는 0건이나 정상으로 읽히지 않게 짧게
- * 알리고, 쓸 것이 없는데 정상 표시도 없는 서가는 판정 보류다.
+ * 선택한 서가의 요약: 점검 상태와 0건이 아닌 분류의 건수(정상 포함). 알 수 없는 분류는 0건으로 읽히지 않게 짧게
+ * 알리고, 쓸 것이 없는 서가는 판정 보류다.
  */
 export function shelfSummary(entry: ShelfMapEntry, status: ShelfMapStatus): SummaryItem[] {
-  if (entry.markers.includes('normal')) return [{ marker: 'normal', text: MARKER_LABEL.normal }]
-
   const counts = [
+    ['normal', entry.counts?.normal, '건'],
     ['misplaced', entry.counts?.misplaced, '건'],
     ['reviewRequired', entry.counts?.reviewRequired, '건'],
     ['missing', entry.missing?.total, '권'],

@@ -111,9 +111,12 @@ describe('서가 탭', () => {
     expect(textOf(html)).not.toContain('정기 장서점검')
     expect(textOf(html)).not.toContain('가치평가')
     expect(textOf(html)).toContain('정상 오배치 소재불명 검토 필요 폐기 검토')
-    // 평가 불가 도서가 있는 회차에는 정상 표시가 없다.
-    expect(Object.values(markersOf(html)).join(' ')).not.toContain('normal')
-    expect(Object.values(markersOf(html)).join(' ')).toContain('disposal')
+    // 정상 관측이 있어도 확인한 이상이 있는 서가에는 이상 표시만 붙인다.
+    expect(markersOf(html)).toEqual({
+      'A-01': 'misplaced missing disposal',
+      'A-02': 'misplaced missing disposal',
+      'A-03': 'misplaced disposal',
+    })
   })
 
   it('없는 자료실 주소는 기본 자료실로 보여 준다', async () => {
@@ -153,7 +156,7 @@ describe('서가 탭', () => {
     expect(text).not.toContain('점검 이력이 없어')
   })
 
-  it('서가를 새로 불러오지 못하면 배치는 유지하고 정상 표시만 숨긴다', async () => {
+  it('서가를 새로 불러오지 못하면 배치와 정상을 포함한 표시를 유지하고 실패를 알린다', async () => {
     await loadTab(SEED_ZONES.SOCIAL, 120)
     const observer = new QueryObserver(client, shelvesQueryOptions({ zone: SEED_ZONES.SOCIAL, includeInactive: true }))
     vi.spyOn(getScanStore(), 'getShelves').mockImplementation(() => {
@@ -162,7 +165,7 @@ describe('서가 탭', () => {
     await observer.refetch()
     const html = renderTab(SEED_ZONES.SOCIAL)
 
-    expect(markersOf(html)).toEqual({ 'B-01': '', 'B-02': 'disposal', 'B-03': '', 'B-04': '' })
+    expect(markersOf(html)).toEqual({ 'B-01': 'normal', 'B-02': 'disposal', 'B-03': 'normal', 'B-04': 'normal' })
     expect(textOf(html)).toContain('새로 불러오지 못해 이전 결과를 표시: 서가 목록')
   })
 
@@ -201,6 +204,7 @@ describe('회차의 배치도', () => {
     const html = renderSession(2)
     const markers = Object.values(markersOf(html)).join(' ')
 
+    expect(markersOf(html)).toMatchObject({ 'B-01': 'misplaced', 'B-02': 'misplaced reviewRequired' })
     expect(textOf(html)).toContain('검토 중 · 시작 2026.11.03')
     expect(textOf(html)).toContain('확정 후 산출됩니다.')
     expect(html).not.toContain('<select')
@@ -218,7 +222,7 @@ describe('회차의 배치도', () => {
     expect(html).not.toContain('식별 불가')
   })
 
-  it('검토 결과를 불러오지 못하면 알리고 검토 필요나 정상으로 표시하지 않는다', async () => {
+  it('검토 결과를 불러오지 못하면 알리고 검토 대상을 검토 필요나 정상으로 세지 않는다', async () => {
     vi.spyOn(getScanStore(), 'getReviews').mockImplementation(() => {
       throw new Error('실패')
     })
@@ -231,6 +235,7 @@ describe('회차의 배치도', () => {
 
     expect(textOf(html)).toContain('불러오지 못한 정보: 사서 검토 결과')
     expect(html).toContain('검토 결과 확인 불가')
+    expect(markersOf(html)).toMatchObject({ 'B-01': 'misplaced', 'B-02': 'misplaced' })
     expect(Object.values(markersOf(html)).join(' ')).not.toMatch(/normal|reviewRequired/)
   })
 
@@ -268,7 +273,7 @@ describe('회차의 배치도', () => {
   it('폐기 검토 후보의 다음 페이지가 그 밖의 오류로 실패하면 받아 둔 평가 현황을 그대로 쓴다', async () => {
     const store = getScanStore()
     const read = store.getDisposalCandidates
-    // 평가 현황으로 정상 표시를 하는 회차에 다음 페이지가 있는 것으로 만든다.
+    // 평가 현황을 쓰는 확정 회차에 다음 페이지가 있는 것으로 만든다.
     vi.spyOn(store, 'getDisposalCandidates').mockImplementation((id, params) => {
       const response = read(id, params)
       return { ...response, page: { ...response.page, totalPages: 2 } }
@@ -325,6 +330,7 @@ describe('서가 요약', () => {
 
   it('0건이 아닌 분류만 색 표시, 건수와 함께 쓴다', () => {
     expect(shelfSummary(entry(), status())).toEqual([
+      { marker: 'normal', text: '정상 2건' },
       { marker: 'misplaced', text: '오배치 2건' },
       { marker: 'reviewRequired', text: '검토 필요 1건' },
       { marker: 'missing', text: '소재불명 3권' },
@@ -332,8 +338,8 @@ describe('서가 요약', () => {
     expect(texts(entry({ disposal: 2 }), status())).toContain('폐기 검토 2권')
   })
 
-  it('정상 서가는 정상만 쓴다', () => {
-    expect(shelfSummary(clean({ markers: ['normal'] }), status())).toEqual([{ marker: 'normal', text: '정상' }])
+  it('정상만 있는 서가는 정상 건수를 쓴다', () => {
+    expect(shelfSummary(clean({ markers: ['normal'] }), status())).toEqual([{ marker: 'normal', text: '정상 5건' }])
   })
 
   it.each<[string, Partial<ShelfMapStatus>, Partial<ShelfMapEntry>, string]>([
@@ -345,12 +351,16 @@ describe('서가 요약', () => {
     ['후보 조회 중', { missing: 'loading' }, { missing: null }, '불러오는 중'],
     ['일부 평가 불가', { evaluation: 'partial' }, {}, '판정 보류'],
     ['확정 전', { missing: 'notProduced', disposal: 'notProduced', evaluation: 'notProduced' }, { missing: null, disposal: null }, '판정 보류'],
-  ])('%s인 서가는 정상이나 0건으로 쓰지 않는다', (_label, statusOverrides, entryOverrides, text) => {
-    expect(texts(clean(entryOverrides), status(statusOverrides))).toEqual([text])
+  ])('%s인 서가는 알 수 없는 분류를 0건으로 쓰지 않는다', (_label, statusOverrides, entryOverrides, text) => {
+    // 확인한 정상 건수는 함께 보여 주고, 정상도 없으면 알 수 없다는 안내만 남는다.
+    const known = text === '판정 보류' ? [] : [text]
+    expect(texts(clean(entryOverrides), status(statusOverrides))).toEqual(['정상 5건', ...known])
+    const noNormal = clean({ counts: countsOf({}), ...entryOverrides })
+    expect(texts(noNormal, status(statusOverrides))).toEqual([text])
   })
 
   it.each<[string, Partial<ShelfStatusCounts>]>([
-    ['식별 불가', { normal: 3, unidentified: 2 }],
+    ['식별 불가', { unidentified: 2 }],
     ['제외', { excluded: 2 }],
   ])('%s는 항목이나 이름으로 쓰지 않고 정상으로도 읽히지 않게 한다', (_label, parts) => {
     const hidden = clean({ counts: countsOf(parts) })
@@ -364,7 +374,7 @@ describe('서가 요약', () => {
     ['loading', '불러오는 중'],
   ] as const)('검토 결과(%s)를 모르는 관측이 있으면 알린다', (reviews, text) => {
     const unknown = clean({ counts: countsOf({ normal: 3, unconfirmed: 1 }) })
-    expect(texts(unknown, status({ reviews }))).toEqual([text])
+    expect(texts(unknown, status({ reviews }))).toEqual(['정상 3건', text])
     expect(shelfAccessibleName(unknown, status({ reviews }))).toBe(`A-01 서가, ${text}`)
   })
 
