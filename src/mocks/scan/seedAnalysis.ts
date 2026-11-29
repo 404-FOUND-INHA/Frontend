@@ -2,8 +2,9 @@ import type { ObservationAnalysisStatus, ObservationStatusReason } from '@/types
 import type { MockBook, MockData, MockObservation, MockSession, MockShelf } from './types'
 
 // 자동 분석 결과의 결정적(deterministic) 시드. 결과를 수신한 회차(REVIEW, COMPLETED)에만 관측을 만든다.
-// Backend의 현재 실행 가능한 OCR 원문 매칭 결과만 흉내 낸다: 파싱값과 라벨 원문은 null, 매칭 후보는 없고,
-// AMBIGUOUS_MATCH는 만들지 않는다. 매칭 알고리즘은 구현하지 않고 판정 결과를 계획에 직접 적는다.
+// Backend의 현재 실행 가능한 OCR 원문 매칭 결과만 흉내 낸다: 파싱값은 null, 매칭 후보는 없고,
+// AMBIGUOUS_MATCH는 만들지 않는다. 라벨 원문은 Vision이 보내지 않을 수 있는 값이라 null이며, 미식별 관측의 표시를
+// 확인할 수 있게 한 건에만 넣는다. 매칭 알고리즘은 구현하지 않고 판정 결과를 계획에 직접 적는다.
 
 /** 한 관측으로 표현되는 이상 항목. 중복 관측은 관측 2건이 필요해 duplicates에 따로 적는다. */
 type SingleIssue = 'WRONG_SHELF' | 'OCR_FAILED' | 'NO_MATCH' | 'DISPOSED_BOOK' | 'NO_EXPECTED_SHELF'
@@ -13,6 +14,8 @@ interface ShelfPlan {
   issues?: SingleIssue[]
   /** 촬영 시각과 가로 위치를 보내지 않은 서가 */
   withoutCaptureInfo?: boolean
+  /** 일치하는 도서가 없는 관측에 Vision이 함께 보낸 라벨 원문 */
+  noMatchLabel?: string
 }
 
 interface SessionPlan {
@@ -28,7 +31,7 @@ const SCENARIO_PLANS: Record<number, SessionPlan> = {
   2: {
     shelves: [
       { normal: 30, issues: ['WRONG_SHELF', 'WRONG_SHELF'] },
-      { normal: 30, issues: ['WRONG_SHELF', 'NO_MATCH'] },
+      { normal: 30, issues: ['WRONG_SHELF', 'NO_MATCH'], noMatchLabel: '005.74 김99ㄷ' },
       { normal: 30, issues: ['WRONG_SHELF'] },
       { normal: 30, issues: ['WRONG_SHELF'] },
     ],
@@ -94,9 +97,27 @@ interface Slot {
   reason: ObservationStatusReason | null
   status: ObservationAnalysisStatus
   bookId: number | null
+  labelRaw?: string
 }
 
 const SPACING_CM = 2.2
+// 소재불명 예상 위치를 확인할 서가는 정상 도서의 청구기호가 서가 순서대로 커진다. 다른 서가는 순서가 섞여 있다.
+const ORDERED_CALL_NUMBER_SHELVES = new Set(['A-01', 'A-02', 'E-02'])
+/** 소재불명 예상 위치를 확인할 도서(seedMissingCandidates.ts의 후보). 도서 ID별로 바꾸는 원장 값 */
+const CANDIDATE_BOOKS: Record<number, Partial<MockBook>> = {
+  // 회차 5: 두 정상 도서 사이
+  330: { callNumber: '120.205 가0330' },
+  332: { callNumber: '110.125 가0332' },
+  // 회차 123의 E-02: 첫 정상 도서(260.01) 앞, 마지막 정상 도서(260.12) 뒤
+  370: { callNumber: '260.001 가0370' },
+  397: { callNumber: '260.99 가0397' },
+  // 위치를 추정할 수 없는 경우: 별치기호, 정상 도서(386)와 같은 청구기호의 복본, 저자기호 없음
+  398: { callNumber: '참 260.5 가0398' },
+  407: { callNumber: '260.05 가0386', copyNumber: 'c.2', title: 'E-02 소장 도서 386' },
+  413: { callNumber: '260.8' },
+  // 찾은 후보: 위치를 추정할 수 있는 청구기호여도 표시하지 않는다.
+  412: { callNumber: '260.065 가0412' },
+}
 const pad = (value: number, length = 2) => String(value).padStart(length, '0')
 
 /** 이상 항목을 정상 도서 사이(5번째 간격)에 끼워 넣는다. */
@@ -128,6 +149,7 @@ export function buildSeedAnalysis(
       loanStatus: 'AVAILABLE',
       widthCm: id % 7 === 0 ? null : 2.1,
       ...overrides,
+      ...CANDIDATE_BOOKS[id],
     }
     // 처음에는 정상 배치 서가에 있는 것으로 둔다. 확정한 회차의 확인 서가는 seed.ts가 반영한다.
     books.push({ ...book, currentShelfId: book.expectedShelfId })
@@ -138,7 +160,11 @@ export function buildSeedAnalysis(
     const key = `${shelf.id}:${position}`
     let id = catalog.get(key)
     if (id === undefined) {
-      id = addBook(shelf)
+      const ordered = ORDERED_CALL_NUMBER_SHELVES.has(shelf.shelfCode)
+      id = addBook(
+        shelf,
+        ordered ? { callNumber: `${shelf.id * 10 + 100}.${pad(position + 1)} 가${pad(books.length + 1, 4)}` } : {},
+      )
       catalog.set(key, id)
     }
     return id
@@ -160,8 +186,9 @@ export function buildSeedAnalysis(
       const status = STATUS_BY_REASON[reason]
       switch (reason) {
         case 'OCR_FAILED':
-        case 'NO_MATCH':
           return { reason, status, bookId: null }
+        case 'NO_MATCH':
+          return { reason, status, bookId: null, labelRaw: plan.shelves[index].noMatchLabel }
         case 'WRONG_SHELF':
           return { reason, status, bookId: addBook(shelves[(index + 1) % shelves.length]) }
         case 'DISPOSED_BOOK':
@@ -200,7 +227,7 @@ export function buildSeedAnalysis(
           shelfId: shelf.id,
           detectedOrder: position + 1,
           xPositionCm: shelfPlan.withoutCaptureInfo ? null : Math.round(position * SPACING_CM * 100) / 100,
-          detectedLabelRaw: null,
+          detectedLabelRaw: slot.labelRaw ?? null,
           detectedTitle: null,
           detectedClassificationNo: null,
           detectedBookSymbol: null,

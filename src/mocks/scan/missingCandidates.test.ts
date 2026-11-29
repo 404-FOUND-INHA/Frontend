@@ -22,6 +22,12 @@ describe('과거 완료 회차의 후보 시드', () => {
       [4, 121, 422, 'NOT_FOUND', 1],
       [5, 5, 330, 'PENDING', 1],
       [6, 5, 332, 'PENDING', 1],
+      [7, 123, 370, 'PENDING', 1],
+      [8, 123, 397, 'NOT_FOUND', 1],
+      [9, 123, 398, 'PENDING', 1],
+      [10, 123, 407, 'LOST_CANDIDATE', 1],
+      [11, 123, 413, 'PENDING', 1],
+      [12, 123, 412, 'FOUND', 1],
     ])
     expect(findInvariantViolations(data)).toEqual([])
     expect(findJudgementViolations(data)).toEqual([])

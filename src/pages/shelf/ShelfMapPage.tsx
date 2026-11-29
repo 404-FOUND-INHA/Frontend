@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import Page from '@/components/common/Page'
 import { useLatestCompletedSession } from '@/hooks/scan/useLatestCompletedSession'
@@ -5,9 +6,9 @@ import { useScanRooms } from '@/hooks/scan/useScanRooms'
 import { formatRoomName } from '@/pages/scan/scanCreateForm'
 import { toDisplayDate } from '@/pages/scan/scanListView'
 import ShelfMapView, { ShelfMapActions, ShelfMapToolbar, type MapBasis, type MapProblem } from './ShelfMapView'
+import { BASIS_DATE_TEXT } from './shelfMapText'
+import { shelfPaths } from './shelfPaths'
 import './shelfMap.css'
-
-const DATE_TEXT = { none: '점검 이력 없음', loading: '점검 이력 확인 중', error: '점검 이력 확인 실패' } as const
 
 /** 서가 탭의 배치도. 선택한 자료실의 최근 확정 회차를 기준으로 한다. */
 export default function ShelfMapPage() {
@@ -23,6 +24,13 @@ export default function ShelfMapPage() {
     requested ??
     (waitingDefault ? undefined : (rooms.data?.find((r) => r.zone === overall.data?.zone) ?? rooms.data?.[0]))
   const latest = useLatestCompletedSession(room?.zone)
+
+  // 보고 있는 자료실을 주소에 남긴다. 서가 상세에서 돌아왔을 때 같은 자료실을 보여 준다.
+  const shownZone = room?.zone
+  const zoneParam = params.get('zone')
+  useEffect(() => {
+    if (shownZone !== undefined && shownZone !== zoneParam) setParams({ zone: shownZone }, { replace: true })
+  }, [shownZone, zoneParam, setParams])
 
   const basis: MapBasis = latest.data
     ? { status: 'ready', session: latest.data }
@@ -79,7 +87,7 @@ export default function ShelfMapPage() {
               dateText={
                 basis.status === 'ready'
                   ? `최근 점검: ${toDisplayDate(basis.session.finalizedAt) ?? '날짜 없음'}`
-                  : DATE_TEXT[basis.status]
+                  : BASIS_DATE_TEXT[basis.status]
               }
             />
             <ShelfMapView
@@ -87,6 +95,7 @@ export default function ShelfMapPage() {
               zone={room.zone}
               basis={basis}
               problems={problems}
+              detailPath={(shelfId) => shelfPaths.detail(shelfId, basis.status === 'ready' ? basis.session.id : null)}
             />
           </>
         ) : rooms.data?.length === 0 ? (

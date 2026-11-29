@@ -61,6 +61,19 @@ describe('서가 목록', () => {
   })
 })
 
+describe('서가 단건', () => {
+  it('비활성 서가를 포함해 목록과 같은 응답이고, 없는 서가는 SHELF_001이다', () => {
+    const store = storeOf()
+    const shelves = store.getShelves({ includeInactive: true })
+    expect(shelves.some((s) => !s.active)).toBe(true)
+    for (const shelf of shelves) expect(store.getShelf(shelf.id)).toStrictEqual(shelf)
+    for (const id of [0, -1, 9999]) {
+      expect(errorOf(() => store.getShelf(id))).toEqual([404, ERROR_CODE.SHELF_NOT_FOUND])
+    }
+    expect(errorOf(() => store.getShelf(1.5))).toEqual([400, ERROR_CODE.INVALID_INPUT])
+  })
+})
+
 describe('서가별 폐기 검토 후보', () => {
   it('회차 전체의 후보를 담고 목록 조회와 서가·점수가 일치한다', () => {
     const store = storeOf()

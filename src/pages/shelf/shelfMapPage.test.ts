@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, ERROR_CODE } from '@/api/ApiError'
 import { allMissingCandidatesQueryOptions } from '@/hooks/scan/useAllMissingCandidates'
+import { allScanReviewsQueryOptions } from '@/hooks/scan/useAllScanReviews'
 import { disposalCandidatesInfiniteQueryOptions } from '@/hooks/scan/useDisposalCandidates'
 import { disposalCandidatesByShelfQueryOptions } from '@/hooks/scan/useDisposalCandidatesByShelf'
 import { completedSessionsQueryOptions } from '@/hooks/scan/useLatestCompletedSession'
@@ -17,7 +18,8 @@ import { SEED_ZONES, createSeedData } from '@/mocks/scan/seed'
 import { getScanStore, resetScanStore } from '@/mocks/scan/store'
 import SessionShelfMapPage from './SessionShelfMapPage'
 import ShelfMapPage from './ShelfMapPage'
-import { shelfSummary, type ShelfMapStatus } from './shelfMapText'
+import { shelfAccessibleName, shelfSummary, type ShelfMapStatus } from './shelfMapText'
+import type { ShelfStatusCounts } from './observationStatus'
 import type { ShelfMapEntry } from './shelfMapModel'
 
 // 배치도 화면을 정적 마크업으로 렌더링해 조회 상태에 따른 화면을 확인한다. 필요한 상태는 캐시에 먼저 만든다.
@@ -59,6 +61,7 @@ async function loadMap(zone: string, sessionId?: number) {
   await client.fetchQuery(shelvesQueryOptions({ zone, includeInactive: true }))
   if (sessionId === undefined) return
   await client.fetchQuery(scanAnalysisQueryOptions(sessionId))
+  await client.fetchQuery(allScanReviewsQueryOptions(sessionId))
   if (getScanStore().getSession(sessionId).status !== 'COMPLETED') return
   await client.fetchQuery(allMissingCandidatesQueryOptions(sessionId))
   await client.fetchQuery(disposalCandidatesByShelfQueryOptions(sessionId))
@@ -206,6 +209,31 @@ describe('회차의 배치도', () => {
     for (const read of reads) expect(read).not.toHaveBeenCalled()
   })
 
+  it('검토를 모두 마친 회차는 검토 필요로 표시하지 않는다', async () => {
+    await loadSessionMap(3)
+    const html = renderSession(3)
+
+    expect(Object.values(markersOf(html)).join(' ')).toContain('misplaced')
+    expect(Object.values(markersOf(html)).join(' ')).not.toContain('reviewRequired')
+    expect(html).not.toContain('식별 불가')
+  })
+
+  it('검토 결과를 불러오지 못하면 알리고 검토 필요나 정상으로 표시하지 않는다', async () => {
+    vi.spyOn(getScanStore(), 'getReviews').mockImplementation(() => {
+      throw new Error('실패')
+    })
+    await client.fetchQuery(scanSessionQueryOptions(2))
+    const { zone } = getScanStore().getSession(2)
+    await client.fetchQuery(shelvesQueryOptions({ zone: zone!, includeInactive: true }))
+    await client.fetchQuery(scanAnalysisQueryOptions(2))
+    await client.prefetchQuery(allScanReviewsQueryOptions(2))
+    const html = renderSession(2)
+
+    expect(textOf(html)).toContain('불러오지 못한 정보: 사서 검토 결과')
+    expect(html).toContain('검토 결과 확인 불가')
+    expect(Object.values(markersOf(html)).join(' ')).not.toMatch(/normal|reviewRequired/)
+  })
+
   it('결과를 기다리는 회차는 수신 대기로 표시한다', async () => {
     await loadSessionMap(1)
     const html = renderSession(1)
@@ -261,13 +289,18 @@ describe('회차의 배치도', () => {
 })
 
 describe('서가 요약', () => {
+  const countsOf = (parts: Partial<ShelfStatusCounts>): ShelfStatusCounts => {
+    const counts = { normal: 0, misplaced: 0, reviewRequired: 0, unidentified: 0, unconfirmed: 0, excluded: 0, ...parts }
+    const { normal, misplaced, reviewRequired, unidentified, unconfirmed } = counts
+    return { ...counts, total: normal + misplaced + reviewRequired + unidentified + unconfirmed }
+  }
   const entry = (overrides: Partial<ShelfMapEntry> = {}): ShelfMapEntry => ({
     shelfId: 1,
     shelfCode: 'A-01',
     shelf: null,
     placed: true,
     inspection: 'observed',
-    analysis: { total: 5, normal: 2, misplaced: 2, reviewRequired: 1 },
+    counts: countsOf({ normal: 2, misplaced: 2, reviewRequired: 1 }),
     missing: { total: 3, closed: 1 },
     disposal: 0,
     markers: ['misplaced', 'reviewRequired', 'missing'],
@@ -275,6 +308,7 @@ describe('서가 요약', () => {
   })
   const status = (overrides: Partial<ShelfMapStatus> = {}): ShelfMapStatus => ({
     analysis: 'ready',
+    reviews: 'ready',
     missing: 'ready',
     disposal: 'ready',
     evaluation: 'complete',
@@ -283,7 +317,7 @@ describe('서가 요약', () => {
   const texts = (e: ShelfMapEntry, s: ShelfMapStatus) => shelfSummary(e, s).map((item) => item.text)
   const clean = (overrides: Partial<ShelfMapEntry> = {}) =>
     entry({
-      analysis: { total: 5, normal: 5, misplaced: 0, reviewRequired: 0 },
+      counts: countsOf({ normal: 5 }),
       missing: { total: 0, closed: 0 },
       markers: [],
       ...overrides,
@@ -315,15 +349,34 @@ describe('서가 요약', () => {
     expect(texts(clean(entryOverrides), status(statusOverrides))).toEqual([text])
   })
 
+  it.each<[string, Partial<ShelfStatusCounts>]>([
+    ['식별 불가', { normal: 3, unidentified: 2 }],
+    ['제외', { excluded: 2 }],
+  ])('%s는 항목이나 이름으로 쓰지 않고 정상으로도 읽히지 않게 한다', (_label, parts) => {
+    const hidden = clean({ counts: countsOf(parts) })
+    expect(shelfSummary(hidden, status())).toEqual([{ text: '판정 보류' }])
+    expect(shelfAccessibleName(hidden, status())).toBe('A-01 서가')
+  })
+
+  it.each([
+    ['error', '검토 결과 확인 불가'],
+    ['ready', '검토 결과 확인 불가'],
+    ['loading', '불러오는 중'],
+  ] as const)('검토 결과(%s)를 모르는 관측이 있으면 알린다', (reviews, text) => {
+    const unknown = clean({ counts: countsOf({ normal: 3, unconfirmed: 1 }) })
+    expect(texts(unknown, status({ reviews }))).toEqual([text])
+    expect(shelfAccessibleName(unknown, status({ reviews }))).toBe(`A-01 서가, ${text}`)
+  })
+
   it('점검하지 않은 서가는 상태를 쓰고 있는 후보를 함께 쓴다', () => {
-    const notTargeted = clean({ inspection: 'notTargeted', analysis: null, disposal: 2, markers: ['disposal'] })
+    const notTargeted = clean({ inspection: 'notTargeted', counts: null, disposal: 2, markers: ['disposal'] })
     expect(texts(notTargeted, status())).toEqual(['점검 대상 아님', '폐기 검토 2권'])
   })
 
   it('점검 이력이 없으면 후보를 말하지 않는다', () => {
     const summary = shelfSummary(
-      entry({ inspection: 'noSession', analysis: null, missing: null, disposal: null, markers: [] }),
-      status({ analysis: 'notProduced', missing: 'notProduced', disposal: 'notProduced', evaluation: 'notProduced' }),
+      entry({ inspection: 'noSession', counts: null, missing: null, disposal: null, markers: [] }),
+      status({ analysis: 'notProduced', reviews: 'notProduced', missing: 'notProduced', disposal: 'notProduced', evaluation: 'notProduced' }),
     )
     expect(summary).toEqual([{ text: '점검 이력 없음' }])
   })

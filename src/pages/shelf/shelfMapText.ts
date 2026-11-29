@@ -1,3 +1,5 @@
+import { toDisplayDate } from '@/pages/scan/scanListView'
+import type { ScanSessionResponse } from '@/types/scan/api'
 import type { ShelfMapEntry, ShelfMapEvaluation, ShelfMarker, Source } from './shelfMapModel'
 
 // 서가 배치도의 표시 문구(순수 함수). 알 수 없는 값을 0건이나 정상으로 쓰지 않는다.
@@ -16,6 +18,7 @@ export const LEGEND_MARKERS: readonly ShelfMarker[] = ['normal', 'misplaced', 'm
 /** 요약 문구를 정하는 데 필요한 조회 상태 */
 export interface ShelfMapStatus {
   analysis: Source<unknown>['status']
+  reviews: Source<unknown>['status']
   missing: Source<unknown>['status']
   disposal: Source<unknown>['status']
   evaluation: ShelfMapEvaluation
@@ -45,6 +48,12 @@ function inspectionText({ inspection }: ShelfMapEntry, status: ShelfMapStatus): 
   }
 }
 
+/** 검토 결과를 몰라 상태를 정하지 못한 관측이 있으면 알린다. */
+function unconfirmedText({ counts }: ShelfMapEntry, status: ShelfMapStatus): string | null {
+  if (!counts?.unconfirmed) return null
+  return status.reviews === 'loading' ? '불러오는 중' : '검토 결과 확인 불가'
+}
+
 /** 건수를 알 수 없는 후보 분류. 확정 전(산출 대상 아님)은 화면 위쪽에서 알린다. */
 function unknownCandidateTexts({ disposal }: ShelfMapEntry, status: ShelfMapStatus): string[] {
   const texts: string[] = []
@@ -68,19 +77,22 @@ export function shelfSummary(entry: ShelfMapEntry, status: ShelfMapStatus): Summ
   if (entry.markers.includes('normal')) return [{ marker: 'normal', text: MARKER_LABEL.normal }]
 
   const counts = [
-    ['misplaced', entry.analysis?.misplaced, '건'],
-    ['reviewRequired', entry.analysis?.reviewRequired, '건'],
+    ['misplaced', entry.counts?.misplaced, '건'],
+    ['reviewRequired', entry.counts?.reviewRequired, '건'],
     ['missing', entry.missing?.total, '권'],
     ['disposal', entry.disposal, '권'],
   ] as const
   const state = inspectionText(entry, status)
-  const unknown = entry.inspection === 'noSession' ? [] : unknownCandidateTexts(entry, status)
+  const unknown = [
+    unconfirmedText(entry, status),
+    ...(entry.inspection === 'noSession' ? [] : unknownCandidateTexts(entry, status)),
+  ].filter((text) => text !== null)
   const items: SummaryItem[] = [
     ...(state ? [{ text: state }] : []),
     ...counts.flatMap(([marker, count, unit]) =>
       count ? [{ marker, text: `${MARKER_LABEL[marker]} ${count}${unit}` }] : [],
     ),
-    ...unknown.filter((text) => text !== state).map((text) => ({ text })),
+    ...[...new Set(unknown)].filter((text) => text !== state).map((text) => ({ text })),
   ]
   return items.length > 0 ? items : [{ text: '판정 보류' }]
 }
@@ -88,7 +100,20 @@ export function shelfSummary(entry: ShelfMapEntry, status: ShelfMapStatus): Summ
 /** 지도의 서가를 읽어 주는 이름. 색 표시의 내용을 글로 담는다. */
 export function shelfAccessibleName(entry: ShelfMapEntry, status: ShelfMapStatus): string {
   const markers = entry.markers.map((marker) => MARKER_LABEL[marker])
-  return [`${entry.shelfCode} 서가`, ...markers, inspectionText(entry, status)].filter(Boolean).join(', ')
+  return [`${entry.shelfCode} 서가`, ...markers, unconfirmedText(entry, status), inspectionText(entry, status)]
+    .filter(Boolean)
+    .join(', ')
+}
+
+/** 서가 탭에서 기준 회차를 아직 정하지 못했거나 없을 때의 날짜 자리 */
+export const BASIS_DATE_TEXT = { none: '점검 이력 없음', loading: '점검 이력 확인 중', error: '점검 이력 확인 실패' } as const
+
+/** 회차의 확정일 또는 진행 상태 */
+export function sessionDateText({ status, startedAt, finalizedAt }: ScanSessionResponse): string {
+  if (status === 'COMPLETED') return `확정일: ${toDisplayDate(finalizedAt) ?? '날짜 없음'}`
+  const label = status === 'REVIEW' ? '검토 중' : '결과 대기'
+  const started = toDisplayDate(startedAt)
+  return started ? `${label} · 시작 ${started}` : label
 }
 
 export function formatFloor(floorNo: number | null): string {

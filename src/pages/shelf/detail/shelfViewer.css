@@ -1,0 +1,80 @@
+/* CSS 서가(2D·3D). 클래스는 s3d- 접두어를 쓰고, 크기와 위치는 컴포넌트가 px로 지정한다.
+   preserve-3d를 쓰는 요소에는 overflow, opacity, filter를 주지 않는다(평면이 된다). */
+
+/* 서가 영역에서만 브라우저의 스크롤·확대 제스처를 끈다. */
+.s3d-surface { position: absolute; inset: 0; z-index: 0; overflow: hidden; perspective-origin: 50% 50%; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
+.s3d-surface:active { cursor: grabbing; }
+
+/* 누를 수 있는 것은 관측 도서의 면뿐이다. 감싸는 요소의 투명한 평면이 누르기를 가로채지 않게 한다. */
+.s3d-case { position: absolute; left: 50%; top: 50%; transform-style: preserve-3d; pointer-events: none; }
+.s3d-frame, .s3d-tier { position: absolute; inset: 0; transform-style: preserve-3d; }
+
+/* 연한 우드 */
+.s3d-frame span { position: absolute; display: block; }
+.s3d-back { border: 2px solid #c9a87c; border-radius: 12px; background: #f0dec3; }
+.s3d-wall { transform-origin: left center; background: linear-gradient(90deg, #e4c8a0, #cfae80); }
+.s3d-cap { transform-origin: center top; background: #e9d0aa; }
+.s3d-edge { background: #e5c9a1; }
+.s3d-edge--top { border-top: 2px solid #c9a87c; border-radius: 12px 12px 0 0; }
+.s3d-board { border-top: 1px solid #f0dcbc; border-bottom: 2px solid #bd9a6c; border-radius: 2px; background: #e5c9a1; }
+.s3d-board-top { transform-origin: center top; background: #dabb8d; }
+
+.s3d-book { position: absolute; transform-style: preserve-3d; --book: #c3bbb1; }
+.s3d-book > * { position: absolute; display: block; background-color: var(--book); }
+/* 앞면(책등). 글자를 넣지 않는다. */
+.s3d-front { inset: 0; margin: 0; padding: 0; border: 0; border-radius: 1px; background-image: linear-gradient(90deg, rgb(255 255 255 / 8%), rgb(255 255 255 / 34%) 45%, rgb(0 0 0 / 10%)); box-shadow: inset 0 0 0 0.5px rgb(15 23 42 / 22%); }
+button.s3d-front { pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button.s3d-front:focus-visible { outline: 2px dashed var(--app-primary); outline-offset: 1px; }
+.s3d-top { left: 0; top: 0; width: 100%; height: var(--book-depth); transform-origin: center top; transform: rotateX(-90deg); box-shadow: inset 0 0 0 100vmax rgb(255 255 255 / 30%); }
+.s3d-left, .s3d-right { top: 0; width: var(--book-depth); height: 100%; transform-origin: left center; transform: rotateY(90deg); box-shadow: inset 0 0 0 100vmax rgb(0 0 0 / 16%); }
+.s3d-left { left: 0; }
+.s3d-right { left: 100%; }
+.s3d-book[data-observation-id] > :not(.s3d-front) { pointer-events: auto; cursor: pointer; }
+
+/* 상태 색이 없는 책: 채도가 낮은 여러 색 */
+.s3d-book--tone0 { --book: #c9bcae; }
+.s3d-book--tone1 { --book: #a6afb9; }
+.s3d-book--tone2 { --book: #d3cac7; }
+.s3d-book--tone3 { --book: #98a5ae; }
+.s3d-book--tone4 { --book: #bac4b6; }
+.s3d-book--tone5 { --book: #d5c1b1; }
+.s3d-book--tone6 { --book: #aab3b7; }
+.s3d-book--tone7 { --book: #c4cdd8; }
+/* 상태 색은 2D 배치도의 표시 색과 같다. */
+.s3d-book--misplaced { --book: #f4c430; }
+.s3d-book--reviewRequired { --book: #222; }
+.s3d-book--disposal { --book: #f28c28; }
+/* 검토 결과를 모르는 책: 상태 색을 주지 않고 점선과 빗금으로 구분한다. */
+.s3d-book--unconfirmed { --book: #e2e8f0; }
+.s3d-book--unconfirmed .s3d-front { border: 1px dashed #64748b; background-image: repeating-linear-gradient(135deg, transparent 0 4px, rgb(100 116 139 / 30%) 4px 6px); }
+
+.s3d-book--selected .s3d-front { outline: 3px solid var(--app-primary); outline-offset: 0; }
+
+/* 소재불명 예상 위치: 실물이 없는 자리라 면을 칠하지 않고 점선 테두리만 그린다. */
+.s3d-book--expected { --book: transparent; }
+.s3d-book--expected button.s3d-front { border: 2px dashed #e5484d; background-image: none; box-shadow: none; }
+
+/* 책 위의 상태 표시. 둘이면 위로 쌓아 옆 책을 가리지 않는다. */
+.s3d-markers { position: absolute; left: 50%; bottom: calc(100% - var(--marker, 12px) / 2); display: flex; flex-direction: column-reverse; gap: 2px; transform: translateX(-50%); }
+.s3d-marker { display: block; width: var(--marker, 12px); height: var(--marker, 12px); border: calc(var(--marker, 12px) / 6) solid #fff; box-shadow: 0 0 0 0.5px rgb(15 23 42 / 30%); }
+
+.s3d-toolbar { position: absolute; top: 10px; right: 12px; z-index: 2; display: flex; align-items: center; gap: 2px; padding: 4px; border: 1px solid var(--app-border); border-radius: 14px; background: #fff; box-shadow: 0 2px 8px rgb(15 23 42 / 8%); }
+.s3d-toolbar button { width: 34px; height: 34px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 9px; background: none; color: #475569; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.s3d-toolbar button[aria-pressed='true'] { background: var(--app-tab-active-bg); color: var(--app-primary); }
+.s3d-toolbar button:disabled { color: #cbd5e1; cursor: not-allowed; }
+.s3d-toolbar button:focus-visible { outline: 2px solid var(--app-primary); outline-offset: -2px; }
+.s3d-divider { width: 1px; height: 18px; margin: 0 2px; background: var(--app-border); }
+.s3d-dimension { display: flex; gap: 2px; }
+.s3d-dimension button { font-size: 12px; font-weight: 700; }
+
+/* 2D: 정면 보기. 원근과 회전 없이 평면으로 그려 깊이 좌표는 쓰이지 않고 문서 순서로 겹친다. 옆면과 윗면은 그리지 않는다. */
+.s3d-surface[data-dimension='2d'] :is(.s3d-case, .s3d-frame, .s3d-tier, .s3d-book) { transform-style: flat; }
+.s3d-surface[data-dimension='2d'] :is(.s3d-wall, .s3d-cap, .s3d-board-top, .s3d-top, .s3d-left, .s3d-right) { display: none; }
+/* 음영: 뒤판은 위가 어둡고, 선반과 책은 아래와 옆에 그림자를 드리운다. */
+.s3d-surface[data-dimension='2d'] .s3d-back { background: linear-gradient(180deg, #e8d0aa, #f2e1c6 22%, #f0dec3); box-shadow: 0 14px 30px rgb(15 23 42 / 14%); }
+.s3d-surface[data-dimension='2d'] .s3d-edge--top { border: 2px solid #c9a87c; border-bottom: 0; background: linear-gradient(180deg, #ecd4ae, #e2c59b); box-shadow: 0 5px 8px rgb(120 85 40 / 16%); }
+.s3d-surface[data-dimension='2d'] .s3d-edge--left { border-left: 2px solid #c9a87c; border-right: 1px solid #d3b488; background: linear-gradient(90deg, #ead1a9, #dfc196); box-shadow: 3px 0 6px rgb(120 85 40 / 14%); }
+.s3d-surface[data-dimension='2d'] .s3d-edge--right { border-right: 2px solid #c9a87c; border-left: 1px solid #d3b488; background: linear-gradient(90deg, #dfc196, #ead1a9); box-shadow: -3px 0 6px rgb(120 85 40 / 14%); }
+.s3d-surface[data-dimension='2d'] .s3d-board { background: linear-gradient(180deg, #ecd4ae, #dfc095); box-shadow: 0 6px 9px rgb(120 85 40 / 22%); }
+.s3d-surface[data-dimension='2d'] .s3d-book:not(.s3d-book--expected) .s3d-front { box-shadow: inset 0 0 0 0.5px rgb(15 23 42 / 22%), 2px -1px 5px rgb(90 60 30 / 18%); }
+.s3d-surface[data-dimension='2d'] .s3d-book--selected { z-index: 1; }
