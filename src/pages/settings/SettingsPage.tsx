@@ -93,9 +93,10 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
   const sumErrorId = useId()
   const mutation = useUpdateEvaluationSettings()
   // 근로생은 기준을 볼 수만 있다(저장은 사서 전용). 역할을 모르면(조회 중·실패) 편집을 막지 않고 저장 시 Backend가 판단한다.
+  // 역할 확인이 늦게 끝나 읽기 전용이 되면, 그 전에 바꾼 값과 열린 저장 모달은 쓰지 않는다.
   const readOnly = useMe().data?.role === 'STUDENT_WORKER'
 
-  const draft = edits ?? saved
+  const draft = readOnly ? saved : (edits ?? saved)
   const dirty = !isSameDraft(draft, saved)
   const sum = weightSum(draft)
   const sumLabel = weightSumLabel(sum)
@@ -104,7 +105,7 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
   // 미리보기는 슬라이더를 멈춘 뒤에 요청한다. 합계 오류면 요청하지 않는다.
   const draftRequest = sumLabel.ok ? toRequest(draft) : null
   const debounced = useDebouncedValue(draftRequest, JSON.stringify(draftRequest), PREVIEW_DEBOUNCE_MS)
-  const previewQuery = useEvaluationPreview(debounced.value)
+  const previewQuery = useEvaluationPreview(debounced.value, settings.profileVersion)
   // 지금 기준의 결과일 때만 숫자를 보여 준다(이전 기준의 결과는 계산 중으로 본다).
   const previewSettled =
     debounced.key === JSON.stringify(draftRequest) && previewQuery.data !== undefined && !previewQuery.isPlaceholderData
@@ -132,7 +133,7 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
     setDialogOpen(true)
   }
   const confirmSave = () => {
-    if (mutation.isPending) return
+    if (mutation.isPending || readOnly) return
     mutation.mutate(toRequest(draft), {
       onSuccess: (response) => {
         setEdits(null)
@@ -273,10 +274,17 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
           onRetry={() => void previewQuery.refetch()}
         />
 
-        {dialogOpen && (
+        {dialogOpen && !readOnly && (
           <SettingsSaveDialog
             changes={diffDraft(saved, draft)}
             preview={preview}
+            previewUnavailable={
+              previewSettled && previewQuery.data.sessionId === null
+                ? '종합 평가 회차 없음'
+                : previewQuery.isError && !previewQuery.isFetching
+                  ? '불러오지 못함'
+                  : null
+            }
             pending={mutation.isPending}
             errorText={mutation.isError ? saveErrorText(mutation.error, navigator.onLine) : null}
             onCancel={() => setDialogOpen(false)}

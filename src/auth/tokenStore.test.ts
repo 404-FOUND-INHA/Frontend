@@ -52,3 +52,24 @@ describe('저장소를 쓸 수 없는 환경', () => {
     expect(getTokens()).toBeNull()
   })
 })
+
+describe('한 저장소만 막힌 환경', () => {
+  afterEach(() => {
+    clearTokens()
+    vi.unstubAllGlobals()
+  })
+
+  it('sessionStorage 접근이 막혀도 localStorage에 둔 토큰을 읽는다', () => {
+    vi.stubGlobal('localStorage', memoryStorage())
+    Object.defineProperty(globalThis, 'sessionStorage', {
+      configurable: true,
+      get() {
+        throw new DOMException('blocked', 'SecurityError')
+      },
+    })
+    saveTokens({ accessToken: 'A', refreshToken: 'R' }, true)
+    expect(localStorage.getItem(KEY)).not.toBeNull()
+    expect(getTokens()).toEqual({ accessToken: 'A', refreshToken: 'R' })
+    Reflect.deleteProperty(globalThis, 'sessionStorage')
+  })
+})

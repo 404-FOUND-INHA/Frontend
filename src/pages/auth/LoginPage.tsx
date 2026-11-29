@@ -48,11 +48,11 @@ export default function LoginPage() {
         <form onSubmit={(e) => void onSubmit(e)} noValidate>
           <div className="au-field">
             <label className="au-label" htmlFor="email">이메일</label>
-            <input id="email" className="au-input" type="email" autoComplete="email" placeholder="이메일을 입력하세요" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <input id="email" className="au-input" type="email" autoComplete="email" placeholder="이메일을 입력하세요" value={email} onChange={(e) => { setEmail(e.target.value); setError('') }} />
           </div>
           <div className="au-field">
             <label className="au-label" htmlFor="pw">비밀번호</label>
-            <input id="pw" className="au-input" type="password" autoComplete="current-password" placeholder="비밀번호를 입력하세요" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <input id="pw" className="au-input" type="password" autoComplete="current-password" placeholder="비밀번호를 입력하세요" value={password} onChange={(e) => { setPassword(e.target.value); setError('') }} />
           </div>
           <label className="au-check" style={{ margin: '4px 0 24px' }}>
             <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} />

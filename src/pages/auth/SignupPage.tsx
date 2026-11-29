@@ -27,6 +27,8 @@ export default function SignupPage() {
   const [submitted, setSubmitted] = useState(false)
   const [pending, setPending] = useState(false)
   const [serverError, setServerError] = useState<{ field?: 'email' | 'room'; text: string } | null>(null)
+  // 입력을 고치면 그 입력에 대한 이전 서버 오류는 더 맞지 않으므로 지운다.
+  const clearServerError = (field: 'email' | 'room') => setServerError((prev) => (prev?.field === field ? null : prev))
   const zones = useQuery({ queryKey: ['auth', 'signupZones'], queryFn: getSignupZones, staleTime: Infinity })
 
   const errors = {
@@ -78,7 +80,7 @@ export default function SignupPage() {
       </header>
       <form className="au-form" onSubmit={(e) => void onSubmit(e)} noValidate>
         {field('name', '이름', <input id="name" className={'au-input' + (show('name') ? ' err' : '')} autoComplete="name" placeholder="이름을 입력하세요" value={name} onChange={(e) => setName(e.target.value)} />)}
-        {field('email', '이메일', <input id="email" type="email" className={'au-input' + (show('email') ? ' err' : '')} autoComplete="email" placeholder="예: librarian@library.ac.kr" value={email} onChange={(e) => setEmail(e.target.value)} />)}
+        {field('email', '이메일', <input id="email" type="email" className={'au-input' + (show('email') ? ' err' : '')} autoComplete="email" placeholder="예: librarian@library.ac.kr" value={email} onChange={(e) => { setEmail(e.target.value); clearServerError('email') }} />)}
         {field('pw', '비밀번호', <input id="pw" type="password" className={'au-input' + (show('pw') ? ' err' : '')} autoComplete="new-password" placeholder="영문, 숫자 포함 8자 이상" value={pw} onChange={(e) => setPw(e.target.value)} />)}
         {field('pw2', '비밀번호 확인', <input id="pw2" type="password" className={'au-input' + (show('pw2') ? ' err' : '')} autoComplete="new-password" placeholder="비밀번호를 한 번 더 입력하세요" value={pw2} onChange={(e) => setPw2(e.target.value)} />)}
 
@@ -93,7 +95,7 @@ export default function SignupPage() {
         <div className="au-field">
           <label className="au-label" htmlFor="room">담당 자료실<small>(선택)</small></label>
           <div className="au-select">
-            <select id="room" className="au-input" value={room} disabled={!zones.data} onChange={(e) => setRoom(e.target.value)}>
+            <select id="room" className="au-input" value={room} disabled={!zones.data} onChange={(e) => { setRoom(e.target.value); clearServerError('room') }}>
               <option value="">{zones.isPending ? '자료실을 불러오는 중…' : zones.isError ? '자료실을 불러오지 못했어요' : '자료실을 선택하세요'}</option>
               {zones.data?.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>

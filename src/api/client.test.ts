@@ -1,3 +1,4 @@
+import { AxiosError } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearTokens, getTokens, saveTokens } from '@/auth/tokenStore'
 import { memoryStorage } from '@/test/memoryStorage'
@@ -90,6 +91,61 @@ describe('인증 토큰', () => {
     expect(error).toMatchObject({ status: 401, code: 'COMMON_004' })
     expect(getTokens()).toBeNull()
     expect(expired).toHaveBeenCalledTimes(1)
+  })
+
+  it('재발급이 일시적으로 실패하면(네트워크·서버 오류) 토큰을 지우지 않고 그 오류를 던진다', async () => {
+    saveTokens({ accessToken: 'OLD', refreshToken: 'R1' }, true)
+    for (const reply of [new Error('down'), fail(503, 'COMMON_000')]) {
+      use((req) => (req.url === '/api/auth/refresh' ? reply : fail(401, 'COMMON_004')))
+      const error = await request({ method: 'GET', url: '/api/a' }).catch((e: unknown) => e)
+      expect(error).not.toMatchObject({ code: 'COMMON_004' })
+      expect(getTokens()).toEqual({ accessToken: 'OLD', refreshToken: 'R1' })
+    }
+    expect(expired).not.toHaveBeenCalled()
+  })
+
+  it('재발급하는 사이 다시 로그인하면 늦게 온 이전 세션의 결과가 새 토큰을 덮어쓰거나 지우지 않는다', async () => {
+    for (const reply of [ok({ accessToken: 'OLD2', refreshToken: 'R2', tokenType: 'Bearer', expiresIn: 1 }), fail(401, 'AUTH_002')]) {
+      saveTokens({ accessToken: 'OLD', refreshToken: 'R1' }, true)
+      use((req) => {
+        if (req.url !== '/api/auth/refresh') return fail(401, 'COMMON_004')
+        saveTokens({ accessToken: 'NEW', refreshToken: 'N1' }, false) // 응답이 오기 전 다른 계정으로 로그인
+        return reply
+      })
+      await expect(request({ method: 'GET', url: '/api/a' })).rejects.toMatchObject({ code: 'COMMON_004' })
+      expect(getTokens()).toEqual({ accessToken: 'NEW', refreshToken: 'N1' })
+    }
+    expect(expired).not.toHaveBeenCalled()
+  })
+
+  it('새 세션의 401은 이전 세션의 재발급을 기다리지 않고 자기 Refresh Token으로 재발급한다', async () => {
+    saveTokens({ accessToken: 'OLD', refreshToken: 'R1' }, false)
+    let releaseOld: () => void = () => {}
+    const oldReply = new Promise<void>((resolve) => (releaseOld = resolve))
+    const requests: RecordedRequest[] = []
+    apiClient.defaults.adapter = async (config) => {
+      const body = typeof config.data === 'string' ? (JSON.parse(config.data) as { refreshToken?: string }) : {}
+      requests.push({ method: '', url: config.url ?? '', params: undefined, data: body, authorization: config.headers.get('Authorization')?.toString(), query: '' })
+      if (config.url === '/api/auth/refresh') {
+        if (body.refreshToken === 'R1') await oldReply
+        const next = body.refreshToken === 'R1' ? 'OLD2' : 'NEW2'
+        return { data: { success: true, data: { accessToken: next, refreshToken: `${next}-R` } }, status: 200, statusText: '', headers: {}, config }
+      }
+      const auth = config.headers.get('Authorization')?.toString()
+      if (auth === 'Bearer NEW2') return { data: { success: true, data: 'ok' }, status: 200, statusText: '', headers: {}, config }
+      throw new AxiosError('fail', 'ERR_BAD_RESPONSE', config, undefined, { data: { code: 'COMMON_004', message: 'x' }, status: 401, statusText: '', headers: {}, config })
+    }
+    const oldRequest = request({ method: 'GET', url: '/api/a' }).catch((e: unknown) => e)
+    await vi.waitFor(() => expect(requests.some((r) => r.url === '/api/auth/refresh')).toBe(true))
+
+    clearTokens() // 로그아웃 후 다른 계정으로 로그인
+    saveTokens({ accessToken: 'NEW', refreshToken: 'N1' }, false)
+    await expect(request({ method: 'GET', url: '/api/b' })).resolves.toBe('ok')
+
+    releaseOld()
+    expect(await oldRequest).toMatchObject({ code: 'COMMON_004' })
+    expect(getTokens()).toEqual({ accessToken: 'NEW2', refreshToken: 'NEW2-R' })
+    expect(expired).not.toHaveBeenCalled()
   })
 
   it('로그인 실패(공개 요청의 401)는 재발급하지 않는다', async () => {

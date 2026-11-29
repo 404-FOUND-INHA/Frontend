@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { resetEvaluationSettingsStore } from '@/mocks/evaluation/settingsStore'
 import type { EvaluationSettingsUpdateRequest } from '@/types/evaluation/settings'
 import { evaluationKeys } from './queryKeys'
+import { evaluationPreviewQueryOptions } from './useEvaluationPreview'
 import { evaluationSettingsQueryOptions } from './useEvaluationSettings'
 import { updateEvaluationSettingsMutationOptions } from './useUpdateEvaluationSettings'
 
@@ -50,5 +51,20 @@ describe('평가 설정 Query', () => {
     const mutation = new MutationObserver(client, updateEvaluationSettingsMutationOptions(client))
     await expect(mutation.mutate({ ...REQUEST, weights: REQUEST.weights.slice(1) })).rejects.toThrow()
     expect(client.getQueryData(evaluationKeys.settings())).toBe(before)
+  })
+
+  it('저장 전 기준으로 계산한 미리보기는 저장 후의 미리보기로 쓰지 않는다', async () => {
+    await client.fetchQuery(evaluationSettingsQueryOptions())
+    const before = evaluationPreviewQueryOptions(REQUEST, 'v1')
+    const old = await client.fetchQuery(before)
+    expect(old.current.disposalReview).not.toBe(old.preview.disposalReview)
+
+    const response = await new MutationObserver(client, updateEvaluationSettingsMutationOptions(client)).mutate(REQUEST)
+
+    const after = evaluationPreviewQueryOptions(REQUEST, response.profileVersion)
+    expect(after.queryKey).not.toEqual(before.queryKey)
+    const preview = await client.fetchQuery(after)
+    // 저장한 기준이 곧 활성 기준이므로 현재와 예상이 같다.
+    expect(preview.current.disposalReview).toBe(preview.preview.disposalReview)
   })
 })

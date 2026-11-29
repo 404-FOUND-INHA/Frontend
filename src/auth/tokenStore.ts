@@ -13,11 +13,14 @@ export interface StoredTokens {
 let memory: StoredTokens | null = null
 
 function storages(): Storage[] {
+  // 한 저장소만 막힌 환경에서도 다른 저장소는 쓸 수 있게 각각 확인한다.
   const list: Storage[] = []
-  try {
-    list.push(localStorage, sessionStorage)
-  } catch {
-    // 저장소 접근 자체가 막힌 환경
+  for (const get of [() => localStorage, () => sessionStorage]) {
+    try {
+      list.push(get())
+    } catch {
+      // 이 저장소 접근이 막힌 환경
+    }
   }
   return list
 }

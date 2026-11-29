@@ -41,21 +41,45 @@ export function setAuthExpiredHandler(handler: () => void): void {
   onAuthExpired = handler
 }
 
-// 동시에 여러 요청이 401을 받아도 재발급은 한 번만 한다(Refresh Token은 한 번 쓰면 다시 쓸 수 없다).
-let refreshing: Promise<boolean> | null = null
+/**
+ * 재발급 결과.
+ * - ok: 새 토큰을 저장했다.
+ * - invalid: Refresh Token이 거부됐다(만료·폐기). 다시 로그인해야 한다.
+ * - transient: 네트워크 오류·시간 초과·서버 오류처럼 일시적인 실패. 토큰은 그대로 둔다.
+ * - stale: 재발급하는 사이 로그아웃하거나 다른 계정으로 로그인했다. 지금 세션의 토큰은 건드리지 않는다.
+ */
+type RefreshResult = { kind: 'ok' } | { kind: 'invalid' } | { kind: 'transient'; error: unknown } | { kind: 'stale' }
 
-async function refreshTokens(): Promise<boolean> {
-  const tokens = getTokens()
-  if (!tokens) return false
+/** Refresh Token 자체가 거부된 응답. 그 밖의 실패(응답 없음, 408·429·5xx)는 일시적인 실패로 본다. */
+const isRefreshRejected = (error: unknown) =>
+  error instanceof AxiosError && [400, 401, 403].includes(error.response?.status ?? 0)
+
+async function refreshTokens(refreshToken: string): Promise<RefreshResult> {
+  // 응답을 기다리는 사이 세션이 바뀌었으면 결과를 버린다(늦게 온 이전 세션의 응답이 새 세션 토큰을 덮어쓰거나 지우지 않게).
+  const stale = () => getTokens()?.refreshToken !== refreshToken
   try {
-    const res = await apiClient.post<ApiEnvelope<TokenResponse>>('/api/auth/refresh', {
-      refreshToken: tokens.refreshToken,
-    })
+    const res = await apiClient.post<ApiEnvelope<TokenResponse>>('/api/auth/refresh', { refreshToken })
+    if (stale()) return { kind: 'stale' }
     saveTokens(res.data.data)
-    return true
-  } catch {
-    return false
+    return { kind: 'ok' }
+  } catch (error) {
+    if (stale()) return { kind: 'stale' }
+    return isRefreshRejected(error) ? { kind: 'invalid' } : { kind: 'transient', error }
   }
+}
+
+// 같은 세션의 요청이 동시에 401을 받아도 재발급은 한 번만 한다(Refresh Token은 한 번 쓰면 다시 쓸 수 없다).
+// 진행 중인 재발급은 Refresh Token별로 묶으므로, 로그아웃·재로그인 뒤 새 세션은 이전 세션의 재발급을 기다리지 않는다.
+let refreshing: { refreshToken: string; promise: Promise<RefreshResult> } | null = null
+
+function refreshOnce(refreshToken: string): Promise<RefreshResult> {
+  if (refreshing?.refreshToken === refreshToken) return refreshing.promise
+  const entry = { refreshToken, promise: refreshTokens(refreshToken) }
+  refreshing = entry
+  void entry.promise.finally(() => {
+    if (refreshing === entry) refreshing = null
+  })
+  return entry.promise
 }
 
 type RetriableConfig = InternalAxiosRequestConfig & { _retried?: boolean }
@@ -64,16 +88,25 @@ apiClient.interceptors.response.use(undefined, async (error: AxiosError) => {
   const config = error.config as RetriableConfig | undefined
   if (error.response?.status !== 401 || !config || config._retried || isPublic(config.url)) throw error
 
-  refreshing ??= refreshTokens().finally(() => {
-    refreshing = null
-  })
-  if (!(await refreshing)) {
-    clearTokens()
+  const tokens = getTokens()
+  if (!tokens) {
     onAuthExpired()
     throw error
   }
-  config._retried = true
-  return apiClient.request(config)
+  const result = await refreshOnce(tokens.refreshToken)
+  switch (result.kind) {
+    case 'ok':
+      config._retried = true
+      return apiClient.request(config)
+    case 'invalid':
+      clearTokens()
+      onAuthExpired()
+      throw error
+    case 'transient':
+      throw result.error
+    case 'stale':
+      throw error
+  }
 })
 
 function isErrorBody(data: unknown): data is ErrorResponse {

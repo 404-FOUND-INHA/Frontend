@@ -8,6 +8,8 @@ export default mergeConfig(
     test: {
       environment: 'node',
       include: ['src/**/*.test.ts'],
+      // 개발자의 .env.local(VITE_API_MODE=http)과 상관없이 Mock으로 돌린다. http 모드 테스트는 각 파일에서 vi.stubEnv로 바꾼다.
+      env: { VITE_API_MODE: 'mock' },
     },
   }),
 )

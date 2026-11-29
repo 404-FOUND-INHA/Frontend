@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import Page from '@/components/common/Page'
+import { apiMode } from '@/config/env'
 import {
   useCompletedSessions,
   useHomeRooms,
@@ -16,7 +17,7 @@ import { LEGEND_MARKERS, MARKER_LABEL } from '@/pages/shelf/shelfMapText'
 import type { ScanSessionResponse } from '@/types/scan/api'
 import DisposedBooksCard from './DisposedBooksCard'
 import TrendCard from './TrendCard'
-import { formatCount, heroAction, pickHeroSession, pickRoom, recentFinalizedSessions, statusCounts } from './homeView'
+import { formatCount, heroAction, pickHeroSession, pickRoom, recentFinalizedSessions, statusCounts, type HeroAction } from './homeView'
 import './home.css'
 
 /** 오른쪽 화살표. 공통 아이콘을 늘리지 않기 위해 이 화면에만 둔다. */
@@ -98,16 +99,34 @@ export default function HomePage() {
   )
 }
 
+/**
+ * 회차 바로가기. 장서점검 화면(회차 생성·상세)은 아직 Mock만 읽으므로, http 모드에서는 Backend 회차를 Mock 화면으로
+ * 잇지 않는다(없는 회차이거나 ID가 같은 다른 회차가 보인다). 장서점검 화면이 연동되면 이 분기를 없앤다.
+ */
+function HeroLink({ action }: { action: HeroAction }) {
+  if (apiMode() === 'http') {
+    return (
+      <p className="home-cta home-cta--disabled" aria-disabled="true">
+        {action.label}
+        <span className="home-cta-note">장서점검 화면 연동 후 이용할 수 있어요</span>
+      </p>
+    )
+  }
+  return (
+    <Link to={action.to} className="home-cta">
+      {action.label}
+      <ArrowRight />
+    </Link>
+  )
+}
+
 function EmptyHeroCard() {
   const action = heroAction(null)
   return (
     <section className="home-hero" aria-label="현재 점검">
       <p className="home-hero-name">아직 점검 이력이 없습니다</p>
       <p className="home-hero-sub">새 장서점검 회차를 만들어 점검을 시작해 보세요.</p>
-      <Link to={action.to} className="home-cta">
-        {action.label}
-        <ArrowRight />
-      </Link>
+      <HeroLink action={action} />
     </section>
   )
 }
@@ -170,10 +189,7 @@ function HeroCard({ session }: { session: ScanSessionResponse }) {
         </div>
       )}
 
-      <Link to={action.to} className="home-cta">
-        {action.label}
-        <ArrowRight />
-      </Link>
+      <HeroLink action={action} />
     </section>
   )
 }
