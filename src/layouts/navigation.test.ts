@@ -6,12 +6,12 @@ describe('NAV_ITEMS', () => {
     expect(NAV_ITEMS.map((item) => item.label)).toEqual(['홈', '점검', '서가', '설정'])
   })
 
-  it('아직 연결되지 않은 설정에만 이동 경로가 없다', () => {
+  it('모든 탭에 이동 경로가 있다', () => {
     expect(NAV_ITEMS.map((item) => [item.key, item.to])).toEqual([
       ['home', '/'],
       ['scan', '/scan'],
       ['shelf', '/shelf'],
-      ['settings', undefined],
+      ['settings', '/settings'],
     ])
   })
 })
@@ -42,16 +42,14 @@ describe('getActiveNavKey', () => {
     expect(getActiveNavKey('/scan/3/shelf-map')).toBe('scan')
   })
 
-  it.each(['/없는경로', '/login', '/shelves', '/settings', ''])(
+  it.each(['/settings', '/settings/'])('설정 탭은 %s 에서 활성이다', (pathname) => {
+    expect(getActiveNavKey(pathname)).toBe('settings')
+  })
+
+  it.each(['/없는경로', '/login', '/shelves', '/settings-old', ''])(
     '어느 탭에도 해당하지 않는 경로(%s)는 활성 탭이 없다',
     (pathname) => {
       expect(getActiveNavKey(pathname)).toBeNull()
     },
   )
-
-  it('연결되지 않은 설정 탭은 어떤 경로에서도 활성이 되지 않는다', () => {
-    for (const pathname of ['/', '/scan', '/shelf', '/settings', '/shelves/1']) {
-      expect(getActiveNavKey(pathname)).not.toBe('settings')
-    }
-  })
 })
