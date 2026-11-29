@@ -1,4 +1,6 @@
 import { ERROR_CODE, isApiError } from '@/api/ApiError'
+import { isForbidden, isOutcomeUnknown } from '@/api/outcome'
+import { describeBlocked } from '@/hooks/scan/mutationGuard'
 import type { ScanRoomResponse, ScanSessionCreateRequest } from '@/types/scan/api'
 import { isValidIsoDate } from '@/utils/calendarDate'
 
@@ -173,11 +175,22 @@ export interface CreateFailure {
   refreshRooms: boolean
   /** 특정 입력 항목에 표시할 오류(Backend errors의 field로 확인된 경우만) */
   fields: { name?: string; zone?: string; date?: string }
+  /** 회차가 만들어졌는지 알 수 없는 실패(시간 초과, 네트워크 오류 등) */
+  outcomeUnknown?: boolean
 }
 
 export const FAILURE_GENERIC = '회차를 생성하지 못했습니다. 잠시 후 다시 시도해 주세요.'
 
+export const FAILURE_UNKNOWN = '회차 생성 요청의 결과를 확인하지 못했습니다.'
+export const FAILURE_FORBIDDEN = '회차를 생성할 권한이 없습니다. 점검 회차는 사서만 생성할 수 있습니다.'
+
 export function interpretCreateError(error: unknown): CreateFailure {
+  // 연결이나 권한 확인이 없어 요청을 보내지 않았다.
+  const blocked = describeBlocked(error)
+  if (blocked) return { message: blocked, refreshRooms: false, fields: {} }
+  // 자료실 상태를 다시 확인할 때까지 같은 요청을 보낼 수 없게 한다.
+  if (isOutcomeUnknown(error)) return { message: FAILURE_UNKNOWN, refreshRooms: true, fields: {}, outcomeUnknown: true }
+  if (isForbidden(error)) return { message: FAILURE_FORBIDDEN, refreshRooms: false, fields: {} }
   if (!isApiError(error)) return { message: FAILURE_GENERIC, refreshRooms: false, fields: {} }
 
   if (error.status === 409 && error.code === ERROR_CODE.SCAN_SESSION_ALREADY_OPEN) {
@@ -199,10 +212,44 @@ export function interpretCreateError(error: unknown): CreateFailure {
   return { message: FAILURE_GENERIC, refreshRooms: false, fields: {} }
 }
 
+/** 생성 실패 때 화면이 할 일 */
+export interface CreateFailureActions {
+  setFailure: (failure: CreateFailure) => void
+  /** 자료실 선택을 비운다(회차명·예정일은 유지) */
+  clearZone: () => void
+  /** 이 성공 횟수보다 늘어난 자료실 조회가 있어야 다시 제출을 받는다 */
+  setConflictMark: (mark: number) => void
+  /** 지금까지 성공한 자료실 조회 횟수 */
+  roomsCount: () => number
+  refreshRooms: () => void
+}
+
+/** 생성 mutation의 오류 콜백. roomsMark는 mutation이 자료실 재조회를 시작하기 전에 기록한 성공 횟수다. */
+export function applyCreateFailure(error: unknown, roomsMark: number | undefined, actions: CreateFailureActions): void {
+  const failure = interpretCreateError(error)
+  actions.setFailure(failure)
+  if (!failure.refreshRooms) return
+  // 자료실 상태가 바뀌었을 수 있다: 선택을 비우고 새 조회가 성공할 때까지 제출을 막는다.
+  actions.clearZone()
+  actions.setConflictMark(roomsMark ?? actions.roomsCount())
+  // 결과를 알 수 없는 실패의 재조회는 mutation이 이미 시작했다. 여기서 또 요청하지 않는다.
+  if (!failure.outcomeUnknown) actions.refreshRooms()
+}
+
 export type RoomsRefreshPhase = 'none' | 'refreshing' | 'failed' | 'done'
 
 /** 자료실 재조회가 끝나기 전에는 "새로 불러왔다"고 말하지 않는다. */
 export function describeFailure(failure: CreateFailure, phase: RoomsRefreshPhase): string {
+  // 자료실에 진행 중인 회차가 보여도 이번 요청으로 만든 것인지는 알 수 없으므로, 목록에서 확인하도록 안내한다.
+  if (failure.outcomeUnknown) {
+    if (phase === 'failed') {
+      return `${failure.message} 서버 상태도 불러오지 못해 회차가 만들어졌는지 확인할 수 없습니다. 연결을 확인한 뒤 점검 회차 목록을 확인해 주세요.`
+    }
+    if (phase === 'done') {
+      return `${failure.message} 자료실 상태를 새로 불러왔습니다. 다시 생성하기 전에 점검 회차 목록에서 생성 여부를 확인해 주세요.`
+    }
+    return `${failure.message} 서버 상태를 확인하는 중입니다.`
+  }
   if (!failure.refreshRooms || phase === 'none') return failure.message
   if (phase === 'refreshing') return `${failure.message} 자료실 상태를 다시 불러오는 중입니다.`
   if (phase === 'failed') return `${failure.message} 자료실 상태를 불러오지 못했습니다. 다시 시도해 주세요.`

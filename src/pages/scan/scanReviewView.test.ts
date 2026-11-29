@@ -97,6 +97,13 @@ describe('확정 가능 조건', () => {
   ])('%s', (_label, status, review, submitting, enabled, guide) => {
     expect(getFinalizeState({ status, review, submitting })).toStrictEqual({ enabled, guide })
   })
+
+  it('확정이 보류 상태면 검토를 마쳤어도 확정할 수 없다', () => {
+    expect(getFinalizeState({ status: 'REVIEW', review: done, submitting: false, onHold: true })).toStrictEqual({
+      enabled: false,
+      guide: FINALIZE_GUIDE.onHold,
+    })
+  })
 })
 
 describe('확정 요청', () => {
@@ -213,8 +220,10 @@ describe('확정 실패 안내', () => {
     [apiError(409, ERROR_CODE.SCAN_REVIEW_INCOMPLETE), FINALIZE_ERROR_TEXT.incomplete],
     [apiError(409, ERROR_CODE.SCAN_SESSION_NOT_FINALIZABLE), FINALIZE_ERROR_TEXT.notFinalizable],
     [sessionMissing, FINALIZE_ERROR_TEXT.notFound],
-    [apiError(500, ERROR_CODE.INTERNAL_SERVER_ERROR), FINALIZE_ERROR_TEXT.generic],
-    [new Error('network'), FINALIZE_ERROR_TEXT.generic],
+    [apiError(500, ERROR_CODE.INTERNAL_SERVER_ERROR), FINALIZE_ERROR_TEXT.unknown],
+    [apiError(400, ERROR_CODE.INVALID_INPUT), FINALIZE_ERROR_TEXT.generic],
+    [apiError(403, ERROR_CODE.FORBIDDEN), FINALIZE_ERROR_TEXT.forbidden],
+    [new Error('network'), FINALIZE_ERROR_TEXT.unknown],
   ])('%s', (error, text) => {
     expect(describeFinalizeError(error)).toBe(text)
   })

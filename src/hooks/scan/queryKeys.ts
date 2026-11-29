@@ -76,4 +76,10 @@ export const scanKeys = {
   shelf: (shelfId: number) => ['scan', 'shelves', 'detail', shelfId] as const,
   /** 회차 확정 mutation */
   finalize: (sessionId: number) => ['scan', 'finalize', sessionId] as const,
+  /** 회차 삭제 mutation */
+  remove: (sessionId: number) => ['scan', 'remove', sessionId] as const,
+  /** 한 회차의 관측 목록·상세·폐기 검토 후보 조회를 가리키는 접두사 (삭제한 회차 정리용) */
+  sessionShelfObservations: (sessionId: number) => ['scan', 'shelfObservations', sessionId] as const,
+  sessionObservations: (sessionId: number) => ['scan', 'observation', sessionId] as const,
+  sessionDisposalCandidates: (sessionId: number) => ['scan', 'disposalCandidates', sessionId] as const,
 }

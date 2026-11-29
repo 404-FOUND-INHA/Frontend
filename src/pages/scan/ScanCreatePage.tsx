@@ -1,21 +1,22 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import Page from '@/components/common/Page'
 import { CalendarIcon, ShelfIcon } from '@/components/common/icons'
 import { scanKeys } from '@/hooks/scan/queryKeys'
-import { useCreateScanSession } from '@/hooks/scan/useCreateScanSession'
+import { useCreateScanSession, type CreateMutationContext } from '@/hooks/scan/useCreateScanSession'
+import { useScanPermission } from '@/hooks/scan/useScanPermission'
 import { useScanRooms } from '@/hooks/scan/useScanRooms'
 import { seoulDate } from '@/utils/seoulTime'
 import ScanRoomSelect from './ScanRoomSelect'
 import {
   DATE_ERROR_TEXT,
   NAME_ERROR_TEXT,
+  applyCreateFailure,
   describeFailure,
   getRoomsSnapshot,
   getRoomsViewState,
   isRoomsOutdated,
-  interpretCreateError,
   toCreateRequest,
   validateCreateForm,
   type CreateFailure,
@@ -23,13 +24,63 @@ import {
 } from './scanCreateForm'
 import { isFromList, scanPaths } from './scanPaths'
 import './scanCreate.css'
+import './scanDetail.css'
+
+const PAGE_TITLE = '점검 회차 생성'
+
+// 목록 FAB로 들어왔으면 이전 화면(목록, 필터 유지)으로, 아니면 /scan으로 안전하게 이동한다.
+function useBackToList() {
+  const navigate = useNavigate()
+  const location = useLocation()
+  return () => {
+    if (isFromList(location.state)) navigate(-1)
+    else navigate(scanPaths.list, { replace: true })
+  }
+}
+
+// 회차 생성은 사서만 할 수 있다. 주소로 직접 들어와도 권한을 확인하기 전에는 폼을 만들지 않아 아무 요청도 보내지 않는다.
+export default function ScanCreatePage() {
+  const access = useScanPermission()
+  const handleBack = useBackToList()
+  if (access.permission === 'allowed') return <ScanCreateForm />
+
+  return (
+    <Page title={PAGE_TITLE} onBack={handleBack}>
+      <div className="scan-detail">
+        {access.permission === 'checking' ? (
+          <p className="scan-detail-state" role="status">
+            권한을 확인하는 중…
+          </p>
+        ) : (
+          <div className="scan-detail-state" role="alert">
+            <p>
+              {access.permission === 'denied'
+                ? '점검 회차는 사서만 생성할 수 있습니다.'
+                : '권한을 확인하지 못해 회차를 생성할 수 없습니다.'}
+            </p>
+            <div className="scan-detail-actions">
+              {access.permission === 'failed' && (
+                <button type="button" className="scan-detail-btn" disabled={access.busy} onClick={access.retry}>
+                  {access.busy ? '확인 중…' : '다시 시도'}
+                </button>
+              )}
+              <Link to={scanPaths.list} replace className="scan-detail-btn scan-detail-btn--ghost">
+                목록으로
+              </Link>
+            </div>
+          </div>
+        )}
+      </div>
+    </Page>
+  )
+}
 
 // 장서점검 회차 생성. 성공하면 신규 회차 상세 화면으로 replace 이동한다(생성 폼으로 돌아오지 않는다).
 // FROM_LIST_STATE를 넘기지 않으므로 상세의 뒤로가기는 필터가 걸렸을 수 있는 이전 목록이 아니라 전체 목록(/scan)으로 간다.
 // (필터가 걸린 목록으로 돌아가면 새 진행 중 회차가 보이지 않기 때문)
-export default function ScanCreatePage() {
+function ScanCreateForm() {
   const navigate = useNavigate()
-  const location = useLocation()
+  const handleBack = useBackToList()
   const queryClient = useQueryClient()
   const roomsQuery = useScanRooms()
   const create = useCreateScanSession()
@@ -79,15 +130,14 @@ export default function ScanCreatePage() {
     setDateBadInput(input.validity.badInput)
   }
 
-  const handleFailure = (error: unknown) => {
-    const next = interpretCreateError(error)
-    setFailure(next)
-    if (next.refreshRooms) {
-      // 자료실 상태가 바뀌었다: 선택을 비우고(회차명·예정일은 유지) 재조회가 성공할 때까지 제출을 막는다.
-      setZone('')
-      setConflictMark(queryClient.getQueryState(scanKeys.rooms())?.dataUpdateCount ?? 0)
-      refreshRooms()
-    }
+  const handleFailure = (error: unknown, _body: unknown, context: CreateMutationContext | undefined) => {
+    applyCreateFailure(error, context?.roomsMark, {
+      setFailure,
+      clearZone: () => setZone(''),
+      setConflictMark,
+      roomsCount: () => queryClient.getQueryState(scanKeys.rooms())?.dataUpdateCount ?? 0,
+      refreshRooms,
+    })
   }
 
   const handleSubmit = (event: FormEvent) => {
@@ -115,12 +165,6 @@ export default function ScanCreatePage() {
     })
   }
 
-  // 목록 FAB로 들어왔으면 이전 화면(목록, 필터 유지)으로, 아니면 /scan으로 안전하게 이동한다.
-  const handleBack = () => {
-    if (isFromList(location.state)) navigate(-1)
-    else navigate(scanPaths.list, { replace: true })
-  }
-
   const phase: RoomsRefreshPhase = !failure?.refreshRooms
     ? 'none'
     : !roomsOutdated
@@ -132,7 +176,7 @@ export default function ScanCreatePage() {
 
   return (
     <Page
-      title="점검 회차 생성"
+      title={PAGE_TITLE}
       onBack={handleBack}
       footer={
         <>

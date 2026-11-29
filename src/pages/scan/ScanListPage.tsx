@@ -1,10 +1,13 @@
 import { useEffect, useRef } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import Page from '@/components/common/Page'
 import { PlusIcon, UserIcon } from '@/components/common/icons'
+import { useScanPermission } from '@/hooks/scan/useScanPermission'
 import { useScanSessions } from '@/hooks/scan/useScanSessions'
+import ScanPermissionNotice from './ScanPermissionNotice'
 import ScanSessionCard from './ScanSessionCard'
 import ScanStatusFilter from './ScanStatusFilter'
+import { removedNoticeText } from './scanDeleteView'
 import {
   EMPTY_MESSAGE,
   STATUS_FILTERS,
@@ -35,6 +38,9 @@ export default function ScanListPage() {
   const filterKey = parseStatusFilter(searchParams.getAll(STATUS_QUERY_PARAM))
   const filter = STATUS_FILTERS.find((item) => item.key === filterKey) ?? STATUS_FILTERS[0]
 
+  const access = useScanPermission()
+  // 삭제한(또는 없어진) 회차의 상세에서 넘어온 알림
+  const removedNotice = removedNoticeText(useLocation().state)
   const query = useScanSessions(filter.statuses)
   const sessions = query.data?.pages.flatMap((page) => page.content) ?? []
   const view = getListViewState({
@@ -74,6 +80,10 @@ export default function ScanListPage() {
     >
       <div className="scan-list" ref={rootRef}>
         <ScanStatusFilter value={filterKey} onChange={selectFilter} />
+
+        {removedNotice && <p className="scan-removed" role="status">{removedNotice}</p>}
+
+        {access.permission === 'failed' && <ScanPermissionNotice busy={access.busy} onRetry={access.retry} />}
 
         {view.body === 'loading' && <p className="scan-state">불러오는 중…</p>}
 
@@ -122,7 +132,8 @@ export default function ScanListPage() {
           </>
         )}
 
-        <CreateFab />
+        {/* 회차 생성은 사서만 할 수 있다. 권한을 확인하기 전에는 보여 주지 않는다. */}
+        {access.permission === 'allowed' && <CreateFab />}
       </div>
     </Page>
   )

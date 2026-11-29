@@ -1,0 +1,75 @@
+import { useSyncExternalStore } from 'react'
+import { queryOptions } from '@tanstack/react-query'
+import { ApiError } from '@/api/ApiError'
+import { getTokens } from '@/auth/tokenStore'
+import { meQueryOptions } from '@/hooks/auth/useMe'
+import type { UserResponse } from '@/types/auth'
+
+// 지금 저장된 토큰이 가리키는 인증 세션. 다른 탭에서 로그인·로그아웃해도 공통 ['auth','me'] 캐시는 그대로라,
+// 장서점검의 사서 기능은 세션별로 확인한 사용자 정보만 쓴다. 토큰 보관과 재발급은 공통 모듈이 맡고 여기서는 읽기만 한다.
+
+export interface AuthSession {
+  /** 같은 로그인이면 토큰을 재발급해도 같고, 계정·로그인·역할이 바뀌면 달라진다. */
+  key: string
+  /** Access Token의 사용자 ID. 읽을 수 없는 토큰이면 null */
+  userId: string | null
+}
+
+function readClaims(token: string): { sub?: unknown; sid?: unknown; role?: unknown } | null {
+  try {
+    const payload = token.split('.')[1]
+    if (!payload) return null
+    const value: unknown = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/')))
+    return typeof value === 'object' && value !== null ? value : null
+  } catch {
+    return null
+  }
+}
+
+/** 토큰 원문을 조회 키에 남기지 않기 위한 짧은 지문(djb2). 구분용이며 보안 기능이 아니다. */
+function fingerprint(text: string): string {
+  let hash = 5381
+  for (let i = 0; i < text.length; i += 1) hash = ((hash << 5) + hash + text.charCodeAt(i)) | 0
+  return `token:${hash >>> 0}`
+}
+
+/** 로그인 정보가 없으면 null. 서명은 확인하지 않는다(인증·인가는 Backend가 한다). */
+export function readAuthSession(): AuthSession | null {
+  const token = getTokens()?.accessToken
+  if (!token) return null
+  const claims = readClaims(token)
+  if (!claims || typeof claims.sub !== 'string') return { key: fingerprint(token), userId: null }
+  return { key: JSON.stringify([claims.sub, claims.sid ?? null, claims.role ?? null]), userId: claims.sub }
+}
+
+const sessionKey = () => readAuthSession()?.key ?? null
+
+// 다른 탭에서 저장한 토큰은 storage 이벤트로 알 수 있다. 같은 탭의 변화는 다시 렌더링할 때 읽는다.
+export function subscribeAuthSession(onChange: () => void): () => void {
+  if (typeof window === 'undefined') return () => {}
+  window.addEventListener('storage', onChange)
+  return () => window.removeEventListener('storage', onChange)
+}
+
+export function useAuthSessionKey(): string | null {
+  return useSyncExternalStore(subscribeAuthSession, sessionKey, sessionKey)
+}
+
+/**
+ * 이 인증 세션의 사용자 정보. 공통 meQueryOptions의 조회를 그대로 쓰되 세션마다 다른 캐시에 담는다.
+ * 요청하는 동안 세션이 바뀌었거나 다른 사용자의 응답이면 실패로 처리해 이전 권한이 남지 않게 한다.
+ */
+export function scanMeQueryOptions(key: string | null) {
+  const { queryKey, queryFn } = meQueryOptions()
+  return queryOptions({
+    queryKey: [...queryKey, key] as const,
+    queryFn: async (): Promise<UserResponse> => {
+      const me = await (queryFn as () => Promise<UserResponse>)()
+      const now = readAuthSession()
+      if (now?.key !== key || (now.userId !== null && String(me.id) !== now.userId)) {
+        throw new ApiError(0, { code: 'CLIENT_AUTH_CHANGED', message: '로그인 정보가 바뀌었습니다.', errors: [] })
+      }
+      return me
+    },
+  })
+}

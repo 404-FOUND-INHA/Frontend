@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ERROR_CODE, isApiError } from '@/api/ApiError'
 import { completedSessionsQueryOptions, useLatestCompletedSession } from '@/hooks/scan/useLatestCompletedSession'
 import { useScanSession } from '@/hooks/scan/useScanSession'
 import { useShelf } from '@/hooks/scan/useShelf'
 import { getDetailViewState, parseSessionId } from '@/pages/scan/scanDetailView'
 import { toDisplayDate } from '@/pages/scan/scanListView'
+import { scanPaths } from '@/pages/scan/scanPaths'
 import ShelfDetailLayout from './ShelfDetailLayout'
 import ShelfDetailView from './detail/ShelfDetailView'
 import { BASIS_DATE_TEXT, sessionDateText } from './shelfMapText'
@@ -52,7 +53,8 @@ export default function ShelfDetailPage() {
     if (isFromMap(location.state)) navigate(-1)
     else navigate(shelfPaths.map(zone), { replace: true })
   }
-  const message = (text: string, retry?: () => void) => (
+  // toList: 점검 회차를 보여 줄 수 없을 때 회차 목록으로 가는 경로를 함께 둔다.
+  const message = (text: string, retry?: () => void, toList = false) => (
     <ShelfDetailLayout onBack={handleBack}>
       <div className="shelf-map-state" role="alert">
         <p>{text}</p>
@@ -60,6 +62,11 @@ export default function ShelfDetailPage() {
           <button type="button" className="scan-detail-btn" onClick={retry}>
             다시 시도
           </button>
+        )}
+        {toList && (
+          <Link to={scanPaths.list} replace className="scan-detail-btn scan-detail-btn--ghost">
+            목록으로
+          </Link>
         )}
       </div>
     </ShelfDetailLayout>
@@ -87,7 +94,8 @@ export default function ShelfDetailPage() {
     })
     if (view.body === 'loading') return loading
     if (view.body !== 'content') {
-      return message(SESSION_MESSAGE[view.body], view.body === 'error' ? () => void sessionQuery.refetch() : undefined)
+      const retry = view.body === 'error' ? () => void sessionQuery.refetch() : undefined
+      return message(SESSION_MESSAGE[view.body], retry, true)
     }
     const session = requestedSession!
     if (session.zone === null) return message('자료실 정보가 없는 회차라 서가를 표시할 수 없습니다')

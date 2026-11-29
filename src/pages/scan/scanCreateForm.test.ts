@@ -146,8 +146,10 @@ describe('interpretCreateError', () => {
     expect(f.message).toBe('입력값을 확인해 주세요.')
   })
   it('기타 오류와 ApiError가 아닌 오류는 일반 실패 문구', () => {
-    expect(interpretCreateError(api(500, 'COMMON_999')).message).toBe(FAILURE_GENERIC)
-    expect(interpretCreateError(new Error('network')).message).toBe(FAILURE_GENERIC)
+    expect(interpretCreateError(api(400, 'SCAN_999')).message).toBe(FAILURE_GENERIC)
+  })
+  it('서버 오류(5xx)는 만들어졌는지 알 수 없는 실패', () => {
+    expect(interpretCreateError(api(500, 'COMMON_999'))).toMatchObject({ outcomeUnknown: true, refreshRooms: true })
   })
 })
 
@@ -162,7 +164,7 @@ describe('describeFailure', () => {
     expect(describeFailure(conflict, 'done')).toContain('새로 불러왔습니다')
   })
   it('재조회가 필요 없는 실패는 문구 그대로', () => {
-    const generic = interpretCreateError(new Error('x'))
+    const generic = interpretCreateError(new ApiError(400, { code: 'SCAN_999', message: 'x', errors: [] }))
     expect(describeFailure(generic, 'done')).toBe(FAILURE_GENERIC)
   })
 })

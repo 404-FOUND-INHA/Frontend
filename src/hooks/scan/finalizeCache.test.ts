@@ -327,7 +327,8 @@ describe('확정 성공 후 캐시 갱신', () => {
     const response = await done
 
     expect(observer.getCurrentResult().status).toBe('success')
-    expect(getSession).toHaveBeenCalledTimes(active ? 1 : 0)
+    // 서버 오류가 아닌 실패는 앱과 같이 한 번 다시 시도한다.
+    expect(getSession).toHaveBeenCalledTimes(active ? 2 : 0)
     const state = queryClient.getQueryState(scanKeys.session(SID))
     expect(state).toMatchObject({ status: active ? 'error' : 'success', isInvalidated: true })
     getSession.mockRestore()
@@ -407,9 +408,19 @@ describe('확정 실패 후 캐시 갱신', () => {
     ],
     ['SCAN_010', SEED_SESSION_IDS.REVIEW_PARTIAL, null, ['검토']],
     ['SCAN_001', 999, null, ['상세']],
-    ['COMMON_999', SID, throwing(apiError(500, ERROR_CODE.INTERNAL_SERVER_ERROR)), []],
+    [
+      'COMMON_999', // 서버 오류는 저장 뒤에도 날 수 있어 결과를 알 수 없다
+      SID,
+      throwing(apiError(500, ERROR_CODE.INTERNAL_SERVER_ERROR)),
+      ['목록', '상세', '자료실', '분석', '검토', '서가관측', '관측상세', '소재불명후보', '다른 회차의 폐기후보'],
+    ],
     ['COMMON_001', SID, throwing(apiError(400, ERROR_CODE.INVALID_INPUT)), []],
-    ['ApiError가 아닌 오류', SID, throwing(new Error('연결 실패')), []],
+    [
+      'ApiError가 아닌 오류',
+      SID,
+      throwing(new Error('연결 실패')), // 확정 결과를 알 수 없다
+      ['목록', '상세', '자료실', '분석', '검토', '서가관측', '관측상세', '소재불명후보', '다른 회차의 폐기후보'],
+    ],
   ])('%s: 회차 %s에서 정해진 캐시만 무효화하고 값은 직접 바꾸지 않는다', async (label, sessionId, arrange, expected) => {
     arrange?.()
     const entries = prime(sessionId)
