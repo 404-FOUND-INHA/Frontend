@@ -119,6 +119,8 @@ export type ShelfMapModel =
       kind: 'map'
       entries: ShelfMapEntry[]
       evaluation: ShelfMapEvaluation
+      /** 폐기 검토 후보 목록이 전부라고 확인됐는가. false면 목록에 없는 도서를 후보가 아니라고 할 수 없다. */
+      candidatesVerified: boolean
       /** 알 수 없으면 null */
       offMap: { missing: OffMapCandidates | null; disposal: OffMapCandidates | null }
     }
@@ -154,6 +156,19 @@ function candidateShelves({ shelves, totalCandidates }: ShelfCandidatesResponse)
     shelves.flatMap((group) => group.books.map((book) => [book.bookId, group.shelf?.shelfId ?? null] as const)),
   )
   return books.size === totalCandidates ? books : null
+}
+
+/**
+ * 전부라고 확인한 후보 목록(도서별 현재 서가). 목록을 받지 못했거나, 목록이 후보 수와 맞지 않거나, 평가 현황의
+ * 폐기 검토 수(후보 목록과 같은 범위: 회차의 폐기 검토 도서 전체)와 다르면 null이다. 빈 목록은 후보가 0권이다.
+ */
+function verifiedCandidates(
+  disposal: Source<ShelfCandidatesResponse>,
+  evaluation: Source<EvaluationSummary>,
+): Map<number, number | null> | null {
+  if (disposal.status !== 'ready') return null
+  const books = candidateShelves(disposal.data)
+  return books && evaluation.status === 'ready' && evaluation.data.disposalReview !== books.size ? null : books
 }
 
 /**
@@ -222,7 +237,9 @@ function normalCountOf(
   counts: ShelfStatusCounts,
   automatic: AnalysisCounts,
   items: readonly ReviewItem[],
-  { reviews, finalized, disposal, evaluation, observations }: ShelfMapSources,
+  { reviews, finalized, disposal, observations }: ShelfMapSources,
+  /** verifiedCandidates의 결과 */
+  candidates: ReadonlyMap<number, number | null> | null,
 ): { normal: NormalCount; movedCandidates: number } {
   const unknown = (normal: NormalCount) => ({ normal, movedCandidates: 0 })
   const judged = counts.normal
@@ -237,10 +254,7 @@ function normalCountOf(
   // 확정 전에는 폐기 검토 후보를 산출하지 않는다.
   if (judged === 0 || !finalized || disposal.status === 'notProduced') return unknown(judged)
   if (disposal.status !== 'ready') return unknown(disposal.status === 'loading' ? 'loading' : 'error')
-  const candidates = candidateShelves(disposal.data)
   if (!candidates) return unknown('mismatch')
-  // 평가 현황의 폐기 검토 수는 후보 목록과 같은 범위(회차의 폐기 검토 도서 전체)다.
-  if (evaluation.status === 'ready' && evaluation.data.disposalReview !== candidates.size) return unknown('mismatch')
   if (candidates.size === 0) return unknown(judged)
 
   if (!source || source.status === 'loading') return unknown('loading')
@@ -282,6 +296,8 @@ export function buildShelfMapModel(sources: ShelfMapSources): ShelfMapModel {
   // 평가한 결과를 확인하지 못하면(조회 중·실패, 결과 없음, 전부 평가 불가) 후보가 없는 서가를 "0권"이라 할 수 없다.
   const disposalUnjudged = evaluationState !== 'complete' && evaluationState !== 'partial'
   const reviewItems = reviews.status === 'ready' ? reviews.data : []
+  // 서가마다 다시 만들지 않는다.
+  const candidates = verifiedCandidates(disposal, evaluation)
 
   const inspectionOf = (shelfId: number): ShelfInspection => {
     if (analysis.status === 'notProduced') return 'noSession'
@@ -300,7 +316,7 @@ export function buildShelfMapModel(sources: ShelfMapSources): ShelfMapModel {
     const counts = automatic && shelfStatusCounts(automatic, ownReviews, finalized)
     const { normal, movedCandidates } =
       automatic && counts
-        ? normalCountOf(shelfId, counts, automatic, ownReviews, sources)
+        ? normalCountOf(shelfId, counts, automatic, ownReviews, sources, candidates)
         : { normal: null, movedCandidates: 0 }
     const missingCount = missingCounts && {
       total: missingCounts.get(shelfId) ?? 0,
@@ -361,6 +377,7 @@ export function buildShelfMapModel(sources: ShelfMapSources): ShelfMapModel {
     kind: 'map',
     entries,
     evaluation: evaluationState,
+    candidatesVerified: candidates !== null,
     offMap: {
       missing: missingCounts && offMapOf(missingCounts, shown),
       disposal: disposalCounts && offMapOf(disposalCounts, shown),

@@ -22,6 +22,7 @@ import ShelfMapPage from './ShelfMapPage'
 import { shelfAccessibleName, shelfSummary, type ShelfMapStatus } from './shelfMapText'
 import type { ShelfStatusCounts } from './observationStatus'
 import { observationShelfIds, toSource, type ShelfMapEntry } from './shelfMapModel'
+import { useShelfObservationSources } from './useShelfObservationSources'
 
 // 배치도 화면을 정적 마크업으로 렌더링해 조회 상태에 따른 화면을 확인한다. 필요한 상태는 캐시에 먼저 만든다.
 // 이동·확대·선택 같은 조작은 브라우저에서 확인한다.
@@ -481,5 +482,93 @@ describe('서가 요약', () => {
       status({ analysis: 'notProduced', reviews: 'notProduced', missing: 'notProduced', disposal: 'notProduced', evaluation: 'notProduced' }),
     )
     expect(summary).toEqual([{ text: '점검 이력 없음' }])
+  })
+})
+
+describe('받아 둔 결과만 읽는 서가의 관측 실패', () => {
+  const SESSION = 3 // 확정 전 회차: 배치도는 관측을 조회하지 않는다.
+  const received = () =>
+    getScanStore()
+      .getAnalysis(SESSION)
+      .shelves.filter((s) => s.scanStatus !== 'WAITING')
+      .map((s) => s.shelfId)
+  const options = (shelfId: number) => shelfObservationsQueryOptions(SESSION, shelfId)
+
+  /** 서가 상세에서 받은 뒤, 다시 조회하다 실패한 상태를 만든다. */
+  async function failAfterLoad(shelfId: number, error: Error) {
+    await client.fetchQuery(options(shelfId))
+    const spy = vi.spyOn(getScanStore(), 'getShelfObservations').mockImplementation(() => {
+      throw error
+    })
+    await client.fetchQuery({ ...options(shelfId), staleTime: 0 }).catch(() => {})
+    return spy
+  }
+  /** 화면이 쓰는 훅의 결과 */
+  function observe(needed: number[], cached: number[]) {
+    let result!: ReturnType<typeof useShelfObservationSources>
+    const Probe = () => {
+      result = useShelfObservationSources(SESSION, needed, cached)
+      return null
+    }
+    renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(Probe)))
+    return result
+  }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
+
+  it('실패를 알리고, 다시 시도하면 그 서가만 요청해 복구한다', async () => {
+    const [failedShelf] = received()
+    const spy = await failAfterLoad(failedShelf, new Error('server'))
+    spy.mockClear()
+
+    const failed = observe([], received())
+    expect(failed.failures.map(({ label, stale }) => [label, stale])).toEqual([['관측 도서', true]])
+    expect(failed.sources.get(failedShelf)).toMatchObject({ status: 'ready', stale: true })
+    expect([...failed.sources.keys()]).toEqual([failedShelf]) // 받아 둔 값이 없는 서가는 다루지 않는다
+    expect(failed.loading).toBe(false)
+
+    spy.mockRestore()
+    const retried = vi.spyOn(getScanStore(), 'getShelfObservations')
+    failed.failures[0].retry()
+    await settle()
+
+    expect(retried.mock.calls.map(([, shelfId]) => shelfId)).toEqual([failedShelf])
+    const recovered = observe([], received())
+    expect(recovered.failures).toEqual([])
+    expect(recovered.sources.get(failedShelf)).toMatchObject({ status: 'ready', stale: false })
+  })
+
+  it('전체 다시 시도에도 담고, 실패하지 않은 관측은 요청하지 않는다', async () => {
+    const [failedShelf, other] = received()
+    await client.fetchQuery(options(other))
+    const spy = await failAfterLoad(failedShelf, new Error('server'))
+    spy.mockClear()
+
+    observe([], received()).retryFailed()
+    await settle()
+
+    expect(spy.mock.calls.map(([, shelfId]) => shelfId)).toEqual([failedShelf])
+  })
+
+  it('배치도 화면에 이전 결과를 보여 준다고 알린다', async () => {
+    await loadSessionMap(SESSION)
+    await failAfterLoad(received()[0], new Error('server'))
+
+    expect(textOf(renderSession(SESSION))).toContain('새로 불러오지 못해 이전 결과를 표시: 관측 도서')
+  })
+
+  it('회차가 없다는 응답은 회차 누락으로 처리하고 다시 시도에 담는다', async () => {
+    const [failedShelf] = received()
+    const spy = await failAfterLoad(
+      failedShelf,
+      new ApiError(404, { code: ERROR_CODE.SCAN_SESSION_NOT_FOUND, message: 'x', errors: [] }),
+    )
+    spy.mockClear()
+
+    const failed = observe([], received())
+    expect(failed.sources.get(failedShelf)).toEqual({ status: 'sessionMissing' })
+    failed.retryFailed()
+    await settle()
+
+    expect(spy).toHaveBeenCalledTimes(1)
   })
 })

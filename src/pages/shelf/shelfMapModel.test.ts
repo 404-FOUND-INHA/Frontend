@@ -933,3 +933,60 @@ describe('받은 응답이 서로 맞지 않을 때의 정상 건수', () => {
     })
   })
 })
+
+describe('회차의 폐기 검토 후보 목록', () => {
+  const list = (totalCandidates: number, ...bookIds: number[]) =>
+    ({
+      totalCandidates,
+      shelves: bookIds.length
+        ? [{ shelf: { shelfId: 9 }, candidateCount: bookIds.length, books: bookIds.map((bookId) => ({ bookId })) }]
+        : [],
+    }) as unknown as ShelfCandidatesResponse
+  const judged = (disposalReview: number) => ready({ total: 3, disposalReview, keep: 3 - disposalReview, notEvaluable: 0 })
+
+  it.each<[string, Partial<ShelfMapSources>, boolean]>([
+    ['빈 목록(후보 0권)', { disposal: ready(list(0)), evaluation: judged(0) }, true],
+    ['후보 수와 맞는 목록', { disposal: ready(list(1, 1)), evaluation: judged(1) }, true],
+    ['평가 현황을 아직 모르는 목록', { disposal: ready(list(1, 1)), evaluation: { status: 'loading' } }, true],
+    ['후보 수보다 적은 목록', { disposal: ready(list(2, 1)), evaluation: judged(2) }, false],
+    ['평가 현황과 다른 목록', { disposal: ready(list(1, 1)), evaluation: judged(2) }, false],
+    ['조회 실패', { disposal: { status: 'error' } }, false],
+    ['확정 전', { finalized: false, disposal: NOT_PRODUCED, evaluation: NOT_PRODUCED }, false],
+  ])('%s의 확인 여부', (_label, overrides, expected) => {
+    expect(mapOf(clean(overrides)).candidatesVerified).toBe(expected)
+  })
+
+  it('서가가 여럿이어도 후보 목록은 모델을 만들 때 한 번만 읽고, 서가별 결과는 같다', () => {
+    let reads = 0
+    const data = {
+      get totalCandidates() {
+        reads += 1
+        return 1
+      },
+      shelves: list(1, 11).shelves,
+    } as ShelfCandidatesResponse
+    const seen = (bookId: number) =>
+      ({ observationId: bookId, analysisStatus: 'NORMAL', matchedBook: { bookId } }) as ObservationItem
+    const observed = (...list: ObservationItem[]) => ready({ observations: list } as ShelfObservationsResponse)
+    const sources = clean({
+      shelves: ready([shelf(1), shelf(2), shelf(3)]),
+      analysis: ready(analysisOf([1, counts(2)], [2, counts(1)], [3, counts(1)])),
+      disposal: ready(data),
+      evaluation: judged(1),
+      observations: new Map([
+        [1, observed(seen(11), seen(12))],
+        [2, observed(seen(21))],
+        [3, observed(seen(31))],
+      ]),
+    })
+    reads = 0 // 위의 입력을 만들며 읽은 것은 세지 않는다.
+    const model = mapOf(sources)
+
+    expect(reads).toBe(1)
+    expect([1, 2, 3].map((id) => [model.entry(id).normal, model.entry(id).movedCandidates])).toEqual([
+      [1, 1],
+      [1, 0],
+      [1, 0],
+    ])
+  })
+})

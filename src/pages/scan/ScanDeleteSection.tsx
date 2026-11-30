@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useIsMutating } from '@tanstack/react-query'
 import { scanKeys } from '@/hooks/scan/queryKeys'
 import { useDeleteScanSession, type RemovalAction } from '@/hooks/scan/useDeleteScanSession'
@@ -24,8 +24,29 @@ export default function ScanDeleteSection({ session }: { session: Pick<ScanSessi
   // 검토 중 회차의 권한 확인 실패 안내는 확정 영역이 보여 준다.
   const permissionFailed = access.permission === 'failed' && session.status === 'IN_PROGRESS'
 
-  // 삭제 뒤의 목록 이동은 화면(useRemovalRedirect)이, 캐시 정리는 mutation이 맡는다. 여기서는 모달만 닫는다.
-  const run = (action: RemovalAction) => removal.run(action, { onSettled: () => setOpen(false) })
+  // 삭제 버튼이 없어지면(권한 변화, 확정 등) 열림 상태도 지운다. 버튼이 다시 생겨도 눌러야 열린다.
+  if (open && !view.button) setOpen(false)
+
+  const recheckRef = useRef<HTMLButtonElement>(null)
+  const focusRecheck = useRef(false) // 결과를 알 수 없어 "다시 확인"으로 초점을 옮겨야 하는가
+  // 모달이 닫히고 버튼이 그려진 뒤에 옮긴다. 열린 모달 밖에는 초점을 둘 수 없다.
+  useEffect(() => {
+    const button = recheckRef.current
+    if (!focusRecheck.current || open || !button) return
+    focusRecheck.current = false
+    // 확인을 기다리는 사이 사용자가 다른 곳으로 옮긴 초점은 가져오지 않는다.
+    const current = document.activeElement
+    if (!current || current === document.body || current.matches(':disabled')) button.focus()
+  })
+
+  // 삭제 뒤의 목록 이동은 화면(useRemovalRedirect)이, 캐시 정리는 mutation이 맡는다. 여기서는 모달과 초점만 다룬다.
+  const run = (action: RemovalAction) =>
+    removal.run(action, {
+      onSettled: (outcome) => {
+        focusRecheck.current = outcome === 'unverified'
+        setOpen(false)
+      },
+    })
 
   if (!view.button && !view.notice && !permissionFailed) return null
 
@@ -35,7 +56,13 @@ export default function ScanDeleteSection({ session }: { session: Pick<ScanSessi
         <div className="scan-detail-notice" role="alert">
           <span>{view.notice}</span>
           {view.canRecheck && (
-            <button type="button" className="scan-detail-btn" disabled={view.pending} onClick={() => run('check')}>
+            <button
+              ref={recheckRef}
+              type="button"
+              className="scan-detail-btn"
+              disabled={view.pending}
+              onClick={() => run('check')}
+            >
               다시 확인
             </button>
           )}

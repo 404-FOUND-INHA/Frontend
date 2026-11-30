@@ -1,7 +1,7 @@
 import { onlineManager, type QueryClient } from '@tanstack/react-query'
 import { ApiError, isApiError } from '@/api/ApiError'
 import { apiMode } from '@/config/env'
-import { readAuthSession, scanMeQueryOptions } from './authSession'
+import { isSameAuthSession, readAuthSession, scanMeQueryOptions } from './authSession'
 
 // 데이터를 바꾸는 장서점검 요청(생성·삭제)을 보내기 직전의 확인. mock 모드는 확인하지 않는다.
 
@@ -36,6 +36,14 @@ export function assertCanChangeScan(queryClient: QueryClient): void {
   const session = readAuthSession()
   const me = session && queryClient.getQueryState(scanMeQueryOptions(session.key).queryKey)
   if (!me || me.status !== 'success' || me.data?.role !== 'LIBRARIAN') throw blocked(PERMISSION_UNVERIFIED_CODE)
+}
+
+/**
+ * 요청이 의도한 로그인(expected)의 것이 아니면 보내기 전에 실패시킨다. actual을 주지 않으면 지금 저장된 토큰을 본다.
+ * assertCanChangeScan은 지금 로그인의 권한만 확인하므로, 화면에서 받은 입력을 보내는 요청은 이것도 확인한다.
+ */
+export function assertAuthSession(expected: string | null, actual?: string | null): void {
+  if (!isSameAuthSession(expected, actual)) throw blocked(PERMISSION_UNVERIFIED_CODE)
 }
 
 /** 요청을 보내지 않고 막은 실패의 안내. 그 외의 오류는 null */

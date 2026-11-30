@@ -69,13 +69,13 @@ export const scanSessionQueryOptions = (id: number) =>
 
 /**
  * 라우트 파라미터가 정수가 아니면(NaN 등) 요청하지 않는다.
- * paused면 자동 조회를 멈춘다. 이 회차를 삭제하는 중에 조회가 끼어들지 않게 할 때 쓴다.
+ * paused면 자동 조회(화면을 열 때의 조회, 주기 조회 포함)를 하지 않고 받아 둔 값만 보여 준다. 이 회차를 삭제하는 중에
+ * 조회가 끼어들지 않게 할 때 쓴다. 풀리면 원래대로 조회한다. 직접 요청하는 조회(refetch)는 막지 않는다.
  */
+export function scanSessionObserverOptions(id: number, paused = false) {
+  return { ...scanSessionQueryOptions(id), enabled: Number.isInteger(id) && !paused }
+}
+
 export function useScanSession(id: number, { paused = false }: { paused?: boolean } = {}) {
-  const options = scanSessionQueryOptions(id)
-  return useQuery({
-    ...options,
-    enabled: Number.isInteger(id),
-    refetchInterval: paused ? false : options.refetchInterval,
-  })
+  return useQuery(scanSessionObserverOptions(id, paused))
 }

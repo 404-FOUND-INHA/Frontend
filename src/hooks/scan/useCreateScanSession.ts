@@ -2,8 +2,9 @@ import { mutationOptions, useMutation, useQueryClient, type QueryClient } from '
 import { isOutcomeUnknown } from '@/api/outcome'
 import { createScanSession } from '@/api/scanSessions'
 import type { ScanSessionCreateRequest } from '@/types/scan/api'
+import { sessionKeyOfHeader } from './authSession'
 import { invalidateListsAndRooms } from './invalidate'
-import { assertCanChangeScan, changeNetworkMode } from './mutationGuard'
+import { assertAuthSession, assertCanChangeScan, changeNetworkMode } from './mutationGuard'
 import { scanKeys } from './queryKeys'
 
 export interface CreateMutationContext {
@@ -11,11 +12,19 @@ export interface CreateMutationContext {
   roomsMark?: number
 }
 
-export const createScanSessionMutationOptions = (queryClient: QueryClient) =>
+/** formSession은 입력을 받은 폼의 로그인이다. 주면 그 로그인의 요청으로만 보낸다. */
+export const createScanSessionMutationOptions = (queryClient: QueryClient, formSession?: string | null) =>
   mutationOptions({
     mutationFn: async (body: ScanSessionCreateRequest) => {
+      // 제출한 뒤 전송하기까지의 사이에도 로그인이 바뀔 수 있다. 여기와 전송 직전에 확인한다.
+      if (formSession !== undefined) assertAuthSession(formSession)
       assertCanChangeScan(queryClient)
-      return createScanSession(body)
+      if (formSession === undefined) return createScanSession(body)
+      return createScanSession(body, (authorization) => {
+        // 폼, 요청에 실제로 붙은 헤더, 지금 저장된 토큰의 로그인이 모두 같아야 보낸다. 헤더를 붙인 뒤에 바뀔 수 있다.
+        assertAuthSession(formSession, sessionKeyOfHeader(authorization))
+        assertAuthSession(formSession)
+      })
     },
     networkMode: changeNetworkMode(),
     retry: false,
@@ -38,7 +47,7 @@ export const createScanSessionMutationOptions = (queryClient: QueryClient) =>
     },
   })
 
-export function useCreateScanSession() {
+export function useCreateScanSession(formSession: string | null) {
   const queryClient = useQueryClient()
-  return useMutation(createScanSessionMutationOptions(queryClient))
+  return useMutation(createScanSessionMutationOptions(queryClient, formSession))
 }

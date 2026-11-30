@@ -8,6 +8,8 @@ import {
   formatRoomOption,
   getRoomsViewState,
   interpretCreateError,
+  nextVerifiedSession,
+  showsCreateForm,
   toCreateRequest,
   validateCreateForm,
   validateDate,
@@ -176,5 +178,36 @@ describe('isFromList', () => {
     expect(isFromList(undefined)).toBe(false)
     expect(isFromList({ fromList: 'yes' })).toBe(false)
     expect(isFromList('x')).toBe(false)
+  })
+})
+
+describe('생성 폼의 표시 조건', () => {
+  it.each<[string, Parameters<typeof showsCreateForm>, boolean]>([
+    ['사서로 확인', ['allowed', 'a', null], true],
+    ['mock 모드(로그인 정보 없음)', ['allowed', null, null], true],
+    ['처음부터 확인 실패', ['failed', 'a', null], false],
+    ['같은 로그인의 재확인 실패', ['failed', 'a', 'a'], true],
+    ['로그인이 바뀐 뒤 확인 실패', ['failed', 'b', 'a'], false],
+    ['로그인 정보가 없어짐', ['failed', null, 'a'], false],
+    ['로그인 정보 없이 확인 실패', ['failed', null, null], false],
+    ['로그인이 바뀌어 확인 중', ['checking', 'b', 'a'], false],
+    ['같은 로그인이 확인 중', ['checking', 'a', 'a'], false],
+    ['사서가 아니라고 확인', ['denied', 'a', 'a'], false],
+  ])('%s', (_label, args, expected) => {
+    expect(showsCreateForm(...args)).toBe(expected)
+  })
+})
+
+describe('사서임을 확인한 로그인의 기록', () => {
+  it.each<[string, Parameters<typeof nextVerifiedSession>, string | null]>([
+    ['사서로 확인', ['allowed', 'a', null], 'a'],
+    ['다른 로그인이 사서로 확인', ['allowed', 'b', 'a'], 'b'],
+    ['사서가 아니라고 확인', ['denied', 'a', 'a'], null],
+    ['다른 로그인이 사서가 아니라고 확인', ['denied', 'b', 'a'], null],
+    ['확인 실패', ['failed', 'a', 'a'], 'a'],
+    ['확인 중', ['checking', 'b', 'a'], 'a'],
+    ['기록이 없는 확인 실패', ['failed', 'a', null], null],
+  ])('%s', (_label, args, expected) => {
+    expect(nextVerifiedSession(...args)).toBe(expected)
   })
 })

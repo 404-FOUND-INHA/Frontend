@@ -27,7 +27,8 @@ export function useShelfObservationSources(sessionId: number, needed: readonly n
   const refetch = (targets: typeof results) => {
     for (const query of targets) void query.refetch({ cancelRefetch: false })
   }
-  const failed = required.filter((query) => query.isError)
+  // 받아 둔 결과만 읽는 서가도 실패(상세에서의 재조회 등)를 알리고 다시 시도한다. 실패하지 않으면 요청하지 않는다.
+  const failed = used.filter(({ query }) => query.isError).map(({ query }) => query)
   // 서가가 여럿이어도 안내는 처음부터 받지 못한 것과 이전 결과가 있는 것으로 한 번씩만 알린다.
   const failures: RoundFailure[] = [false, true].flatMap((stale) => {
     const group = failed.filter((query) => (query.data !== undefined) === stale)

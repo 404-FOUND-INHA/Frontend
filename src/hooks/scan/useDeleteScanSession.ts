@@ -82,6 +82,18 @@ async function runRemoval(queryClient: QueryClient, sessionId: number, action: R
   return 'deleted'
 }
 
+/**
+ * 같은 로그인에서 이 회차에 보낸 끝난 시도의 기록을 지운다. 새 시도(진행 중)가 그 자리를 대신한다.
+ * 진행 중인 시도, 다른 회차, 다른 로그인의 기록은 두어 회차와 로그인마다 마지막 기록 하나가 남는다.
+ */
+function forgetFinishedAttempts(queryClient: QueryClient, sessionId: number, authSession: string | null): void {
+  const cache = queryClient.getMutationCache()
+  for (const attempt of cache.findAll({ mutationKey: scanKeys.remove(sessionId), exact: true })) {
+    const started = attempt.state.context as RemovalContext | undefined
+    if (attempt.state.status !== 'pending' && started?.authSession === authSession) cache.remove(attempt)
+  }
+}
+
 export const deleteScanSessionMutationOptions = (queryClient: QueryClient, sessionId: number) =>
   mutationOptions({
     // 화면을 벗어났다가 돌아와도 진행 중인 삭제와 마지막 결과를 알 수 있도록 회차별 키를 둔다.
@@ -89,12 +101,17 @@ export const deleteScanSessionMutationOptions = (queryClient: QueryClient, sessi
     mutationFn: (action: RemovalAction) => runRemoval(queryClient, sessionId, action),
     networkMode: changeNetworkMode(),
     retry: false,
+    // 결과를 모르는 시도의 기록이 시간이 지나 사라지면 확인 없이 다시 삭제할 수 있게 된다. 앱이 열려 있는 동안 남긴다.
+    // 보존 시간은 시도를 시작할 때 정해져 결과별로 다르게 둘 수 없어, 새 시도 때 지난 기록을 지워 쌓이지 않게 한다.
+    // 로그인·로그아웃의 캐시 정리와 새로고침에는 함께 없어진다.
+    gcTime: Infinity,
     onMutate: async (): Promise<RemovalContext> => {
       const queryKey = scanKeys.session(sessionId)
       const context = {
         authSession: currentAuthSession(),
         sessionName: queryClient.getQueryData<ScanSessionResponse>(queryKey)?.sessionName,
       }
+      forgetFinishedAttempts(queryClient, sessionId, context.authSession)
       // 진행 중인 상세 조회가 삭제와 겹쳐 화면을 바꾸지 않게 한다.
       await queryClient.cancelQueries({ queryKey, exact: true })
       return context

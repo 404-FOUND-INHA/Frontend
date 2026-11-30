@@ -1,3 +1,4 @@
+import type { AxiosRequestTransformer } from 'axios'
 import { apiMode } from '@/config/env'
 import { getScanStore } from '@/mocks/scan/store'
 import type {
@@ -9,7 +10,7 @@ import type {
 } from '@/types/scan/api'
 import type { FinalizeResponse } from '@/types/scan/review'
 import { ApiError } from './ApiError'
-import { request } from './client'
+import { apiClient, request } from './client'
 
 // 장서점검 A1 데이터 접근 계층. http 모드면 Backend를, mock 모드면 Mock 저장소를 쓴다. UI와 훅은 이 파일만 바라본다.
 // 함수 시그니처와 반환 타입은 실제 API의 data(응답 봉투를 벗긴 값)와 같고, 실패하면 상태 코드와 Backend 에러 코드를
@@ -47,10 +48,38 @@ export async function getScanSession(id: number): Promise<ScanSessionResponse> {
   return getScanStore().getSession(id)
 }
 
-/** POST /api/scan-sessions (사서 전용, 화면의 권한 처리는 아직 없다) */
-export async function createScanSession(body: ScanSessionCreateRequest): Promise<ScanSessionResponse> {
+/** 요청을 보내기 직전의 확인. authorization은 그 요청에 실제로 붙은 헤더다. 던지면 보내지 않는다. */
+export type SendCheck = (authorization: string | undefined) => void
+
+/**
+ * 첫 전송 직전에 확인하는 transformRequest. 요청 interceptor(인증 헤더)가 모두 끝난 뒤, 전송과 같은 실행 흐름에서
+ * 불린다. 401 재발급 뒤의 재전송에는 확인하지 않는다(공통 클라이언트의 동작을 바꾸지 않는다).
+ */
+function checkedOnFirstSend(check: SendCheck): AxiosRequestTransformer[] {
+  let checked = false
+  const verify: AxiosRequestTransformer = (data, headers) => {
+    if (!checked) {
+      const authorization = headers.get('Authorization')
+      check(typeof authorization === 'string' ? authorization : undefined)
+      checked = true
+    }
+    return data
+  }
+  return [verify, ...[apiClient.defaults.transformRequest ?? []].flat()]
+}
+
+/** POST /api/scan-sessions (사서 전용). beforeSend는 http 모드에서만 쓴다. */
+export async function createScanSession(
+  body: ScanSessionCreateRequest,
+  beforeSend?: SendCheck,
+): Promise<ScanSessionResponse> {
   if (apiMode() === 'http') {
-    return request<ScanSessionResponse>({ method: 'POST', url: '/api/scan-sessions', data: body })
+    return request<ScanSessionResponse>({
+      method: 'POST',
+      url: '/api/scan-sessions',
+      data: body,
+      ...(beforeSend && { transformRequest: checkedOnFirstSend(beforeSend) }),
+    })
   }
   await simulateLatency()
   return getScanStore().createSession(body)

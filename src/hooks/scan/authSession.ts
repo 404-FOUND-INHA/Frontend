@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { queryOptions } from '@tanstack/react-query'
 import { ApiError } from '@/api/ApiError'
 import { getTokens } from '@/auth/tokenStore'
+import { apiMode } from '@/config/env'
 import { meQueryOptions } from '@/hooks/auth/useMe'
 import type { UserResponse } from '@/types/auth'
 
@@ -33,16 +34,34 @@ function fingerprint(text: string): string {
   return `token:${hash >>> 0}`
 }
 
-/** 로그인 정보가 없으면 null. 서명은 확인하지 않는다(인증·인가는 Backend가 한다). */
-export function readAuthSession(): AuthSession | null {
-  const token = getTokens()?.accessToken
-  if (!token) return null
+/** Access Token이 가리키는 인증 세션. 서명은 확인하지 않는다(인증·인가는 Backend가 한다). */
+function authSessionOf(token: string): AuthSession {
   const claims = readClaims(token)
   if (!claims || typeof claims.sub !== 'string') return { key: fingerprint(token), userId: null }
   return { key: JSON.stringify([claims.sub, claims.sid ?? null, claims.role ?? null]), userId: claims.sub }
 }
 
+/** 저장된 토큰의 인증 세션. 로그인 정보가 없으면 null */
+export function readAuthSession(): AuthSession | null {
+  const token = getTokens()?.accessToken
+  return token ? authSessionOf(token) : null
+}
+
 const sessionKey = () => readAuthSession()?.key ?? null
+
+/** Authorization 헤더를 붙여 보내는 요청의 인증 세션 key. 헤더가 없으면 null */
+export function sessionKeyOfHeader(authorization: string | undefined): string | null {
+  const token = authorization?.replace(/^Bearer /, '')
+  return token ? authSessionOf(token).key : null
+}
+
+/**
+ * actual(기본: 지금 저장된 토큰의 세션)이 의도한 로그인(expected)인가. 토큰 재발급은 같은 로그인이다.
+ * http 모드에서 로그인 정보가 없는 것은 어느 로그인도 아니다. mock 모드는 로그인 없이 쓸 수 있다.
+ */
+export function isSameAuthSession(expected: string | null, actual: string | null = sessionKey()): boolean {
+  return actual === expected && (actual !== null || apiMode() !== 'http')
+}
 
 // 다른 탭에서 저장한 토큰은 storage 이벤트로 알 수 있다. 같은 탭의 변화는 다시 렌더링할 때 읽는다.
 export function subscribeAuthSession(onChange: () => void): () => void {

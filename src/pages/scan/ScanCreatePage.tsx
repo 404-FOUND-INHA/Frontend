@@ -3,20 +3,27 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import Page from '@/components/common/Page'
 import { CalendarIcon, ShelfIcon } from '@/components/common/icons'
+import { useAuthSessionKey } from '@/hooks/scan/authSession'
 import { scanKeys } from '@/hooks/scan/queryKeys'
 import { useCreateScanSession, type CreateMutationContext } from '@/hooks/scan/useCreateScanSession'
 import { useScanPermission } from '@/hooks/scan/useScanPermission'
 import { useScanRooms } from '@/hooks/scan/useScanRooms'
+import type { ScanSessionResponse } from '@/types/scan/api'
 import { seoulDate } from '@/utils/seoulTime'
+import ScanPermissionNotice from './ScanPermissionNotice'
 import ScanRoomSelect from './ScanRoomSelect'
 import {
   DATE_ERROR_TEXT,
   NAME_ERROR_TEXT,
+  PERMISSION_LOST_TEXT,
   applyCreateFailure,
   describeFailure,
   getRoomsSnapshot,
   getRoomsViewState,
   isRoomsOutdated,
+  nextVerifiedSession,
+  showsCreateForm,
+  submitFromForm,
   toCreateRequest,
   validateCreateForm,
   type CreateFailure,
@@ -41,8 +48,21 @@ function useBackToList() {
 // 회차 생성은 사서만 할 수 있다. 주소로 직접 들어와도 권한을 확인하기 전에는 폼을 만들지 않아 아무 요청도 보내지 않는다.
 export default function ScanCreatePage() {
   const access = useScanPermission()
+  const session = useAuthSessionKey()
   const handleBack = useBackToList()
-  if (access.permission === 'allowed') return <ScanCreateForm />
+  const [verifiedSession, setVerifiedSession] = useState<string | null>(null)
+  const verified = nextVerifiedSession(access.permission, session, verifiedSession)
+  if (verified !== verifiedSession) setVerifiedSession(verified)
+  if (showsCreateForm(access.permission, session, verified)) {
+    // key: 로그인이 바뀌면 새로 만들어, 이전 계정의 입력과 요청 결과가 이어지지 않게 한다.
+    return (
+      <ScanCreateForm
+        key={session ?? ''}
+        session={session}
+        unverified={access.permission === 'failed' ? { busy: access.busy, retry: access.retry } : null}
+      />
+    )
+  }
 
   return (
     <Page title={PAGE_TITLE} onBack={handleBack}>
@@ -54,9 +74,7 @@ export default function ScanCreatePage() {
         ) : (
           <div className="scan-detail-state" role="alert">
             <p>
-              {access.permission === 'denied'
-                ? '점검 회차는 사서만 생성할 수 있습니다.'
-                : '권한을 확인하지 못해 회차를 생성할 수 없습니다.'}
+              {access.permission === 'denied' ? '점검 회차는 사서만 생성할 수 있습니다.' : PERMISSION_LOST_TEXT}
             </p>
             <div className="scan-detail-actions">
               {access.permission === 'failed' && (
@@ -78,12 +96,19 @@ export default function ScanCreatePage() {
 // 장서점검 회차 생성. 성공하면 신규 회차 상세 화면으로 replace 이동한다(생성 폼으로 돌아오지 않는다).
 // FROM_LIST_STATE를 넘기지 않으므로 상세의 뒤로가기는 필터가 걸렸을 수 있는 이전 목록이 아니라 전체 목록(/scan)으로 간다.
 // (필터가 걸린 목록으로 돌아가면 새 진행 중 회차가 보이지 않기 때문)
-function ScanCreateForm() {
+function ScanCreateForm({
+  session,
+  unverified,
+}: {
+  /** 이 폼을 만든 로그인. key가 같아 폼이 있는 동안 바뀌지 않는다. */
+  session: string | null
+  unverified: { busy: boolean; retry: () => void } | null
+}) {
   const navigate = useNavigate()
   const handleBack = useBackToList()
   const queryClient = useQueryClient()
   const roomsQuery = useScanRooms()
-  const create = useCreateScanSession()
+  const create = useCreateScanSession(session)
 
   const [name, setName] = useState('')
   const [zone, setZone] = useState('')
@@ -115,7 +140,7 @@ function ScanCreateForm() {
 
   const values = { name, zone, date, dateBadInput }
   const check = validateCreateForm(values, rooms, today)
-  const canSubmit = check.valid && roomsReady && !create.isPending
+  const canSubmit = check.valid && roomsReady && !create.isPending && !unverified
 
   const selectedRoom = rooms.find((room) => room.zone === zone)
   const nameCheckError = check.name === 'tooLong' || nameTouched ? check.name : null
@@ -142,7 +167,7 @@ function ScanCreateForm() {
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault()
-    if (submittingRef.current || create.isPending) return
+    if (submittingRef.current || create.isPending || unverified) return
     setNameTouched(true)
     setDateTouched(true)
     // 제출 시점의 값으로 다시 검증한다(오늘 날짜 재계산, 날짜 입력의 badInput 재확인).
@@ -154,15 +179,22 @@ function ScanCreateForm() {
       setDateBadInput(submitted.dateBadInput)
       return
     }
-    submittingRef.current = true
-    setFailure(null)
-    create.mutate(toCreateRequest(submitted), {
-      onSuccess: (created) => navigate(scanPaths.detail(created.id), { replace: true }),
-      onError: handleFailure,
-      onSettled: () => {
-        submittingRef.current = false
+    // 이 폼의 로그인이 그대로일 때만 보내고, 결과도 그때만 반영한다.
+    submitFromForm(
+      session,
+      {
+        onSuccess: (created: ScanSessionResponse) => navigate(scanPaths.detail(created.id), { replace: true }),
+        onError: handleFailure,
+        onSettled: () => {
+          submittingRef.current = false
+        },
       },
-    })
+      (callbacks) => {
+        submittingRef.current = true
+        setFailure(null)
+        create.mutate(toCreateRequest(submitted), callbacks)
+      },
+    )
   }
 
   const phase: RoomsRefreshPhase = !failure?.refreshRooms
@@ -184,6 +216,9 @@ function ScanCreateForm() {
             <p className="scan-form-error" role="alert">
               {describeFailure(failure, phase)}
             </p>
+          )}
+          {unverified && (
+            <ScanPermissionNotice busy={unverified.busy} onRetry={unverified.retry} message={PERMISSION_LOST_TEXT} />
           )}
           <button type="submit" form="scan-create-form" className="scan-cta" disabled={!canSubmit}>
             {create.isPending ? '생성 중…' : '점검 회차 생성'}

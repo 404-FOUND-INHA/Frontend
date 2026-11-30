@@ -1,4 +1,10 @@
-import { InfiniteQueryObserver, MutationObserver, QueryClient, QueryObserver } from '@tanstack/react-query'
+import {
+  environmentManager,
+  InfiniteQueryObserver,
+  MutationObserver,
+  QueryClient,
+  QueryObserver,
+} from '@tanstack/react-query'
 import { AxiosError, type AxiosAdapter } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/api/ApiError'
@@ -25,7 +31,7 @@ import {
 } from './useDeleteScanSession'
 import { scanAnalysisQueryOptions } from './useScanAnalysis'
 import { scanRoomsQueryOptions } from './useScanRooms'
-import { scanSessionQueryOptions } from './useScanSession'
+import { scanSessionObserverOptions, scanSessionQueryOptions } from './useScanSession'
 import { scanSessionsInfiniteQueryOptions } from './useScanSessions'
 
 // 회차 삭제: 요청 형식, 성공·실패·결과 미확인의 처리와 캐시 정리. 실제 observer와 가짜 서버로 확인한다.
@@ -81,6 +87,19 @@ const ownKeys = (id: number) => [
   scanKeys.disposalCandidatesByShelf(id),
 ]
 const exists = (key: readonly unknown[]) => client.getQueryCache().find({ queryKey: key, exact: true }) !== undefined
+/** 화면이 읽는 것과 같은 모양의 삭제 시도 기록 */
+const attempts = (sessionId = ID) =>
+  client.getMutationCache().findAll({ mutationKey: scanKeys.remove(sessionId), exact: true }).map((m) => ({
+    status: m.state.status,
+    action: m.state.variables as RemovalAction,
+    outcome: m.state.data as RemovalOutcome | undefined,
+    error: m.state.error,
+    authSession: (m.state.context as RemovalContext | undefined)?.authSession,
+  }))
+const shown = () => selectRemovalAttempt(attempts(), readAuthSession()?.key ?? null)
+const removalView = () =>
+  getRemovalView({ status: 'REVIEW', permission: 'allowed', latest: shown(), finalizing: false })
+const button = () => removalView().button
 
 beforeEach(() => {
   vi.stubEnv('VITE_API_MODE', 'http')
@@ -366,16 +385,20 @@ describe('결과를 알 수 없을 때', () => {
 describe('중복 요청 방지', () => {
   it('같은 회차의 요청이 진행 중이면 보내지 않는다', async () => {
     const observer = new MutationObserver(client, deleteScanSessionMutationOptions(client, ID))
-    const send = vi.fn(() => void observer.mutate('delete'))
+    const sent: Promise<RemovalOutcome>[] = []
+    const send = vi.fn(() => void sent.push(observer.mutate('delete')))
 
     runRemovalOnce(client, ID, send)
     runRemovalOnce(client, ID, send)
-    await settle()
+    await expect(Promise.all(sent)).resolves.toEqual(['deleted'])
 
     expect(send).toHaveBeenCalledTimes(1)
     expect(count('DELETE', DETAIL)).toBe(1)
     runRemovalOnce(client, ID, send) // 끝난 뒤에는 다시 보낼 수 있다
+    await expect(Promise.all(sent)).resolves.toEqual(['deleted', 'deleted'])
     expect(send).toHaveBeenCalledTimes(2)
+    expect(count('DELETE', DETAIL)).toBe(2)
+    expect(client.isMutating()).toBe(0)
   })
 })
 
@@ -552,18 +575,6 @@ describe('삭제 중에 같은 회차 화면으로 다시 들어온 경우', () 
     }
     return { first, ownCallback, leave }
   }
-  const attempts = () =>
-    client.getMutationCache().findAll({ mutationKey: scanKeys.remove(ID), exact: true }).map((m) => ({
-      status: m.state.status,
-      action: m.state.variables as RemovalAction,
-      outcome: m.state.data as RemovalOutcome | undefined,
-      error: m.state.error,
-      authSession: (m.state.context as RemovalContext | undefined)?.authSession,
-    }))
-  const shown = () => selectRemovalAttempt(attempts(), readAuthSession()?.key ?? null)
-  const button = () =>
-    getRemovalView({ status: 'REVIEW', permission: 'allowed', latest: shown(), finalizing: false }).button
-
   it.each<[string, () => FakeReply, string]>([
     ['삭제 성공', done, 'deleted'],
     [
@@ -679,6 +690,93 @@ describe('삭제 중에 같은 회차 화면으로 다시 들어온 경우', () 
     expect(second.onRemoved).not.toHaveBeenCalled()
   })
 
+  describe('다시 들어온 화면의 상세 조회', () => {
+    /** 상세 화면의 조회 구독. 화면처럼 삭제 중(paused)인지에 따라 옵션을 바꾼다. */
+    function enter(paused: boolean) {
+      const observer = new QueryObserver(client, scanSessionObserverOptions(ID, paused))
+      subscribe(observer)
+      return observer
+    }
+    const makeStale = () =>
+      client.setQueryData(scanKeys.session(ID), (data: unknown) => data, { updatedAt: Date.now() - 120_000 })
+
+    it('삭제 중이 아니면 화면을 열 때 다시 확인한다', async () => {
+      client.setQueryData(scanKeys.session(ID), session(ID))
+      enter(false)
+      await settle()
+
+      expect(count('GET', DETAIL)).toBe(1)
+    })
+
+    it('삭제 중에는 요청하지 않고 받아 둔 값을 보여 주며, 삭제되면 알리고 지운 조회를 다시 만들지 않는다', async () => {
+      const release = holdDelete()
+      const { leave } = await startOnFirstScreen()
+      leave()
+      const second = watch()
+      const observer = enter(true)
+      await settle()
+
+      expect(count('GET', DETAIL)).toBe(0)
+      expect(observer.getCurrentResult().data).toMatchObject({ sessionName: NAME })
+      await release()
+
+      expect(second.onRemoved).toHaveBeenCalledTimes(1)
+      expect(count('GET', DETAIL)).toBe(0)
+      expect(exists(scanKeys.session(ID))).toBe(false)
+    })
+
+    it('받아 둔 값이 없어도 삭제 중에는 요청하지 않고, 풀리면 조회한다', async () => {
+      const observer = enter(true)
+      await settle()
+      expect(count('GET', DETAIL)).toBe(0)
+      expect(observer.getCurrentResult()).toMatchObject({ data: undefined, isFetching: false })
+
+      observer.setOptions(scanSessionObserverOptions(ID, false))
+      await settle()
+
+      expect(count('GET', DETAIL)).toBe(1)
+      expect(observer.getCurrentResult().data).toMatchObject({ id: ID })
+    })
+
+    it('삭제가 거절돼 풀리면 지난 값은 다시 조회한다', async () => {
+      onDelete = () => fail(403, 'COMMON_005')
+      const release = holdDelete()
+      const { leave } = await startOnFirstScreen()
+      leave()
+      makeStale()
+      const observer = enter(true)
+      await release()
+      expect(count('GET', DETAIL)).toBe(0)
+
+      observer.setOptions(scanSessionObserverOptions(ID, false))
+      await settle()
+
+      expect(count('GET', DETAIL)).toBe(1)
+    })
+
+    it('삭제 결과 확인의 조회는 그대로 보내고, 그 결과를 화면이 받는다', async () => {
+      onDelete = () => new Error('Network Error')
+      const release = holdDelete()
+      const { leave } = await startOnFirstScreen()
+      leave()
+      const observer = enter(true)
+      await release()
+
+      expect(count('GET', DETAIL)).toBe(1) // 확인 한 번뿐이다
+      expect(shown()).toMatchObject({ outcome: 'remains' })
+      expect(observer.getCurrentResult().data).toEqual(session(ID))
+    })
+
+    it('직접 요청하는 조회는 막지 않는다', async () => {
+      client.setQueryData(scanKeys.session(ID), session(ID))
+      const observer = enter(true)
+
+      await observer.refetch()
+
+      expect(count('GET', DETAIL)).toBe(1)
+    })
+  })
+
   describe('로그인이 바뀐 경우', () => {
     it('같은 세션의 토큰 재발급은 알린다', async () => {
       const release = holdDelete()
@@ -714,5 +812,124 @@ describe('삭제 중에 같은 회차 화면으로 다시 들어온 경우', () 
       expect(shown()).toBeUndefined()
       expect(button()).toStrictEqual({ label: '점검 회차 삭제', disabled: false })
     })
+  })
+})
+
+describe('삭제 결과 기록의 보존과 정리', () => {
+  const TEN_MINUTES = 10 * 60 * 1000
+  const OTHER_DETAIL = `${LIST}/${OTHER}`
+  const removeOther = () =>
+    new MutationObserver(client, deleteScanSessionMutationOptions(client, OTHER)).mutate('delete')
+  /** 삭제도 확인도 실패해 결과를 알 수 없게 한다. */
+  const loseConnection = () => {
+    onDelete = () => new Error('Network Error')
+    onDetail = () => new Error('Network Error')
+  }
+
+  // node에서는 TanStack Query가 서버로 판단해 기록을 지우지 않는다. 브라우저의 보존 시간(기본 5분)을 적용한다.
+  beforeEach(() => environmentManager.setIsServer(() => false))
+  afterEach(() => {
+    vi.useRealTimers()
+    environmentManager.setIsServer(() => true)
+  })
+
+  it('보존 시간이 지나도 미확인 결과가 남아 다시 삭제할 수 없고, 다시 확인할 수 있다', async () => {
+    vi.useFakeTimers()
+    loseConnection()
+    const screen = new MutationObserver(client, deleteScanSessionMutationOptions(client, ID))
+    const leave = screen.subscribe(() => {})
+    const done = screen.mutate('delete')
+    await vi.advanceTimersByTimeAsync(1_000)
+    await expect(done).resolves.toBe('unverified')
+
+    leave() // 화면을 벗어나야 보존 시간이 흐른다.
+    await vi.advanceTimersByTimeAsync(TEN_MINUTES)
+
+    expect(button()).toStrictEqual({ label: '점검 회차 삭제', disabled: true })
+    expect(removalView()).toMatchObject({ canRecheck: true, notice: expect.stringContaining('확인할 수 없습니다') })
+  })
+
+  it('확인되면 미확인 상태가 풀리고, 같은 회차에는 마지막 기록 하나만 남는다', async () => {
+    loseConnection()
+    await expect(remove()).resolves.toBe('unverified')
+    for (let i = 0; i < 3; i += 1) await expect(remove('check')).resolves.toBe('unverified')
+    expect(attempts()).toHaveLength(1)
+
+    onDetail = null
+    await expect(remove('check')).resolves.toBe('remains')
+
+    expect(attempts()).toEqual([expect.objectContaining({ action: 'check', outcome: 'remains' })])
+    expect(button()).toStrictEqual({ label: '점검 회차 삭제', disabled: false })
+    expect(removalView().canRecheck).toBe(false)
+  })
+
+  it('실패한 시도의 기록도 다음 시도 때 정리한다', async () => {
+    onDelete = () => fail(403, 'COMMON_005')
+    await remove().catch(() => {})
+    await remove().catch(() => {})
+
+    expect(attempts()).toHaveLength(1)
+  })
+
+  it('다른 회차의 기록은 지우지 않는다', async () => {
+    const respond = apiClient.defaults.adapter as AxiosAdapter
+    apiClient.defaults.adapter = async (config) => {
+      if (config.url !== OTHER_DETAIL) return respond(config)
+      throw new AxiosError('Network Error', 'ERR_NETWORK', config)
+    }
+    await expect(removeOther()).resolves.toBe('unverified')
+
+    await remove()
+    await remove('check')
+
+    expect(attempts(OTHER)).toEqual([expect.objectContaining({ outcome: 'unverified' })])
+    expect(attempts()).toHaveLength(1)
+  })
+
+  it('진행 중인 시도는 지우지 않는다', async () => {
+    const respond = apiClient.defaults.adapter as AxiosAdapter
+    let release = () => {}
+    apiClient.defaults.adapter = async (config) => {
+      if (config.method === 'delete') await new Promise<void>((resolve) => (release = resolve))
+      return respond(config)
+    }
+    const first = remove()
+    await settle()
+    const check = remove('check')
+    await check
+
+    expect(attempts().map((a) => [a.action, a.status])).toEqual([
+      ['delete', 'pending'],
+      ['check', 'success'],
+    ])
+    release()
+    await expect(first).resolves.toBe('deleted')
+  })
+
+  it('다른 로그인에는 보이지 않고 그 로그인의 시도가 지우지도 않으며, 원래 로그인에는 남아 있다', async () => {
+    loseConnection()
+    await expect(remove()).resolves.toBe('unverified')
+
+    signIn(client, { sub: '2', sid: 'b' })
+    expect(shown()).toBeUndefined()
+    expect(button()).toStrictEqual({ label: '점검 회차 삭제', disabled: false })
+    onDetail = null
+    await remove('check')
+    expect(shown()).toMatchObject({ outcome: 'remains' })
+
+    signIn(client)
+    expect(shown()).toMatchObject({ outcome: 'unverified' })
+    expect(button()).toMatchObject({ disabled: true })
+    expect(attempts()).toHaveLength(2) // 로그인마다 하나
+  })
+
+  it('로그인·로그아웃의 캐시 정리에는 함께 없어진다', async () => {
+    loseConnection()
+    await expect(remove()).resolves.toBe('unverified')
+
+    client.clear() // useLogout과 로그인 화면이 부른다.
+
+    expect(attempts()).toEqual([])
+    expect(attempts(OTHER)).toEqual([])
   })
 })
