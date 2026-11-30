@@ -169,8 +169,9 @@ export function buildShelfDetail(
   const candidacyOf = (bookId: number): boolean | null => {
     if (candidateIds === null) return null
     if (candidateIds.has(bookId)) return true
-    // 평가 불가 도서가 있거나 평가 현황을 모르면, 후보에 없는 도서를 후보가 아니라고 판정할 수 없다.
-    return map.evaluation === 'complete' ? false : null
+    // 평가 불가 도서가 있거나 평가 현황을 모르거나 후보 목록이 전부가 아니면, 후보에 없는 도서를 후보가 아니라고
+    // 판정할 수 없다.
+    return map.evaluation === 'complete' && map.candidatesVerified ? false : null
   }
 
   const books: ShelfBook[] | null = items && []
@@ -215,12 +216,10 @@ export function buildShelfDetail(
     const observedIds = new Set(identified.map((b) => b.book?.bookId))
     // 상태를 모르는 관측이 있으면 그 관측의 도서를 알 수 없다.
     const allKnown = books !== null && books.every((b) => b.status !== 'UNCONFIRMED')
-    // 후보 목록은 평가를 마친 회차에서만 전부라고 할 수 있다.
+    // 후보 목록은 평가를 마친 회차에서, 후보 수와 평가 현황이 맞을 때만 전부라고 할 수 있다.
+    const evaluated = map.evaluation === 'complete' || map.evaluation === 'partial'
     const countable =
-      allKnown &&
-      (map.evaluation === 'complete' ||
-        map.evaluation === 'partial' ||
-        identified.every((b) => b.disposalCandidate === true))
+      allKnown && ((evaluated && map.candidatesVerified) || identified.every((b) => b.disposalCandidate === true))
     shelfDisposal = {
       assigned: assigned.map((book) => ({
         ...book,

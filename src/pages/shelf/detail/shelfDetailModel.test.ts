@@ -35,10 +35,20 @@ function detailOf(
     overrides
   const reviews = overrides.reviews ?? ready(store.getReviews(sessionId, { size: 100 }).items.content)
   const finalized = completed
-  const map = buildShelfMapModel({ shelves, analysis, reviews, finalized, missing, disposal, evaluation })
   const target = analysis.data.shelves.find((s) => s.shelfId === shelfId)
   const observations =
-    target?.scanStatus === 'RESULT_RECEIVED' ? ready(store.getShelfObservations(sessionId, shelfId)) : NOT_PRODUCED
+    rest.observations ??
+    (target?.scanStatus === 'RESULT_RECEIVED' ? ready(store.getShelfObservations(sessionId, shelfId)) : NOT_PRODUCED)
+  const map = buildShelfMapModel({
+    shelves,
+    analysis,
+    reviews,
+    finalized,
+    missing,
+    disposal,
+    evaluation,
+    observations: new Map([[shelfId, observations]]),
+  })
   const model = buildShelfDetail(map, 'loading', shelfId, {
     observations,
     reviews,
@@ -116,6 +126,8 @@ describe('시드 전체의 정합성', () => {
           }).toEqual(entry.counts)
           expect(count('UNCONFIRMED')).toBe(0)
           if (session.status === 'COMPLETED') expect(count('REVIEW_REQUIRED')).toBe(0)
+          // 요약의 정상 건수는 서가에 폐기 검토 표시 없이 놓인 정상 도서의 수다.
+          expect(entry.normal).toBe(books!.filter((b) => b.status === 'NORMAL' && b.disposalCandidate !== true).length)
           checked += 1
         } else expect([books, unshown]).toEqual([null, null])
 
@@ -229,7 +241,8 @@ describe('사서 검토 결과를 반영한 상태', () => {
     expect([hidden.review.finalStatus, hidden.observation.analysisStatus]).toEqual([finalStatus, 'REVIEW_REQUIRED'])
     expect(bookOf(model.books, observationId)).toBeUndefined()
     expect(model.scene.tiers[1].books).toHaveLength(model.books!.length)
-    expect(model.entry.markers).not.toContain('normal')
+    // 숨긴 관측은 정상 건수에 넣지 않는다. 정상은 서가에 놓은 정상 도서만 센다.
+    expect(model.entry.counts!.normal).toBe(model.books!.filter((b) => b.status === 'NORMAL').length)
   })
 
   it.each(['loading', 'error'] as const)('검토 결과가 %s이면 검토 대상만 미확인이다', (status) => {
@@ -338,6 +351,80 @@ describe('평가 현황에 따른 후보 여부', () => {
     expect(model.evaluation).toBe('complete')
     expect(others(model)).toEqual(new Set([false]))
     expect([model.entry.disposal, model.disposal!.assigned, model.disposal!.observedFromOtherShelves]).toEqual([0, [], 0])
+  })
+})
+
+describe('후보 목록이 전부가 아닐 때의 후보 여부', () => {
+  /** 회차 5의 A-02. 평가 불가 없이 평가한 것으로 만들고, 서가의 후보 한 권을 목록에서 뺄 수 있다. */
+  function scene() {
+    const store = seedStore()
+    const list = store.getDisposalCandidatesByShelf(5)
+    const summary = { ...store.getDisposalCandidates(5).summary, notEvaluable: 0 }
+    const before = shelfModel(detailOf(store, 5, 'A-02').model)
+    const dropped = before.books!.find((b) => b.disposalCandidate)!.book!.bookId
+    const shelves = list.shelves.map((group) => {
+      const books = group.books.filter((b) => b.bookId !== dropped)
+      return { ...group, books, candidateCount: books.length }
+    })
+    const open = (disposal: typeof list, evaluation = summary) => {
+      const { model, map } = detailOf(store, 5, 'A-02', { disposal: ready(disposal), evaluation: ready(evaluation) })
+      if (map.kind !== 'map') throw new Error('배치도 모델이 필요합니다')
+      return { detail: shelfModel(model), verified: map.candidatesVerified }
+    }
+    return { list, summary, dropped, shelves, open }
+  }
+  const flags = (detail: ReturnType<typeof shelfModel>, bookId: number) =>
+    detail.books!.filter((b) => b.book?.bookId === bookId).map((b) => b.disposalCandidate)
+  const unlisted = (detail: ReturnType<typeof shelfModel>) =>
+    new Set(detail.books!.filter((b) => identified(b.status) && b.disposalCandidate !== true).map((b) => b.disposalCandidate))
+
+  it('목록이 전부이고 평가 불가가 없으면 후보는 true, 나머지는 false다', () => {
+    const { list, dropped, open } = scene()
+    const { detail, verified } = open(list)
+
+    expect(verified).toBe(true)
+    expect(flags(detail, dropped)).toEqual([true])
+    expect(unlisted(detail)).toEqual(new Set([false]))
+    expect(detail.disposal!.observedFromOtherShelves).toBe(0)
+  })
+
+  it.each<[string, (s: ReturnType<typeof scene>) => Parameters<ReturnType<typeof scene>['open']>]>([
+    ['목록이 후보 수보다 적으면', (s) => [{ ...s.list, shelves: s.shelves }]],
+    [
+      '평가 현황의 폐기 검토 수가 목록보다 많으면',
+      (s) => [{ totalCandidates: s.list.totalCandidates - 1, shelves: s.shelves }],
+    ],
+    [
+      '평가 현황의 폐기 검토 수가 목록보다 적으면',
+      (s) => [{ totalCandidates: s.list.totalCandidates - 1, shelves: s.shelves }, { ...s.summary, disposalReview: s.summary.disposalReview - 2 }],
+    ],
+  ])('%s 목록에 없는 도서를 후보가 아니라고 하지 않는다', (_label, args) => {
+    const s = scene()
+    const { detail, verified } = s.open(...args(s))
+
+    expect(verified).toBe(false)
+    expect(detail.evaluation).toBe('complete')
+    expect(flags(detail, s.dropped)).toEqual([null])
+    expect(unlisted(detail)).toEqual(new Set([null]))
+    // 배치도의 정상 건수와 모순되지 않는다.
+    expect(detail.entry.normal).toBe('mismatch')
+    expect(detail.disposal!.observedFromOtherShelves).toBeNull()
+    // 목록에 있는 후보의 표시는 그대로다.
+    const listed = new Set(s.shelves.flatMap((g) => g.books.map((b) => b.bookId)))
+    const known = detail.books!.filter((b) => identified(b.status) && listed.has(b.book!.bookId))
+    expect(known.length).toBeGreaterThan(0)
+    expect(known.every((b) => b.disposalCandidate === true && b.appearance.markers.includes('disposal'))).toBe(true)
+  })
+
+  it('일부 평가 불가 회차도 목록이 전부가 아니면 다른 서가 후보 권수를 세지 않는다', () => {
+    const s = scene()
+    const partial = { ...s.summary, notEvaluable: 1 }
+
+    const full = s.open(s.list, partial).detail
+    const short = s.open({ ...s.list, shelves: s.shelves }, partial).detail
+
+    expect([full.evaluation, full.disposal!.observedFromOtherShelves]).toEqual(['partial', 0])
+    expect([short.evaluation, short.disposal!.observedFromOtherShelves]).toEqual(['partial', null])
   })
 })
 

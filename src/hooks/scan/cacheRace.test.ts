@@ -18,7 +18,7 @@ import { scanSessionQueryOptions } from './useScanSession'
 import { loadMoreScanSessions, scanSessionsInfiniteQueryOptions } from './useScanSessions'
 
 // 회차 생성과 더보기 요청이 겹치는 경합을 실제 300ms Mock 지연과 가짜 타이머로 순서를 고정해 재현한다.
-// 테스트는 제품 코드(createScanSessionMutationOptions, invalidateAfterCreate, loadMoreScanSessions)를 그대로 호출하며,
+// 테스트는 제품 코드(createScanSessionMutationOptions, loadMoreScanSessions)를 그대로 호출하며,
 // 안전한 더보기나 캐시 갱신 로직을 따로 다시 만들지 않는다.
 //
 // Mock은 응답 시점에 저장소를 읽으므로, 생성 이전에 시작한 요청의 "늦은 응답"은 생성 이후의 데이터(한 칸씩 밀린 목록)를 담는다.

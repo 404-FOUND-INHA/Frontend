@@ -11,6 +11,8 @@ import { scanSessionQueryOptions } from '@/hooks/scan/useScanSession'
 import { getScanStore, resetScanStore } from '@/mocks/scan/store'
 import ScanDetailPage from './ScanDetailPage'
 import ScanFinalizeDialog from './ScanFinalizeDialog'
+import { signIn } from '@/test/scanAuth'
+import { clearTokens } from '@/auth/tokenStore'
 
 // 실제 상세 화면을 정적 마크업으로 렌더링해, 쿼리·mutation 상태에 따른 화면을 확인한다.
 // 정적 렌더링은 요청을 보내지 않으므로 필요한 상태는 캐시에 먼저 만든다. 클릭 동작은 다루지 않는다.
@@ -25,8 +27,10 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  clearTokens()
   client.clear()
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
 })
 
 const render = (element: ReactNode) => renderToStaticMarkup(createElement(QueryClientProvider, { client }, element))
@@ -118,6 +122,17 @@ describe('회차 상태별 검토 영역', () => {
     expect(text).toContain('검토 완료 0건')
     expect(confirmButton(html)?.disabled).toBe(false)
     expect(text).toContain('바로 회차를 확정할 수 있습니다.')
+  })
+
+  it('http 모드: 확정을 보류해 검토를 마친 회차도 버튼을 비활성화하고 이유를 알린다', async () => {
+    await load(3) // 캐시는 Mock으로 채우고, 화면만 http 모드로 렌더링한다
+    vi.stubEnv('VITE_API_MODE', 'http')
+    signIn(client) // http 모드의 확정 영역은 사서에게만 보인다
+    const html = renderPage(3)
+
+    expect(confirmButton(html)?.disabled).toBe(true)
+    expect(textOf(html)).toContain('실제 데이터의 회차 확정은 아직 지원하지 않습니다.')
+    expect(textOf(html)).not.toContain('모든 필수 검토가 완료되었습니다.')
   })
 
   it('COMPLETED: 검토 현황을 유지하고 확정 버튼은 없다', async () => {

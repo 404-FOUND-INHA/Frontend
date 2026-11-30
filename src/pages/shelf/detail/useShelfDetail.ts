@@ -2,7 +2,7 @@ import { useShelfObservations } from '@/hooks/scan/useShelfObservations'
 import type { ShelfObservationsResponse } from '@/types/scan/analysis'
 import { NOT_PRODUCED, buildShelfMapModel, toSource, type Source } from '../shelfMapModel'
 import type { ShelfMapStatus } from '../shelfMapText'
-import { failureOf, useShelfRoundData, type MapBasis, type MapProblem } from '../useShelfRoundData'
+import { failureOf, mismatchFailures, useShelfRoundData, type MapBasis, type MapProblem } from '../useShelfRoundData'
 import { buildShelfDetail, type ShelfDetailModel } from './shelfDetailModel'
 
 interface ShelfDetailArgs {
@@ -21,11 +21,23 @@ interface ShelfDetailArgs {
 export function useShelfDetail({ shelfId, zone, basis, problems = [] }: ShelfDetailArgs) {
   const round = useShelfRoundData(zone, basis, problems)
   const { shelves, analysis, reviews, finalized, missing, disposal, evaluation } = round
-  const map =
+  const buildMap = (observed: ReadonlyMap<number, Source<ShelfObservationsResponse>>) =>
     shelves.status === 'ready'
-      ? buildShelfMapModel({ shelves, analysis, reviews, finalized, missing, disposal, evaluation })
+      ? buildShelfMapModel({
+          shelves,
+          analysis,
+          reviews,
+          finalized,
+          missing,
+          disposal,
+          evaluation,
+          observations: observed,
+        })
       : null
-  const inspection = map?.kind === 'map' ? map.entries.find((e) => e.shelfId === shelfId)?.inspection : undefined
+  // 점검 대상이고 결과를 받았는지는 관측 목록 없이 정해진다. 관측을 받은 뒤 그 목록으로 서가 모델을 다시 만든다.
+  const outline = buildMap(new Map())
+  const inspection =
+    outline?.kind === 'map' ? outline.entries.find((e) => e.shelfId === shelfId)?.inspection : undefined
   const received = inspection === 'observed' || inspection === 'noObservation'
   const observationsQuery = useShelfObservations(
     received && basis.status === 'ready' ? basis.session.id : Number.NaN,
@@ -39,6 +51,14 @@ export function useShelfDetail({ shelfId, zone, basis, problems = [] }: ShelfDet
       ? { status: analysis.status === 'loading' ? 'loading' : 'error' }
       : NOT_PRODUCED
   const observationsFailed = received && observationsQuery.isError
+  const map = buildMap(new Map([[shelfId, observations]]))
+  const mismatched = mismatchFailures(
+    map?.kind === 'map' ? map.entries.filter((e) => e.shelfId === shelfId) : [],
+    () => {
+      round.refetchNormalSources()
+      void observationsQuery.refetch({ cancelRefetch: false })
+    },
+  )
 
   const model: ShelfDetailModel = buildShelfDetail(map, shelves.status === 'loading' ? 'loading' : 'error', shelfId, {
     observations,
@@ -64,7 +84,11 @@ export function useShelfDetail({ shelfId, zone, basis, problems = [] }: ShelfDet
   return {
     model,
     status,
-    failures: observationsFailed ? [...round.failures, failureOf('관측 도서', observationsQuery)] : round.failures,
+    failures: [
+      ...round.failures,
+      ...(observationsFailed ? [failureOf('관측 도서', observationsQuery)] : []),
+      ...mismatched,
+    ],
     retryFailed: () => {
       round.retryFailed()
       if (observationsFailed) void observationsQuery.refetch({ cancelRefetch: false })

@@ -1,7 +1,10 @@
+import { useIsMutating } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import Page from '@/components/common/Page'
+import { scanKeys } from '@/hooks/scan/queryKeys'
 import { useScanSession } from '@/hooks/scan/useScanSession'
 import ScanAnalysisSection from './ScanAnalysisSection'
+import ScanDeleteSection from './ScanDeleteSection'
 import ScanLayoutButton from './ScanLayoutButton'
 import ScanProgressSteps from './ScanProgressSteps'
 import ScanResultsSection from './ScanResultsSection'
@@ -12,6 +15,7 @@ import { getDetailViewState, parseSessionId } from './scanDetailView'
 import { isFromList, scanPaths } from './scanPaths'
 import { showsResults } from './scanResultsView'
 import { showsReview } from './scanReviewView'
+import { useRemovalRedirect } from './useRemovalRedirect'
 import './scanDetail.css'
 
 const BODY_MESSAGE = {
@@ -21,14 +25,18 @@ const BODY_MESSAGE = {
   error: '회차 정보를 불러오지 못했습니다',
 } as const
 
-// 장서점검 회차 상세(기본 정보, 처리 단계, 자동 분석 결과, 사서 검토 현황과 회차 확정, 확정한 회차의 최종 점검·가치평가 결과).
+// 장서점검 회차 상세(기본 정보, 처리 단계, 자동 분석 결과, 사서 검토 현황과 회차 확정, 확정한 회차의 최종 점검·가치평가 결과,
+// 확정 전 회차의 삭제).
 export default function ScanDetailPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const { sessionId } = useParams()
   const id = parseSessionId(sessionId)
   // 훅은 항상 호출한다. 유효하지 않은 ID는 NaN을 넘겨 useScanSession의 enabled 조건(Number.isInteger)으로 요청을 막는다.
-  const query = useScanSession(id ?? Number.NaN)
+  // 삭제 요청 중에는 자동 조회를 멈춘다.
+  const removing = useIsMutating({ mutationKey: scanKeys.remove(id ?? Number.NaN), exact: true }) > 0
+  const query = useScanSession(id ?? Number.NaN, { paused: removing })
+  useRemovalRedirect(id)
   const view = getDetailViewState({
     idValid: id !== null,
     isPending: query.isPending,
@@ -90,6 +98,7 @@ export default function ScanDetailPage() {
                 <ScanLayoutButton sessionId={query.data.id} />
               </>
             )}
+            <ScanDeleteSection key={`delete-${query.data.id}`} session={query.data} />
           </>
         )}
       </div>

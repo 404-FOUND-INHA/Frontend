@@ -101,6 +101,9 @@
   color: var(--scan-sub);
 }
 .scan-notice--error { padding: 10px 12px; border-radius: 8px; background: #fef2f2; color: #b91c1c; }
+/* 권한 확인 실패 안내(ScanPermissionNotice)를 목록의 다른 안내와 같은 위치에 둔다. */
+.scan-list .scan-detail-notice { margin: 12px 0 0; }
+.scan-removed { margin: 12px 0 0; padding: 10px 12px; border-radius: 8px; background: #eff6ff; font-size: 13px; line-height: 1.45; color: #1e3a8a; word-break: keep-all; overflow-wrap: anywhere; }
 .scan-notice + .scan-cards { padding-top: 12px; }
 .scan-cards + .scan-notice { margin: 0 0 16px; }
 

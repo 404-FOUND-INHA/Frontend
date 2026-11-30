@@ -1,0 +1,9 @@
+/* 회차 삭제 영역. 확정·배치도 같은 주요 작업과 떨어진 맨 아래에 둔다. */
+
+.scan-delete { margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--app-border); }
+.scan-delete .scan-detail-notice { margin-bottom: 12px; }
+.scan-delete-btn { width: 100%; min-height: 44px; padding: 10px 16px; border: 1px solid #b91c1c; border-radius: 12px; background: #b91c1c; color: #fff; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.scan-delete-btn:disabled { opacity: 0.5; cursor: default; }
+.scan-delete-btn:focus-visible { outline: 2px solid #b91c1c; outline-offset: 2px; }
+
+.scan-dialog-btn--danger { background: #b91c1c; color: #fff; }

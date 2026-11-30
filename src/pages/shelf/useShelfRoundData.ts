@@ -1,3 +1,4 @@
+import { isRequestableId } from '@/hooks/scan/queryKeys'
 import { useAllMissingCandidates } from '@/hooks/scan/useAllMissingCandidates'
 import { useAllScanReviews } from '@/hooks/scan/useAllScanReviews'
 import { useDisposalCandidates } from '@/hooks/scan/useDisposalCandidates'
@@ -5,7 +6,7 @@ import { useDisposalCandidatesByShelf } from '@/hooks/scan/useDisposalCandidates
 import { useScanAnalysis } from '@/hooks/scan/useScanAnalysis'
 import { useShelves } from '@/hooks/scan/useShelves'
 import type { ScanSessionResponse } from '@/types/scan/api'
-import { NOT_PRODUCED, toSource, type Source } from './shelfMapModel'
+import { NOT_PRODUCED, toSource, type ShelfMapEntry, type Source } from './shelfMapModel'
 
 // 한 자료실과 기준 회차의 서가 점검 현황 조회. 배치도와 서가 상세가 같은 조회와 같은 정책을 쓴다.
 
@@ -40,6 +41,16 @@ export function failureOf(label: string, query: TrackedQuery): RoundFailure {
     busy: query.isFetching,
     retry: () => void query.refetch({ cancelRefetch: false }),
   }
+}
+
+/** 받은 결과가 서로 맞지 않아 정상 건수를 정하지 못한 서가가 있으면, 다시 조회할 수 있게 알린다. */
+export function mismatchFailures(
+  entries: readonly ShelfMapEntry[],
+  refetch: (shelfIds: number[]) => void,
+): RoundFailure[] {
+  const shelfIds = entries.filter((entry) => entry.normal === 'mismatch').map((entry) => entry.shelfId)
+  if (shelfIds.length === 0) return []
+  return [{ label: '정상 도서 집계', stale: false, busy: false, retry: () => refetch(shelfIds) }]
 }
 
 /** problems는 화면에서 따로 조회하다 실패한 정보로, 실패 안내와 재시도에 함께 담는다. */
@@ -94,5 +105,32 @@ export function useShelfRoundData(zone: string, basis: MapBasis, problems: reado
     for (const problem of problems) problem.retry()
   }
 
-  return { shelvesQuery, shelves, analysis, reviews, finalized, missing, disposal, evaluation, failures, retryFailed }
+  /**
+   * 정상 건수를 정하는 조회가 서로 맞지 않을 때, 성공한 것까지 다시 조회한다. 후보 목록과 평가 현황은 함께 받는다.
+   * refetch()는 조회하지 않기로 한(enabled: false) 조회도 실행하므로, 요청할 회차 ID가 있는 것만 부른다.
+   */
+  const refetchNormalSources = () => {
+    const sessionId = session?.id ?? Number.NaN
+    const sources: [query: TrackedQuery, id: number][] = [
+      [analysisQuery, sessionId],
+      [reviewsQuery, sessionId],
+      [disposalQuery, completedId],
+      [evaluationQuery, completedId],
+    ]
+    for (const [query, id] of sources) if (isRequestableId(id)) void query.refetch({ cancelRefetch: false })
+  }
+
+  return {
+    shelvesQuery,
+    shelves,
+    analysis,
+    reviews,
+    finalized,
+    missing,
+    disposal,
+    evaluation,
+    failures,
+    retryFailed,
+    refetchNormalSources,
+  }
 }

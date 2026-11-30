@@ -192,6 +192,33 @@ describe('서가와 도서의 표시', () => {
     expect(observedIds(html)).not.toContain(hidden[0])
   })
 
+  it('정상 도서에는 색 강조나 표시를 더하지 않고, 정상 건수는 누를 수 없는 요약 항목이다', async () => {
+    const shelf = await load('A-02', 5)
+    const html = renderSession(5, shelf.id)
+    const plain = [...html.matchAll(/data-fill="plain" data-markers="([^"]*)"/g)].map((m) => m[1])
+
+    expect(plain.length).toBeGreaterThan(0)
+    expect(new Set(plain)).toEqual(new Set(['']))
+    expect(html).not.toContain('s3d-marker shelf-swatch--normal')
+    expect(chipsOf(html)).toMatch(/^정상 \d+건 오배치/)
+    expect(html).toMatch(/<span class="shelf-chip shelf-chip--normal">/)
+    expect(html).not.toMatch(/<button [^>]*class="shelf-chip shelf-chip--normal"/)
+  })
+
+  it('표시가 둘인 도서는 점검 상태, 폐기 검토 순서로 나란히 놓고 책은 점검 상태의 색이다', async () => {
+    const shelf = await load('A-01', 5)
+    const html = renderSession(5, shelf.id)
+    const sets = [...html.matchAll(/data-markers="([^"]+)"/g)].map((m) => m[1])
+    const pairs = sets.filter((set) => set.includes(' '))
+
+    expect(pairs).toEqual(['misplaced disposal'])
+    expect(html).toMatch(/data-fill="misplaced" data-markers="misplaced disposal"/)
+    // 나란히 놓는 모양은 표시가 둘인 도서에만 쓰고, 왼쪽부터 점검 상태, 폐기 검토다.
+    expect(html.match(/s3d-markers--pair/g)).toHaveLength(pairs.length)
+    expect(html).toMatch(/s3d-markers--pair[^>]*><span class="s3d-marker shelf-swatch--misplaced"><\/span><span class="s3d-marker shelf-swatch--disposal">/)
+    expect(sets.length).toBeGreaterThan(pairs.length)
+  })
+
   it('검토 중 회차는 검토 필요를 보여 주고 폐기 검토는 확정 후라고 알린다', async () => {
     const shelf = await load('B-02', 2)
     const html = renderSession(2, shelf.id)
@@ -503,6 +530,9 @@ describe('상태별 화면', () => {
 
     expect(textOf(html)).toContain('불러오지 못한 정보: 사서 검토 결과')
     expect(chipsOf(html)).toContain('검토 결과 확인 불가')
+    // 검토 대상의 결과를 모르면 자동 정상만으로 정상 건수를 쓰지 않는다.
+    expect(chipsOf(html)).toContain('정상 확인 불가')
+    expect(chipsOf(html)).not.toMatch(/정상 \d+건/)
     expect(fillsOf(html)).toContain('unconfirmed')
     expect(fillsOf(html)).not.toContain('reviewRequired')
   })
@@ -609,6 +639,29 @@ describe('도서 정보 카드', () => {
     ])
     expect(text).toContain('폐기 검토 대상')
     expect(text).not.toContain('2단')
+  })
+
+  it('폐기 검토 후보인 정상 도서는 폐기 검토 배지만 붙이고, 판정과 후보 정보는 그대로다', async () => {
+    const { books } = await booksOf(5, 'A-01')
+    const book = books!.find((b) => b.status === 'NORMAL' && b.disposalCandidate === true)!
+    const pills = (target: ShelfBook) => {
+      const markup = render(
+        createElement(BookInfoCard, { book: target, context: context(true), onPrevious: null, onNext: null, onClose: () => {} }),
+      )
+      return [...markup.matchAll(/<span class="shelf-pill shelf-pill--(\w+)">/g)].map((m) => m[1])
+    }
+
+    expect(pills(book)).toEqual(['disposal'])
+    expect(card(book, context(true))).toContain('폐기 검토 대상')
+    expect(card(book, context(true))).toContain(`등록번호 ${book.book!.registrationNo}`)
+    expect([book.status, book.observation.analysisStatus, book.appearance]).toEqual([
+      'NORMAL',
+      'NORMAL',
+      { fill: 'disposal', markers: ['disposal'] },
+    ])
+    // 폐기 후보가 아닌 정상 도서와 다른 이상 상태의 배지는 그대로다.
+    expect(pills(books!.find((b) => b.status === 'NORMAL' && b.disposalCandidate !== true)!)).toEqual(['NORMAL'])
+    expect(pills(books!.find((b) => b.appearance.markers.length === 2)!)).toEqual(['MISPLACED', 'disposal'])
   })
 
   it('검토 필요 도서는 Vision 인식 정보와 사유를 보여 주고 폐기 검토를 말하지 않는다', async () => {

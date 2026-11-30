@@ -1,5 +1,6 @@
 import { onlineManager } from '@tanstack/react-query'
 import { ERROR_CODE, isApiError } from '@/api/ApiError'
+import { isForbidden, isOutcomeUnknown } from '@/api/outcome'
 import { isRequestableId } from '@/hooks/scan/queryKeys'
 import type { ScanSessionStatus } from '@/types/scan/api'
 import type { ReviewListResponse, ReviewSummary } from '@/types/scan/review'
@@ -55,6 +56,8 @@ export const FINALIZE_GUIDE = {
   remaining: '필수 검토 완료 후 회차를 확정할 수 있습니다.',
   done: '모든 필수 검토가 완료되었습니다.',
   empty: '바로 회차를 확정할 수 있습니다.',
+  /** 실제 Backend 연동에서 확정을 보류한 상태. 검토 결과와 상관없이 확정할 수 없다. */
+  onHold: '실제 데이터의 회차 확정은 아직 지원하지 않습니다.',
 } as const
 
 export interface FinalizeState {
@@ -63,14 +66,17 @@ export interface FinalizeState {
   guide: string
 }
 
-/** 확정 조건: REVIEW 회차, 성공한 최신 검토 조회, 미처리 0건, 진행 중인 확정 요청 없음. 분석 조회는 보지 않는다. */
+/** 확정 조건: 보류 아님, REVIEW 회차, 성공한 최신 검토 조회, 미처리 0건, 진행 중인 확정 요청 없음. 분석 조회는 보지 않는다. */
 export function getFinalizeState(input: {
   status: ScanSessionStatus
   review: ReviewViewState
   /** 이 회차의 확정 요청이 진행 중인가 */
   submitting: boolean
+  /** 확정 자체를 보류한 상태인가 (api/scanSessions.ts의 isFinalizeOnHold) */
+  onHold?: boolean
 }): FinalizeState {
-  const { status, review, submitting } = input
+  const { status, review, submitting, onHold } = input
+  if (onHold) return { enabled: false, guide: FINALIZE_GUIDE.onHold }
   if (review.body !== 'result' || review.refreshError) return { enabled: false, guide: FINALIZE_GUIDE.unknown }
 
   const { totalRequired, remaining } = review.summary
@@ -129,10 +135,14 @@ export const FINALIZE_ERROR_TEXT = {
   notFinalizable: '이미 확정되었거나 확정할 수 없는 상태의 회차입니다.',
   notFound: '장서점검 회차를 찾을 수 없습니다.',
   generic: '회차를 확정하지 못했습니다. 잠시 후 다시 시도해 주세요.',
+  unknown: '확정 요청의 결과를 확인하지 못했습니다. 회차 상태를 확인한 뒤 다시 시도해 주세요.',
+  forbidden: '회차를 확정할 권한이 없습니다. 회차 확정은 사서만 할 수 있습니다.',
 } as const
 
 /** 확정 실패 안내. Backend 메시지 원문은 쓰지 않는다. */
 export function describeFinalizeError(error: unknown): string {
+  if (isOutcomeUnknown(error)) return FINALIZE_ERROR_TEXT.unknown
+  if (isForbidden(error)) return FINALIZE_ERROR_TEXT.forbidden
   const code = isApiError(error) ? error.code : undefined
   if (code === ERROR_CODE.SCAN_REVIEW_INCOMPLETE) return FINALIZE_ERROR_TEXT.incomplete
   if (code === ERROR_CODE.SCAN_SESSION_NOT_FINALIZABLE) return FINALIZE_ERROR_TEXT.notFinalizable

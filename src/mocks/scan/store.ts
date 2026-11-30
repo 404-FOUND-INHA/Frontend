@@ -1,4 +1,5 @@
 import { ApiError, ERROR_CODE } from '@/api/ApiError'
+import { SCAN_SESSION_HAS_DEPENDENT_RESULTS_CODE, SCAN_SESSION_NOT_DELETABLE_CODE } from '@/api/scanSessionCodes'
 import type { ObservationDetailResponse, ScanAnalysisResponse, ShelfObservationsResponse } from '@/types/scan/analysis'
 import type {
   FieldError,
@@ -70,6 +71,7 @@ const MESSAGE = {
   SCAN_SHELF_NOT_IN_SESSION: '해당 회차의 점검 대상 서가가 아닙니다.',
   SCAN_OBSERVATION_NOT_FOUND: '해당 회차의 관측 도서를 찾을 수 없습니다.',
   SCAN_SESSION_NOT_FINALIZABLE: '확정할 수 있는 회차 상태가 아닙니다.',
+  SCAN_SESSION_NOT_DELETABLE: '확정된 회차는 삭제할 수 없습니다.',
 } as const
 
 export interface ScanStore {
@@ -93,6 +95,8 @@ export interface ScanStore {
   getShelf(shelfId: number): ShelfResponse
   /** 검토를 마친 REVIEW 회차를 확정한다. 실패하면 아무것도 바뀌지 않는다. */
   finalizeSession(sessionId: number): FinalizeResponse
+  /** 확정 전 회차와 그 점검 기록을 삭제한다. 실패하면 아무것도 바뀌지 않는다. 도서·서가는 남는다. */
+  deleteSession(sessionId: number): void
   /** 현재 저장소 내용의 복사본 (테스트·디버깅용) */
   snapshot(): MockData
 }
@@ -382,6 +386,28 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
       const plan = planFinalization(data, session, { now: seoulDateTimeWithMillis(now()), userId: SEED_LIBRARIAN.id })
       applyFinalization(data, plan)
       return plan.response
+    },
+
+    deleteSession(sessionId) {
+      // Backend ScanSessionDeleteService: 회차(404) → 상태(SCAN_011) → 있어서는 안 되는 결과(SCAN_012) → 삭제
+      const session = requireQueryTarget(sessionId)
+      if (session.status === 'COMPLETED') {
+        throw fail(409, SCAN_SESSION_NOT_DELETABLE_CODE, MESSAGE.SCAN_SESSION_NOT_DELETABLE)
+      }
+      const missing = data.missingCandidates.filter((c) => c.sessionId === sessionId).length
+      const evaluations = data.evaluations.filter((e) => e.sessionId === sessionId).length
+      if (missing > 0 || evaluations > 0) {
+        throw fail(
+          409,
+          SCAN_SESSION_HAS_DEPENDENT_RESULTS_CODE,
+          `소재불명 후보 ${missing}건, 평가 결과 ${evaluations}건이 있어 삭제할 수 없습니다.`,
+        )
+      }
+      const observationIds = new Set(data.observations.filter((o) => o.sessionId === sessionId).map((o) => o.id))
+      data.reviews = data.reviews.filter((r) => !observationIds.has(r.observationId))
+      data.observations = data.observations.filter((o) => o.sessionId !== sessionId)
+      data.sessionShelves = data.sessionShelves.filter((link) => link.sessionId !== sessionId)
+      data.sessions = data.sessions.filter((s) => s.id !== sessionId)
     },
 
     snapshot() {

@@ -1,10 +1,67 @@
 import { ERROR_CODE, isApiError } from '@/api/ApiError'
+import { isForbidden, isOutcomeUnknown } from '@/api/outcome'
+import { isSameAuthSession } from '@/hooks/scan/authSession'
+import { describeBlocked } from '@/hooks/scan/mutationGuard'
+import type { ScanPermission } from '@/hooks/scan/useScanPermission'
 import type { ScanRoomResponse, ScanSessionCreateRequest } from '@/types/scan/api'
 import { isValidIsoDate } from '@/utils/calendarDate'
 
 // 회차 생성 화면의 폼 검증·요청 변환·오류 문구(순수 함수). 화면 컴포넌트에서 분리해 단위 테스트한다.
 
 export const MAX_SESSION_NAME_LENGTH = 100
+
+export const PERMISSION_LOST_TEXT = '권한을 확인하지 못해 회차를 생성할 수 없습니다.'
+
+/**
+ * 생성 폼을 보여 주는가. 처음에는 사서로 확인해야 만든다. 만든 뒤 같은 로그인의 권한 재확인이 실패하면 폼을 유지해
+ * 입력과 진행 중인 요청의 결과 처리를 잃지 않는다(제출은 막는다). 로그인이 바뀌었거나, 로그인 정보가 없거나,
+ * 사서가 아니라고 확인되면 보여 주지 않는다. verifiedSession은 nextVerifiedSession이 정한다.
+ */
+export function showsCreateForm(permission: ScanPermission, session: string | null, verifiedSession: string | null): boolean {
+  if (permission === 'allowed') return true
+  return permission === 'failed' && session !== null && session === verifiedSession
+}
+
+/**
+ * 사서임을 확인한 로그인의 기록. 확인되면 지금 로그인을 남기고, 사서가 아니라고 확인되면 지운다. 그러지 않으면
+ * 거절 뒤의 확인 실패에 폼이 다시 나타난다. 확인 중이거나 확인에 실패한 것은 판정이 아니라 기록을 바꾸지 않는다.
+ */
+export function nextVerifiedSession(
+  permission: ScanPermission,
+  session: string | null,
+  verifiedSession: string | null,
+): string | null {
+  if (permission === 'allowed') return session
+  return permission === 'denied' ? null : verifiedSession
+}
+
+/**
+ * 폼을 그린 로그인(formSession)에서만 생성 요청을 시작하고, 결과도 그 로그인의 화면에만 반영한다. 제출할 때 부른다.
+ * 다른 로그인의 토큰이 저장된 뒤 화면을 다시 그리기 전에 제출하거나 응답이 올 수 있어, 폼의 key만으로는 막지
+ * 못한다. 부를 때와 콜백을 실행하기 직전에 저장된 토큰의 로그인을 읽는다.
+ * 로그인이 바뀌었거나 없으면 start를 부르지 않고(제출 잠금도 걸리지 않는다), 보낸 뒤 바뀌었으면 성공 이동과 실패
+ * 처리를 하지 않는다. onSettled는 화면의 제출 잠금을 푸는 것이라 항상 실행한다. 캐시 갱신은 훅의 콜백이 맡는다.
+ */
+export function submitFromForm<Success extends unknown[], Failure extends unknown[]>(
+  formSession: string | null,
+  handlers: {
+    onSuccess: (...args: Success) => void
+    onError: (...args: Failure) => void
+    onSettled: () => void
+  },
+  start: (callbacks: typeof handlers) => void,
+): void {
+  if (!isSameAuthSession(formSession)) return
+  start({
+    onSuccess: (...args: Success) => {
+      if (isSameAuthSession(formSession)) handlers.onSuccess(...args)
+    },
+    onError: (...args: Failure) => {
+      if (isSameAuthSession(formSession)) handlers.onError(...args)
+    },
+    onSettled: handlers.onSettled,
+  })
+}
 
 /** 화면 입력 상태. API 요청 DTO(ScanSessionCreateRequest)와 구분한다. */
 export interface CreateFormValues {
@@ -173,11 +230,22 @@ export interface CreateFailure {
   refreshRooms: boolean
   /** 특정 입력 항목에 표시할 오류(Backend errors의 field로 확인된 경우만) */
   fields: { name?: string; zone?: string; date?: string }
+  /** 회차가 만들어졌는지 알 수 없는 실패(시간 초과, 네트워크 오류 등) */
+  outcomeUnknown?: boolean
 }
 
 export const FAILURE_GENERIC = '회차를 생성하지 못했습니다. 잠시 후 다시 시도해 주세요.'
 
+export const FAILURE_UNKNOWN = '회차 생성 요청의 결과를 확인하지 못했습니다.'
+export const FAILURE_FORBIDDEN = '회차를 생성할 권한이 없습니다. 점검 회차는 사서만 생성할 수 있습니다.'
+
 export function interpretCreateError(error: unknown): CreateFailure {
+  // 연결이나 권한 확인이 없어 요청을 보내지 않았다.
+  const blocked = describeBlocked(error)
+  if (blocked) return { message: blocked, refreshRooms: false, fields: {} }
+  // 자료실 상태를 다시 확인할 때까지 같은 요청을 보낼 수 없게 한다.
+  if (isOutcomeUnknown(error)) return { message: FAILURE_UNKNOWN, refreshRooms: true, fields: {}, outcomeUnknown: true }
+  if (isForbidden(error)) return { message: FAILURE_FORBIDDEN, refreshRooms: false, fields: {} }
   if (!isApiError(error)) return { message: FAILURE_GENERIC, refreshRooms: false, fields: {} }
 
   if (error.status === 409 && error.code === ERROR_CODE.SCAN_SESSION_ALREADY_OPEN) {
@@ -199,10 +267,44 @@ export function interpretCreateError(error: unknown): CreateFailure {
   return { message: FAILURE_GENERIC, refreshRooms: false, fields: {} }
 }
 
+/** 생성 실패 때 화면이 할 일 */
+export interface CreateFailureActions {
+  setFailure: (failure: CreateFailure) => void
+  /** 자료실 선택을 비운다(회차명·예정일은 유지) */
+  clearZone: () => void
+  /** 이 성공 횟수보다 늘어난 자료실 조회가 있어야 다시 제출을 받는다 */
+  setConflictMark: (mark: number) => void
+  /** 지금까지 성공한 자료실 조회 횟수 */
+  roomsCount: () => number
+  refreshRooms: () => void
+}
+
+/** 생성 mutation의 오류 콜백. roomsMark는 mutation이 자료실 재조회를 시작하기 전에 기록한 성공 횟수다. */
+export function applyCreateFailure(error: unknown, roomsMark: number | undefined, actions: CreateFailureActions): void {
+  const failure = interpretCreateError(error)
+  actions.setFailure(failure)
+  if (!failure.refreshRooms) return
+  // 자료실 상태가 바뀌었을 수 있다: 선택을 비우고 새 조회가 성공할 때까지 제출을 막는다.
+  actions.clearZone()
+  actions.setConflictMark(roomsMark ?? actions.roomsCount())
+  // 결과를 알 수 없는 실패의 재조회는 mutation이 이미 시작했다. 여기서 또 요청하지 않는다.
+  if (!failure.outcomeUnknown) actions.refreshRooms()
+}
+
 export type RoomsRefreshPhase = 'none' | 'refreshing' | 'failed' | 'done'
 
 /** 자료실 재조회가 끝나기 전에는 "새로 불러왔다"고 말하지 않는다. */
 export function describeFailure(failure: CreateFailure, phase: RoomsRefreshPhase): string {
+  // 자료실에 진행 중인 회차가 보여도 이번 요청으로 만든 것인지는 알 수 없으므로, 목록에서 확인하도록 안내한다.
+  if (failure.outcomeUnknown) {
+    if (phase === 'failed') {
+      return `${failure.message} 서버 상태도 불러오지 못해 회차가 만들어졌는지 확인할 수 없습니다. 연결을 확인한 뒤 점검 회차 목록을 확인해 주세요.`
+    }
+    if (phase === 'done') {
+      return `${failure.message} 자료실 상태를 새로 불러왔습니다. 다시 생성하기 전에 점검 회차 목록에서 생성 여부를 확인해 주세요.`
+    }
+    return `${failure.message} 서버 상태를 확인하는 중입니다.`
+  }
   if (!failure.refreshRooms || phase === 'none') return failure.message
   if (phase === 'refreshing') return `${failure.message} 자료실 상태를 다시 불러오는 중입니다.`
   if (phase === 'failed') return `${failure.message} 자료실 상태를 불러오지 못했습니다. 다시 시도해 주세요.`
