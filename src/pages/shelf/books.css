@@ -17,7 +17,7 @@
 .book-search p, .book-search nav, .book-search li span { font-size: 14px; color: #475569; }
 .book-search ul { min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0; padding: 0; list-style: none; }
 .book-search li + li { border-top: 1px solid var(--app-border); }
-.book-search li a { display: grid; gap: 2px; padding: 10px 4px; color: inherit; overflow-wrap: anywhere; }
+.book-search li a, .book-search-unassigned { display: grid; gap: 2px; padding: 10px 4px; color: inherit; overflow-wrap: anywhere; }
 .book-search li a:focus-visible { outline-offset: -2px; }
 .book-search button, .book-detail button { padding: 7px 12px; border: 1px solid var(--app-border); border-radius: 8px; color: var(--app-primary); background: white; cursor: pointer; }
 .book-search button:disabled { color: #94a3b8; cursor: default; }

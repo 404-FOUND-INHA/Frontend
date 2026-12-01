@@ -36,12 +36,12 @@ export default function BookSearchDialog({ onClose }: { onClose: () => void }) {
       />
       {!term ? <p>전체 서가에서 찾을 검색어를 입력하세요.</p>
         : term !== keyword ? <p role="status">검색 중…</p>
-        : <SearchResults key={keyword} keyword={keyword} />}
+        : <SearchResults key={keyword} keyword={keyword} onClose={onClose} />}
     </dialog>
   )
 }
 
-function SearchResults({ keyword }: { keyword: string }) {
+function SearchResults({ keyword, onClose }: { keyword: string; onClose: () => void }) {
   const [page, setPage] = useState(0)
   const query = useQuery({
     queryKey: ['books', 'search', keyword, page],
@@ -59,14 +59,21 @@ function SearchResults({ keyword }: { keyword: string }) {
     <>
       <p role="status">{totalElements ? `검색 결과 ${totalElements}권` : '검색 결과가 없습니다.'}</p>
       <ul>
-        {content.map((book) => (
-          <li key={book.id}>
-            <Link to={`/shelf/books/${book.id}`}>
+        {content.map((book) => {
+          const shelf = book.currentShelf
+          const label = (
+            <>
               <strong>{book.title}</strong>
-              <span>{[book.author, book.currentShelf?.shelfCode ?? '서가 미지정', book.registrationNo].filter(Boolean).join(' · ')}</span>
-            </Link>
-          </li>
-        ))}
+              <span>{[book.author, shelf?.shelfCode ?? '서가 미지정', book.registrationNo].filter(Boolean).join(' · ')}</span>
+            </>
+          )
+          return (
+            <li key={book.id}>
+              {shelf ? <Link to={`/shelf?shelfId=${shelf.id}`} onClick={onClose}>{label}</Link>
+                : <div className="book-search-unassigned">{label}</div>}
+            </li>
+          )
+        })}
       </ul>
       {totalPages > 1 && (
         <nav aria-label="검색 결과 페이지">
