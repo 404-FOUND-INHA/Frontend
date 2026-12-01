@@ -14,3 +14,15 @@
 .placement-canvas .placement-draft rect { fill: #faead2; stroke: var(--app-primary); stroke-width: 3; }
 .placement-save { border: 0; border-radius: 10px; min-height: 46px; background: var(--app-primary); color: white; font: inherit; font-weight: 700; cursor: pointer; }
 .placement-save:disabled, fieldset:disabled .placement-save { opacity: .5; }
+.placement-editor h2 { font-size: 18px; font-weight: 700; margin: 0 0 12px; }
+.placement-editor form + h2 { margin-top: 28px; }
+.floor-list { list-style: none; padding: 0; margin: 0; }
+.floor-list li { border-bottom: 1px solid var(--app-border); }
+.floor-list a, .floor-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.floor-list a { padding: 14px 0; color: var(--app-text); font-weight: 600; }
+.floor-list span { font-size: 13px; color: var(--app-primary); }
+.floor-shelves { display: flex; flex-wrap: wrap; gap: 6px; }
+.placement-editor button:not(.placement-save) { background: white; color: var(--app-primary); border: 1px solid var(--app-nav-border); padding: 8px 12px; border-radius: 8px; cursor: pointer; }
+.floor-shelves button[aria-pressed=true] { background: var(--app-tab-active-bg); border-color: var(--app-primary); }
+.floor-map-actions { display: flex; justify-content: flex-end; gap: 6px; padding: 8px 16px; }
+.floor-map-actions .shelf-edit-link { margin: 0; }

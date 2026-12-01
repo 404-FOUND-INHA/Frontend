@@ -1,3 +1,5 @@
+import { useQuery } from '@tanstack/react-query'
+import { floorListOptions } from '@/api/shelfFloors'
 import { useEffect } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import Page from '@/components/common/Page'
@@ -22,27 +24,34 @@ export default function ShelfMapPage() {
   const target = useShelf(targetId ?? Number.NaN)
   const { permission } = useScanPermission()
   const rooms = useScanRooms()
+  const floors = useQuery(floorListOptions)
+  const roomOptions: { zone: string; floorNo: number | null }[] = [...(rooms.data ?? [])]
+  for (const floor of floors.data ?? []) {
+    if (!roomOptions.some((r) => r.zone === floor.zone)) roomOptions.push(floor)
+  }
   const overall = useLatestCompletedSession()
 
   // 주소의 자료실이 없거나 목록에 없으면 가장 최근에 확정한 회차의 자료실, 그것도 없으면 첫 자료실이다.
-  const requested = rooms.data?.find((r) => r.zone === params.get('zone'))
+  const zoneParam = params.get('zone')
+  const requested = roomOptions.find((r) => r.zone === zoneParam)
   const waitingDefault = overall.data === undefined && overall.errorUpdatedAt === 0
   const defaultRoom =
     requested ??
-    (waitingDefault ? undefined : (rooms.data?.find((r) => r.zone === overall.data?.zone) ?? rooms.data?.[0]))
+    (waitingDefault || (zoneParam && floors.isPending && !rooms.data?.length) ? undefined : (roomOptions.find((r) => r.zone === overall.data?.zone) ?? roomOptions[0]))
   const targetRoom = target.data?.zone ? { zone: target.data.zone, floorNo: target.data.floorNo } : undefined
   const room = targetId === null ? defaultRoom : targetRoom
-  const roomOptions = rooms.data ?? []
+  const roomFloors = (floors.data ?? []).filter((f) => f.zone === room?.zone)
+  const focusedFloor = targetRoom?.floorNo ?? roomFloors.find((f) => String(f.floorNo) === params.get('floor'))?.floorNo
+  const editFloor = roomFloors.find((f) => f.floorNo === (focusedFloor ?? room?.floorNo))
   const options = targetRoom && !roomOptions.some((r) => r.zone === targetRoom.zone)
     ? [...roomOptions, targetRoom] : roomOptions
   const latest = useLatestCompletedSession(room?.zone)
 
   // 보고 있는 자료실을 주소에 남긴다. 서가 상세에서 돌아왔을 때 같은 자료실을 보여 준다.
   const shownZone = room?.zone
-  const zoneParam = params.get('zone')
   useEffect(() => {
-    if (targetId === null && shownZone !== undefined && shownZone !== zoneParam) setParams({ zone: shownZone }, { replace: true })
-  }, [shownZone, zoneParam, targetId, setParams])
+    if ((!zoneParam || !floors.isPending) && targetId === null && shownZone !== undefined && shownZone !== zoneParam) setParams({ zone: shownZone }, { replace: true })
+  }, [shownZone, zoneParam, targetId, setParams, floors.isPending])
 
   const basis: MapBasis = latest.data
     ? { status: 'ready', session: latest.data }
@@ -76,10 +85,14 @@ export default function ShelfMapPage() {
     >
       <div className="shelf-map">
         {permission === 'allowed' && (
-          <Link className="shelf-edit-link" to={room
-            ? `/shelf/layout?${new URLSearchParams({ zone: room.zone, floor: String(room.floorNo ?? 1) })}`
-            : '/shelf/layout'}>서가 등록·배치</Link>
+          <div className="floor-map-actions">
+            <Link className="shelf-edit-link" to="/shelf/layout">층 등록·관리</Link>
+            {editFloor && <Link className="shelf-edit-link" to={`/shelf/layout?id=${editFloor.id}`}>층 배치 편집</Link>}
+          </div>
         )}
+        {floors.isError && <p className="shelf-map-state" role="alert">
+          층 목록을 불러오지 못했습니다. <button onClick={() => void floors.refetch()}>다시 시도</button>
+        </p>}
         {room ? (
           <>
             <ShelfMapToolbar
@@ -97,7 +110,7 @@ export default function ShelfMapPage() {
                     ))}
                   </select>
                   <span className="shelf-map-room" aria-hidden="true">
-                    {formatRoomName(room)}
+                    {formatRoomName({ ...room, floorNo: focusedFloor ?? room.floorNo })}
                   </span>
                 </div>
               }
@@ -108,8 +121,13 @@ export default function ShelfMapPage() {
               }
             />
             <ShelfMapView
-              key={`${room.zone}:${targetId === null ? '' : location.key}:${basis.status === 'ready' ? basis.session.id : ''}`}
+              key={`${room.zone}:${focusedFloor ?? ''}:${targetId === null ? '' : location.key}:${basis.status === 'ready' ? basis.session.id : ''}`}
               initialShelfId={targetId}
+              registeredFloors={roomFloors.map((f) => f.floorNo)}
+              requestedFloor={focusedFloor}
+              onFloorChange={(floor) => {
+                if (floor !== null) setParams({ zone: room.zone, floor: String(floor) }, { replace: true })
+              }}
               zone={room.zone}
               basis={basis}
               problems={problems}
@@ -123,7 +141,7 @@ export default function ShelfMapPage() {
               <button type="button" className="scan-detail-btn" onClick={() => void target.refetch()}>다시 시도</button>
             </> : target.data ? '자료실이 등록되지 않은 서가입니다.' : '서가 위치를 불러오는 중…'}
           </div>
-        ) : rooms.data?.length === 0 ? (
+        ) : rooms.data?.length === 0 && !floors.isPending ? (
           <p className="shelf-map-state">등록된 자료실이 없습니다.</p>
         ) : rooms.isError && !rooms.data ? (
           <div className="shelf-map-state" role="alert">

@@ -13,6 +13,9 @@ import './shelfMap.css'
 export type { MapBasis, MapProblem }
 
 interface ShelfMapViewProps {
+  requestedFloor?: number
+  registeredFloors?: number[]
+  onFloorChange?: (floor: number | null) => void
   initialShelfId?: number | null
   zone: string
   basis: MapBasis
@@ -25,7 +28,7 @@ interface ShelfMapViewProps {
  * 한 자료실의 서가 배치도. 기준 회차의 분석 결과와 후보를 조회해 서가별로 표시한다.
  * 자료실이나 기준 회차가 바뀌면 key로 새로 마운트해 선택과 확대 상태를 이어받지 않는다.
  */
-export default function ShelfMapView({ initialShelfId = null, zone, basis, problems, detailPath }: ShelfMapViewProps) {
+export default function ShelfMapView({ requestedFloor, registeredFloors, onFloorChange, initialShelfId = null, zone, basis, problems, detailPath }: ShelfMapViewProps) {
   const { shelvesQuery, failures, retryFailed, refetchNormalSources, shelves, ...results } = useShelfRoundData(
     zone,
     basis,
@@ -100,7 +103,7 @@ export default function ShelfMapView({ initialShelfId = null, zone, basis, probl
         </p>
       )}
       <RoundNotes basis={basis} model={model} />
-      <ShelfMapBoard initialShelfId={initialShelfId} model={model} status={status} detailPath={detailPath} />
+      <ShelfMapBoard requestedFloor={requestedFloor} registeredFloors={registeredFloors} onFloorChange={onFloorChange} initialShelfId={initialShelfId} model={model} status={status} detailPath={detailPath} />
     </>
   )
 }
@@ -155,11 +158,12 @@ function RoundNotes({ basis, model }: { basis: MapBasis; model: Extract<ShelfMap
 
 /** 층 선택, 범례, 위치 미등록 서가, 지도와 선택한 서가의 요약 */
 function ShelfMapBoard({
+  requestedFloor, registeredFloors = [], onFloorChange,
   initialShelfId,
   model,
   status,
   detailPath,
-}: {
+}: Pick<ShelfMapViewProps, 'requestedFloor' | 'registeredFloors' | 'onFloorChange'> & {
   initialShelfId: number | null
   model: Extract<ShelfMapModel, { kind: 'map' }>
   status: ShelfMapStatus
@@ -173,15 +177,17 @@ function ShelfMapBoard({
     const shape = entry.shelf && shelfShape(entry.shelf)
     if (shape) placed.push({ entry, shape, label: shelfAccessibleName(entry, status) })
   }
-  const unplaced = model.entries.filter((entry) => !entry.placed)
+
 
   // 층마다 좌표를 따로 쓰므로 한 번에 한 층만 그린다. 낮은 층부터, 층 미등록은 마지막이다.
-  const floors = [...new Set(placed.map((p) => p.entry.shelf!.floorNo))].sort(
+  const floors = [...new Set([...registeredFloors, ...placed.map((p) => p.entry.shelf!.floorNo)])].sort(
     (a, b) => (a ?? Number.MAX_SAFE_INTEGER) - (b ?? Number.MAX_SAFE_INTEGER),
   )
-  const preferredFloor = floor === undefined
-    ? model.entries.find((entry) => entry.shelfId === initialShelfId)?.shelf?.floorNo : floor
+  const preferredFloor = floor !== undefined ? floor : requestedFloor !== undefined ? requestedFloor
+    : model.entries.find((entry) => entry.shelfId === initialShelfId)?.shelf?.floorNo
   const currentFloor = preferredFloor !== undefined && floors.includes(preferredFloor) ? preferredFloor : floors[0]
+  const unplaced = model.entries.filter((entry) => !entry.placed &&
+    (!registeredFloors.length || entry.shelf?.floorNo == null || entry.shelf.floorNo === currentFloor))
   const onFloor = placed.filter((p) => p.entry.shelf!.floorNo === currentFloor)
   const selected =
     [...onFloor.map((p) => p.entry), ...unplaced].find((entry) => entry.shelfId === selectedId) ?? null
@@ -200,6 +206,7 @@ function ShelfMapBoard({
               aria-pressed={value === currentFloor}
               onClick={() => {
                 setFloor(value)
+                onFloorChange?.(value)
                 setSelectedId(null)
               }}
             >

@@ -140,3 +140,20 @@ describe('서가 등록과 배치', () => {
     expect(store.getShelf(shelf.id)).toEqual(moved)
   })
 })
+
+describe('층별 배치 저장', () => {
+  it('빈 층을 유지하고, 여러 서가의 변경을 함께 적용한다', () => {
+    const store = storeOf()
+    const floor = store.registerFloor('층 배치 테스트', 2)
+    expect(store.listFloors()).toContainEqual(floor)
+    expect(store.getShelves({ zone: floor.zone })).toEqual([])
+    const placement = { zone: floor.zone, floorNo: 2, mapX: 50, mapY: 50, widthCm: 90, depthCm: 30, rotationDegree: 0 }
+    const change = (shelfCode: string) => ({ id: null, shelfCode, placement })
+    expect(errorOf(() => store.saveFloor(floor, [change('NEW-A'), change('A-01')]))).toEqual([409, 'SHELF_003'])
+    expect(store.getShelves({ zone: floor.zone })).toEqual([])
+    const saved = store.saveFloor(floor, [change('NEW-A'), change('NEW-B')])
+    expect(saved.revision).toBe(floor.revision + 1)
+    expect(codes(store.getShelves({ zone: floor.zone }))).toEqual(['NEW-A', 'NEW-B'])
+    expect(errorOf(() => store.saveFloor(floor, [change('NEW-C')]))).toEqual([409, 'COMMON_006'])
+  })
+})

@@ -23,7 +23,7 @@ import type {
   MissingCandidateStatus,
 } from '@/types/scan/missingCandidate'
 import type { FinalizeResponse, ReviewListParams, ReviewListResponse } from '@/types/scan/review'
-import type { ShelfListParams, ShelfPlacement, ShelfResponse } from '@/types/scan/shelf'
+import type { FloorChange, ShelfFloor, ShelfListParams, ShelfPlacement, ShelfResponse } from '@/types/scan/shelf'
 import { isValidIsoDate } from '@/utils/calendarDate'
 import { seoulDate, seoulDateTime, seoulDateTimeWithMillis } from '@/utils/seoulTime'
 import { buildAnalysis, buildObservationDetail, buildShelfObservations } from './analysis'
@@ -94,6 +94,9 @@ export interface ScanStore {
   getDisposalCandidatesByShelf(sessionId: number): ShelfCandidatesResponse
   searchBooks(keyword: string, page: number, size: number): PageResponse<BookSummary>
   getBook(id: number): BookDetail
+  listFloors(): ShelfFloor[]
+  registerFloor(zone: string, floorNo: number): ShelfFloor
+  saveFloor(floor: ShelfFloor, changes: FloorChange[]): ShelfFloor
   createShelf(code: string, placement: ShelfPlacement): ShelfResponse
   placeShelf(id: number, placement: ShelfPlacement): ShelfResponse
   getShelves(params?: ShelfListParams): ShelfResponse[]
@@ -153,6 +156,17 @@ function validateRequiredText(field: string, value: unknown, maxLength: number):
 export function createScanStore(initial: MockData, options: ScanStoreOptions = {}): ScanStore {
   const now = options.now ?? Date.now
   const data = structuredClone(initial)
+  const floors: ShelfFloor[] = []
+  function ensureFloor(zone: string, floorNo: number) {
+    const existing = floors.find((f) => f.zone === zone && f.floorNo === floorNo)
+    if (existing) return existing
+    const floor = { id: floors.length + 1, zone, floorNo, revision: 0 }
+    floors.push(floor)
+    return floor
+  }
+  for (const shelf of data.shelves) {
+    if (shelf.zone && shelf.floorNo !== null) ensureFloor(shelf.zone, shelf.floorNo)
+  }
   let nextSessionId = data.sessions.reduce((max, s) => Math.max(max, s.id), 0) + 1
 
   const openZones = () =>
@@ -346,11 +360,40 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
       return { ...bookSummary(book), expectedShelf: shelfRef(book.expectedShelfId), loanStatus: book.loanStatus }
     },
 
+    listFloors() {
+      return structuredClone(floors).sort((a, b) => a.zone.localeCompare(b.zone, 'ko') || a.floorNo - b.floorNo)
+    },
+    registerFloor(zone, floorNo) {
+      if (floors.some((f) => f.zone === zone && f.floorNo === floorNo)) {
+        throw fail(409, 'FLOOR_001', '이미 등록된 자료실 층입니다.')
+      }
+      return { ...ensureFloor(zone, floorNo) }
+    },
+    saveFloor(floor, changes) {
+      const stored = floors.find((f) => f.id === floor.id)
+      if (!stored || stored.revision !== floor.revision) throw fail(409, 'COMMON_006', '층 배치가 변경되었습니다.')
+      const codes = new Set<string>()
+      for (const change of changes) {
+        const code = change.shelfCode.trim()
+        const existing = data.shelves.find((s) => s.shelfCode === code)
+        if (!code || codes.has(code) || change.placement.zone !== stored.zone || change.placement.floorNo !== stored.floorNo) throw invalidInput()
+        codes.add(code)
+        if (change.id === null && existing) throw fail(409, 'SHELF_003', '이미 등록된 서가 코드입니다.')
+        if (change.id !== null && (!existing || existing.id !== change.id || existing.zone !== stored.zone || existing.floorNo !== stored.floorNo)) throw invalidInput()
+      }
+      for (const change of changes) {
+        if (change.id === null) this.createShelf(change.shelfCode.trim(), change.placement)
+        else this.placeShelf(change.id, change.placement)
+      }
+      stored.revision++
+      return { ...stored }
+    },
     createShelf(code, placement) {
       if (data.shelves.some((s) => s.shelfCode === code)) {
         throw fail(409, 'SHELF_003', '이미 등록된 서가 코드입니다.')
       }
       const id = data.shelves.reduce((max, s) => Math.max(max, s.id), 0) + 1
+      ensureFloor(placement.zone, placement.floorNo)
       data.shelves.push({ id, shelfCode: code, active: true, displayOrder: null, ...placement })
       return buildShelf(data, id)!
     },
@@ -358,6 +401,7 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
     placeShelf(id, placement) {
       const shelf = data.shelves.find((s) => s.id === id)
       if (!shelf) throw fail(404, ERROR_CODE.SHELF_NOT_FOUND, MESSAGE.SHELF_NOT_FOUND)
+      ensureFloor(placement.zone, placement.floorNo)
       Object.assign(shelf, placement)
       return buildShelf(data, id)!
     },

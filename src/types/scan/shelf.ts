@@ -44,3 +44,16 @@ export interface ShelfPlacement {
   depthCm: number
   rotationDegree: number
 }
+
+export interface ShelfFloor {
+  id: number
+  zone: string
+  floorNo: number
+  revision: number
+}
+
+export interface FloorChange {
+  id: number | null
+  shelfCode: string
+  placement: ShelfPlacement
+}
