@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import Page from '@/components/common/Page'
-import { PlusIcon, UserIcon } from '@/components/common/icons'
+import { PlusIcon } from '@/components/common/icons'
 import { useScanPermission } from '@/hooks/scan/useScanPermission'
 import { useScanSessions } from '@/hooks/scan/useScanSessions'
 import ScanPermissionNotice from './ScanPermissionNotice'
@@ -71,12 +71,6 @@ export default function ScanListPage() {
     <Page
       title="장서점검 기록"
       tone="gray"
-      right={
-        // 아직 연결된 기능이 없는 버튼: 동작하지 않도록 disabled
-        <button type="button" className="pg-action" disabled aria-label="내 정보 (준비 중)">
-          <UserIcon size={18} />
-        </button>
-      }
     >
       <div className="scan-list" ref={rootRef}>
         <ScanStatusFilter value={filterKey} onChange={selectFilter} />

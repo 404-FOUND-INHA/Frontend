@@ -17,7 +17,6 @@ import { useEvaluationPreview } from '@/hooks/evaluation/useEvaluationPreview'
 import { useEvaluationSettings } from '@/hooks/evaluation/useEvaluationSettings'
 import { useUpdateEvaluationSettings } from '@/hooks/evaluation/useUpdateEvaluationSettings'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
-import ProfileButton from '@/pages/me/ProfileButton'
 import { CRITERION_TYPES, type CriterionType, type EvaluationSettingsResponse } from '@/types/evaluation/settings'
 import SettingsSaveDialog from './SettingsSaveDialog'
 import {
@@ -52,7 +51,6 @@ function SettingsFrame({ footer, children }: { footer?: ReactNode; children: Rea
       title="설정"
       tone="gray"
       onBack={() => navigate('/')}
-      right={<ProfileButton />}
       footer={footer}
     >
       {children}
