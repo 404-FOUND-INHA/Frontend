@@ -1,0 +1,34 @@
+.placement-editor { padding: 18px 0; text-align: left; }
+.placement-editor fieldset { margin: 0; padding: 0; border: 0; min-width: 0; display: grid; gap: 14px; }
+.placement-editor label { display: grid; gap: 5px; min-width: 0; font-size: 14px; font-weight: 600; }
+.placement-editor input, .placement-editor select { box-sizing: border-box; width: 100%; padding: 9px; font: inherit; font-size: 16px; border: 1px solid #bac5d1; border-radius: 8px; background: white; color: var(--app-text); }
+.placement-editor input:read-only { background: #f1f5f9; }
+.placement-room, .placement-numbers { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; }
+.placement-numbers { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.placement-editor p { font-size: 14px; color: #475569; }
+.placement-editor p[role=alert] { color: #a02525; }
+.placement-canvas { display: block; width: 100%; height: clamp(210px, 35dvh, 360px); background: #fafbfd; border: 1px solid var(--app-border); border-radius: 12px; touch-action: none; cursor: crosshair; user-select: none; }
+.placement-canvas g rect { fill: #ecd7b7; stroke: #b89467; stroke-width: 2; }
+.placement-canvas g text { fill: #233248; font-weight: 700; }
+.placement-canvas .placement-draft rect { fill: #faead2; stroke: var(--app-primary); stroke-width: 3; }
+.placement-save { border: 0; border-radius: 10px; min-height: 46px; background: var(--app-primary); color: white; font: inherit; font-weight: 700; cursor: pointer; }
+.placement-save:disabled, fieldset:disabled .placement-save { opacity: .5; }
+.placement-editor h2 { font-size: 18px; font-weight: 700; margin: 0 0 12px; }
+.floor-shelves { display: flex; flex-wrap: wrap; gap: 6px; }
+.placement-editor button:not(.placement-save) { background: white; color: var(--app-primary); border: 1px solid var(--app-nav-border); padding: 8px 12px; border-radius: 8px; cursor: pointer; }
+.floor-shelves button[aria-pressed=true] { background: var(--app-tab-active-bg); border-color: var(--app-primary); }
+
+.floor-tools, .floor-settings header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.shelf-map-picker, .floor-settings-actions { display: flex; align-items: center; gap: 8px; }
+.shelf-map-picker { min-width: 0; max-width: 100%; }
+.floor-config-button { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 8px; border: 1px solid var(--app-nav-border); background: white; color: var(--app-icon); cursor: pointer; }
+.floor-settings { width: min(390px, calc(100% - 32px)); max-height: 80dvh; padding: 20px; background: white; color: var(--app-text); border: 1px solid var(--app-border); border-radius: 16px; color-scheme: light; }
+.floor-settings[open] { display: grid; gap: 16px; }
+.floor-settings::backdrop { background: rgb(15 23 42 / 44%); }
+.floor-settings h2, .floor-settings h3 { margin: 0; color: var(--app-text); }
+.floor-settings h3 { font-size: 16px; }
+.floor-settings-actions { flex-wrap: wrap; }
+.floor-settings-actions > * { font-size: 14px; }
+.floor-settings-actions > a { border-radius: 8px; border: 1px solid var(--app-nav-border); padding: 8px 12px; color: var(--app-primary); }
+.floor-settings-actions .placement-save { min-height: 36px; padding-inline: 16px; }
+.floor-settings .floor-danger:not(.placement-save) { color: #ae2925; }

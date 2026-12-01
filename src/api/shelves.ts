@@ -1,6 +1,6 @@
 import { apiMode } from '@/config/env'
 import { getScanStore } from '@/mocks/scan/store'
-import type { ShelfListParams, ShelfResponse } from '@/types/scan/shelf'
+import type { ShelfListParams, ShelfPlacement, ShelfResponse } from '@/types/scan/shelf'
 import { request } from './client'
 import { simulateLatency } from './scanSessions'
 
@@ -19,4 +19,18 @@ export async function getShelf(shelfId: number): Promise<ShelfResponse> {
   if (apiMode() === 'http') return request<ShelfResponse>({ method: 'GET', url: `/api/shelves/${shelfId}` })
   await simulateLatency()
   return getScanStore().getShelf(shelfId)
+}
+
+export async function createShelf(shelfCode: string, placement: ShelfPlacement): Promise<ShelfResponse> {
+  if (apiMode() === 'http') {
+    return request({ method: 'POST', url: '/api/shelves', data: { shelfCode, placement } })
+  }
+  return getScanStore().createShelf(shelfCode, placement)
+}
+
+export async function placeShelf(id: number, placement: ShelfPlacement): Promise<ShelfResponse> {
+  if (apiMode() === 'http') {
+    return request({ method: 'PATCH', url: `/api/shelves/${id}/placement`, data: placement })
+  }
+  return getScanStore().placeShelf(id, placement)
 }

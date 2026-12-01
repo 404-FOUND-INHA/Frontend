@@ -126,8 +126,3 @@ export function sessionDateText({ status, startedAt, finalizedAt }: ScanSessionR
   const started = toDisplayDate(startedAt)
   return started ? `${label} · 시작 ${started}` : label
 }
-
-export function formatFloor(floorNo: number | null): string {
-  if (floorNo === null) return '층 미등록'
-  return floorNo < 0 ? `지하 ${-floorNo}층` : `${floorNo}층`
-}
