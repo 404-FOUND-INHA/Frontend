@@ -31,9 +31,8 @@
 
 .home-head { padding: 0 4px; }
 .home .home-title { margin: 0; font-size: 24px; font-weight: 800; line-height: 1.35; letter-spacing: -0.2px; color: var(--app-text); }
-.home-room { margin: 2px 0 0; font-size: 14px; color: #64748b; }
 
-/* 현재 회차 카드 */
+/* 홈 상단 카드 (진행 현황, 신규 점검 안내) */
 .home-hero {
   padding: 20px 18px 18px;
   border: 1px solid #dbe7f7;
@@ -41,17 +40,11 @@
   background: #eef5fd;
   box-shadow: 0 2px 6px rgb(15 23 42 / 0.04);
 }
-.home-hero-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.home-badge { display: inline-flex; align-items: center; padding: 3px 12px; border-radius: 999px; font-size: 13px; font-weight: 700; }
-.home-badge--in-progress { background: #dbeafe; color: var(--app-primary); }
-.home-badge--review { background: var(--app-primary-strong); color: #fff; }
-.home-badge--completed { background: rgba(34, 167, 107, 0.14); color: #15803d; }
-.home-hero-total { font-size: 13px; color: #64748b; white-space: nowrap; }
 .home .home-hero-name { margin: 12px 0 0; font-size: 19px; font-weight: 700; line-height: 1.4; letter-spacing: 0; color: var(--app-text); word-break: keep-all; }
 .home-hero-sub { margin: 6px 0 0; font-size: 13px; color: #64748b; }
 .home-hero-note { margin: 10px 0 0; font-size: 12px; color: #64748b; text-align: center; }
 
-.home-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin: 20px 0 0; }
+.home-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin: 20px 0 0; }
 .home-stat { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
 .home-stat dt { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; color: #334155; white-space: nowrap; }
 .home-stat dd { display: flex; flex-direction: column; align-items: center; margin: 0; line-height: 1.2; }
@@ -96,6 +89,7 @@
 .home-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .home .home-card-title { margin: 0; font-size: 19px; font-weight: 700; line-height: 1.4; letter-spacing: 0; color: var(--app-text); }
 .home-card-meta { font-size: 12px; color: #94a3b8; white-space: nowrap; }
+.home-card-room { margin: 4px 0 0; font-size: 13px; font-weight: 600; color: #475569; }
 .home-card-sub { margin: 2px 0 0; font-size: 13px; color: #94a3b8; }
 
 .home-legend {

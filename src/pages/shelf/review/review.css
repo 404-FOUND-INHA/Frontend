@@ -1,0 +1,52 @@
+/* 서가 상세의 사서 검토. 버튼은 장서점검 화면의 클래스(scan-)를 함께 쓴다. */
+@import '../../scan/scanReview.css';
+@import '../../scan/scanDelete.css';
+
+.review-section { margin-top: 10px; }
+.review-hint { margin: 8px 0 0; font-size: 13px; line-height: 1.5; color: #64748b; word-break: keep-all; }
+
+.review-record { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 0; font-size: 13px; }
+.review-record div { display: flex; justify-content: space-between; gap: 12px; }
+.review-record dt { flex: none; color: #64748b; }
+.review-record dd { margin: 0; min-width: 0; font-weight: 700; color: #0f172a; text-align: right; overflow-wrap: anywhere; white-space: pre-wrap; }
+
+.review-btn--outline { border: 1px solid var(--app-primary); background: #fff; color: var(--app-primary); }
+
+/* 서가 위의 처리 결과 알림 */
+.review-notice { margin: 0; padding: 8px 16px; border-bottom: 1px solid var(--app-status-progress-border); background: var(--app-status-progress-bg); font-size: 13px; font-weight: 700; color: var(--app-status-progress-text); word-break: keep-all; }
+
+.review-question { margin: 0; font-size: 14px; font-weight: 700; line-height: 1.5; word-break: keep-all; }
+
+.review-warning { margin: 0; padding: 10px 12px; border: 1px solid var(--app-status-attention-border); border-radius: 8px; background: var(--app-status-attention-bg); font-size: 13px; line-height: 1.5; color: var(--app-status-attention-text); }
+.review-warning p { margin: 0; }
+.review-warning label { display: flex; align-items: flex-start; gap: 8px; min-height: 32px; margin-top: 8px; font-weight: 700; cursor: pointer; }
+.review-warning input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--app-primary); }
+.review-error { margin: 0; padding: 10px 12px; border-radius: 8px; background: #fef2f2; font-size: 13px; line-height: 1.45; color: #b91c1c; word-break: keep-all; }
+
+/* 조치 시트의 도서 선택 */
+.review-picker, .review-selected { display: flex; flex-direction: column; gap: 8px; }
+.review-picker .review-hint { margin-top: 2px; }
+.review-selected-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.review-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+.review-search-field { position: relative; display: block; }
+/* font-size 16px: iOS Safari는 16px 미만 입력창에 포커스하면 화면을 확대한다. */
+.review-search-field input { width: 100%; height: 40px; padding: 0 34px 0 12px; border: 1px solid #d1d5db; border-radius: 4px; background: #fff; font: inherit; font-size: 16px; color: var(--app-text); appearance: none; -webkit-appearance: none; }
+.review-search-field input::placeholder { color: #9ca3af; font-size: 14px; }
+.review-search-field input:focus { outline: 2px solid var(--app-primary); outline-offset: -1px; }
+.review-search-field svg { position: absolute; top: 11px; right: 10px; color: #64748b; pointer-events: none; }
+.review-search .scan-dialog-btn { min-height: 40px; padding: 0 14px; border-radius: 4px; font-size: 14px; }
+.review-placeholder { margin: 0; padding: 14px 12px; border: 1px dashed #d1d5db; border-radius: 4px; background: #f8fafc; font-size: 13px; color: #64748b; text-align: center; }
+.review-books { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.review-book { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 10px 12px; border: 1px solid var(--app-border); border-radius: 10px; background: #fff; text-align: left; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.review-book:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
+.review-book:disabled { opacity: 0.5; cursor: default; }
+.review-book strong { font-size: 14px; line-height: 1.4; color: #0f172a; overflow-wrap: anywhere; }
+.review-book span { font-size: 12px; color: #64748b; overflow-wrap: anywhere; }
+.review-book .review-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.review-badges em { padding: 0 8px; border: 1px solid var(--app-status-attention-border); border-radius: 999px; background: var(--app-status-attention-bg); font-size: 11px; font-style: normal; font-weight: 700; line-height: 1.8; color: var(--app-status-attention-text); }
+
+/* 식별 불가·제외 목록. 서가 아래 소재불명 영역(shelf-unlocated)과 같은 모양을 쓴다. */
+.review-unshown-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.review-unshown-head h3 { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.4; letter-spacing: 0; color: #0f172a; }
+.shelf-unlocated.review-unshown li { border-color: var(--app-border); }
+.review-item-actions { margin-top: 10px; }

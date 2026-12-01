@@ -91,3 +91,12 @@ export interface ReviewListParams {
   page?: number
   size?: number
 }
+
+/** PUT /api/scan-sessions/{sessionId}/observations/{observationId}/review */
+export interface ReviewRequest {
+  action: ReviewAction
+  /** IDENTIFY_BOOK이면 필수이고, 다른 조치에는 보낼 수 없다. */
+  finalBookId?: number | null
+  /** 최대 1000자. 공백뿐이면 저장하지 않는다. */
+  comment?: string | null
+}

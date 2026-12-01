@@ -177,14 +177,16 @@ describe('진입 경로와 기준 회차', () => {
 })
 
 describe('서가와 도서의 표시', () => {
-  it('완료 회차는 정상·오배치·폐기 검토 도서와 소재불명 현황을 보여 주고 식별 불가는 보이지 않는다', async () => {
+  it('완료 회차는 정상·오배치·폐기 검토 도서와 소재불명 현황을 보여 주고 식별 불가는 서가에 놓지 않는다', async () => {
     const shelf = await load('A-02', 5)
     const html = renderSession(5, shelf.id)
 
     expect(fillsOf(html)).toEqual(new Set(['plain', 'misplaced', 'disposal']))
     expect([...markerSets(html)].join(' ')).not.toContain('reviewRequired')
     expect(chipsOf(html)).toMatch(/오배치 \d+건.*소재불명 1권.*폐기 검토 \d+권/)
-    expect(textOf(html)).not.toContain('식별 불가')
+    // 식별 불가 관측은 서가 아래의 접힌 목록에만 있다.
+    expect(textOf(html)).toContain('식별 불가·제외 1건')
+    expect(chipsOf(html)).not.toContain('식별 불가')
     expect(textOf(html)).not.toContain('2단')
     const hidden = getScanStore()
       .getReviews(5, { shelfId: shelf.id })

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import Page from '@/components/common/Page'
 import { PlusIcon, UserIcon } from '@/components/common/icons'
 import { useScanPermission } from '@/hooks/scan/useScanPermission'
@@ -34,6 +34,7 @@ function CreateFab() {
 
 // 장서점검 회차 목록. 상태 필터는 URL(?status=)이 유일한 상태이다.
 export default function ScanListPage() {
+  const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const filterKey = parseStatusFilter(searchParams.getAll(STATUS_QUERY_PARAM))
   const filter = STATUS_FILTERS.find((item) => item.key === filterKey) ?? STATUS_FILTERS[0]
@@ -71,6 +72,7 @@ export default function ScanListPage() {
     <Page
       title="장서점검 기록"
       tone="gray"
+      onBack={() => navigate('/')}
       right={
         // 아직 연결된 기능이 없는 버튼: 동작하지 않도록 disabled
         <button type="button" className="pg-action" disabled aria-label="내 정보 (준비 중)">

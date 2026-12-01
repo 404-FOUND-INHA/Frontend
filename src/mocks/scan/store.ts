@@ -1,5 +1,7 @@
 import { ApiError, ERROR_CODE } from '@/api/ApiError'
 import { SCAN_SESSION_HAS_DEPENDENT_RESULTS_CODE, SCAN_SESSION_NOT_DELETABLE_CODE } from '@/api/scanSessionCodes'
+import type { BookResponse, BookSearchParams, BookSummaryResponse } from '@/types/book'
+import type { ConditionReportCreateRequest, ConditionReportResponse } from '@/types/conditionReport'
 import type { ObservationDetailResponse, ScanAnalysisResponse, ShelfObservationsResponse } from '@/types/scan/analysis'
 import type {
   FieldError,
@@ -13,29 +15,40 @@ import type {
 } from '@/types/scan/api'
 import type {
   DisposalCandidateListParams,
+  EvaluationDetailResponse,
   EvaluationListResponse,
   ShelfCandidatesResponse,
 } from '@/types/scan/evaluation'
 import type {
   MissingCandidateListParams,
   MissingCandidateResponse,
+  MissingCandidateReviewRequest,
   MissingCandidateStatus,
 } from '@/types/scan/missingCandidate'
-import type { FinalizeResponse, ReviewListParams, ReviewListResponse } from '@/types/scan/review'
+import type {
+  FinalizeResponse,
+  ReviewAction,
+  ReviewListParams,
+  ReviewListResponse,
+  ReviewRequest,
+  ReviewResult,
+} from '@/types/scan/review'
 import type { ShelfListParams, ShelfResponse } from '@/types/scan/shelf'
 import { isValidIsoDate } from '@/utils/calendarDate'
 import { seoulDate, seoulDateTime, seoulDateTimeWithMillis } from '@/utils/seoulTime'
 import { buildAnalysis, buildObservationDetail, buildShelfObservations } from './analysis'
+import { bibliographyOf, buildBook, buildBookSearch } from './books'
+import { buildEvaluationDetail } from './evaluationDetail'
 import { buildDisposalCandidates, buildDisposalCandidatesByShelf } from './evaluations'
 import { applyFinalization, planFinalization } from './finalize'
-import { buildMissingCandidatePage } from './missingCandidates'
-import { buildReviewList, reviewSummaryOf } from './review'
+import { buildMissingCandidatePage, toResponse as missingResponse } from './missingCandidates'
+import { buildReviewList, reviewResult, reviewSummaryOf } from './review'
 import { createSeedData } from './seed'
 import { SEED_LIBRARIAN } from './seedReview'
 import { buildShelf, buildShelves } from './shelves'
-import type { MockData, MockSession } from './types'
+import type { MockConditionReport, MockData, MockReview, MockSession } from './types'
 
-// 메모리 단일 원본. 목록·상세·자료실·서가·분석 결과·사서 검토 응답은 모두 이 데이터에서 읽을 때 파생한다. 새로고침하면 시드로 초기화된다.
+// 메모리 단일 원본. 목록·상세·자료실·서가·분석 결과·사서 검토·도서·평가 상세·오손 기록 응답은 모두 이 데이터에서 읽을 때 파생한다. 새로고침하면 시드로 초기화된다.
 // Backend ScanSessionService, ObservationQueryService, ReviewService(조회), ScanFinalizationService,
 // MissingCandidateService(조회), EvaluationQueryService(폐기 검토 후보), ShelfService(목록·단건)의 규칙을 따르되,
 // 실제 DB·락·권한·감사 로그·검증 메시지까지 재현하지는 않는다.
@@ -60,6 +73,15 @@ const MAX_OFFSET = 2_147_483_647 // Java int 최댓값. 넘으면 Backend는 400
 const MIN_INT = -2_147_483_648 // Java int 최솟값
 const MAX_SESSION_NAME_LENGTH = 100
 const MAX_ZONE_LENGTH = 30
+const MAX_REVIEW_COMMENT_LENGTH = 1000
+const MAX_MISSING_NOTE_LENGTH = 1000
+const MAX_CONDITION_NOTE_LENGTH = 2000
+const MAX_IMAGE_URL_LENGTH = 500
+const REVIEW_ACTIONS: readonly ReviewAction[] = ['IDENTIFY_BOOK', 'MARK_UNIDENTIFIED', 'EXCLUDE']
+const CONDITION_TYPES = ['STAIN', 'TORN', 'WATER_DAMAGE', 'BINDING_DAMAGE'] as const
+const CONDITION_SEVERITIES = ['LOW', 'MEDIUM', 'HIGH'] as const
+const LIFECYCLE_STATUSES = ['NORMAL', 'MISSING', 'DAMAGED', 'DISPOSED'] as const
+const LOAN_STATUSES = ['AVAILABLE', 'ON_LOAN', 'RESERVED', 'LOST'] as const
 
 // ErrorCode 기본 메시지 (Backend ErrorCode)
 const MESSAGE = {
@@ -72,6 +94,13 @@ const MESSAGE = {
   SCAN_OBSERVATION_NOT_FOUND: '해당 회차의 관측 도서를 찾을 수 없습니다.',
   SCAN_SESSION_NOT_FINALIZABLE: '확정할 수 있는 회차 상태가 아닙니다.',
   SCAN_SESSION_NOT_DELETABLE: '확정된 회차는 삭제할 수 없습니다.',
+  BOOK_NOT_FOUND: '도서를 찾을 수 없습니다.',
+  REVIEW_NOT_FOUND: '검토 기록을 찾을 수 없습니다.',
+  REVIEW_SESSION_NOT_OPEN: '검토할 수 있는 회차 상태가 아닙니다.',
+  REVIEW_NOT_REQUIRED: '사서 검토가 필요한 관측이 아닙니다.',
+  REVIEW_BOOK_ALREADY_ASSIGNED: '같은 회차에서 이미 다른 관측에 확정된 도서입니다.',
+  MISSING_CANDIDATE_NOT_FOUND: '소재불명 후보를 찾을 수 없습니다.',
+  EVALUATION_NOT_FOUND: '종합 평가 결과를 찾을 수 없습니다. 종합 평가를 먼저 실행해 주세요.',
 } as const
 
 export interface ScanStore {
@@ -97,6 +126,18 @@ export interface ScanStore {
   finalizeSession(sessionId: number): FinalizeResponse
   /** 확정 전 회차와 그 점검 기록을 삭제한다. 실패하면 아무것도 바뀌지 않는다. 도서·서가는 남는다. */
   deleteSession(sessionId: number): void
+  /** 검토를 저장하거나 덮어쓴다. REVIEW 회차의 REVIEW_REQUIRED 관측만 가능하다. */
+  saveReview(sessionId: number, observationId: number, request: ReviewRequest): ReviewResult
+  deleteReview(sessionId: number, observationId: number): void
+  /** 소재불명 후보의 확인 결과를 덮어쓴다. 회차 상태 제한은 없고 도서는 바꾸지 않는다. */
+  recordMissingCandidate(candidateId: number, request: MissingCandidateReviewRequest): MissingCandidateResponse
+  searchBooks(params?: BookSearchParams): PageResponse<BookSummaryResponse>
+  getBook(bookId: number): BookResponse
+  /** 저장된 종합 평가의 상세(고정 fixture). 평가 결과가 없으면 EVAL_006 */
+  getEvaluationDetail(sessionId: number, bookId: number): EvaluationDetailResponse
+  getConditionReports(bookId: number): ConditionReportResponse[]
+  /** 같은 내용을 다시 보내면 기록이 하나 더 생긴다. 도서의 상태는 바꾸지 않는다. */
+  createConditionReport(bookId: number, request: ConditionReportCreateRequest): ConditionReportResponse
   /** 현재 저장소 내용의 복사본 (테스트·디버깅용) */
   snapshot(): MockData
 }
@@ -149,6 +190,8 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
   const now = options.now ?? Date.now
   const data = structuredClone(initial)
   let nextSessionId = data.sessions.reduce((max, s) => Math.max(max, s.id), 0) + 1
+  let nextReviewId = data.reviews.reduce((max, r) => Math.max(max, r.id), 0) + 1
+  let nextReportId = (data.conditionReports ?? []).reduce((max, r) => Math.max(max, r.id), 0) + 1
 
   const openZones = () =>
     new Set(
@@ -208,7 +251,170 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
     return requireSession(sessionId)
   }
 
+  function requireBook(bookId: number) {
+    if (!Number.isSafeInteger(bookId)) throw invalidInput()
+    const book = data.books.find((b) => b.id === bookId)
+    if (!book) throw fail(404, ERROR_CODE.BOOK_NOT_FOUND, MESSAGE.BOOK_NOT_FOUND)
+    return book
+  }
+
+  /** 검토를 바꿀 수 있는 회차와 그 회차의 관측. 검사 순서: ID(400) → 회차(404) → 상태(REVIEW_002) → 관측(SCAN_008) */
+  function requireReviewTarget(sessionId: number, observationId: number) {
+    const session = requireQueryTarget(sessionId, observationId)
+    if (session.status !== 'REVIEW') {
+      throw fail(409, ERROR_CODE.REVIEW_SESSION_NOT_OPEN, MESSAGE.REVIEW_SESSION_NOT_OPEN)
+    }
+    const observation = data.observations.find((o) => o.id === observationId && o.sessionId === sessionId)
+    if (!observation) {
+      throw fail(404, ERROR_CODE.SCAN_OBSERVATION_NOT_FOUND, MESSAGE.SCAN_OBSERVATION_NOT_FOUND)
+    }
+    return observation
+  }
+
+  /** 선택 입력 문자열의 길이 확인. 없으면 null */
+  function optionalText(value: unknown, maxLength: number): string | null {
+    if (value === undefined || value === null) return null
+    if (typeof value !== 'string' || value.length > maxLength) throw invalidInput()
+    return value
+  }
+
+  const userName = (userId: number) => data.users.find((u) => u.id === userId)?.name ?? null
+
+  function toReport(report: MockConditionReport): ConditionReportResponse {
+    const { sessionId, ...rest } = report
+    return { ...rest, scanSessionId: sessionId, reporterName: userName(report.reporterId) }
+  }
+
   return {
+    saveReview(sessionId, observationId, request) {
+      // 본문 검증이 회차 확인보다 먼저다.
+      if (!REVIEW_ACTIONS.includes(request.action)) throw invalidInput()
+      const comment = optionalText(request.comment, MAX_REVIEW_COMMENT_LENGTH)?.trim() || null
+      const identify = request.action === 'IDENTIFY_BOOK'
+      const finalBookId = request.finalBookId ?? null
+      if (identify && finalBookId === null) throw invalidInput([], '도서를 확정하려면 finalBookId 가 필요합니다.')
+      if (!identify && finalBookId !== null) {
+        throw invalidInput([], '도서를 확정하는 조치가 아니면 finalBookId 를 보낼 수 없습니다.')
+      }
+      const observation = requireReviewTarget(sessionId, observationId)
+      if (observation.analysisStatus !== 'REVIEW_REQUIRED') {
+        throw fail(409, ERROR_CODE.REVIEW_NOT_REQUIRED, MESSAGE.REVIEW_NOT_REQUIRED)
+      }
+      let finalStatus: MockReview['finalStatus'] = request.action === 'EXCLUDE' ? 'EXCLUDED' : 'UNIDENTIFIED'
+      if (identify) {
+        const book = requireBook(finalBookId as number)
+        const others = data.observations.filter((o) => o.sessionId === sessionId && o.id !== observationId)
+        const taken = others.some(
+          (o) =>
+            (o.analysisStatus !== 'REVIEW_REQUIRED' && o.bookId === book.id) ||
+            data.reviews.some((r) => r.observationId === o.id && r.finalBookId === book.id),
+        )
+        if (taken) {
+          throw fail(409, ERROR_CODE.REVIEW_BOOK_ALREADY_ASSIGNED, MESSAGE.REVIEW_BOOK_ALREADY_ASSIGNED)
+        }
+        // 예상 서가와 관측 서가가 같을 때만 정상이고, 다르거나 예상 서가가 없으면 오배치다.
+        finalStatus = book.expectedShelfId === observation.shelfId ? 'NORMAL' : 'MISPLACED'
+      }
+      const existing = data.reviews.find((r) => r.observationId === observationId)
+      const review: MockReview = {
+        id: existing?.id ?? nextReviewId++,
+        observationId,
+        action: request.action,
+        finalStatus,
+        finalBookId,
+        reviewerId: SEED_LIBRARIAN.id,
+        comment,
+        reviewedAt: seoulDateTime(now()),
+      }
+      data.reviews = [...data.reviews.filter((r) => r.observationId !== observationId), review]
+      return reviewResult(data, review)
+    },
+
+    deleteReview(sessionId, observationId) {
+      requireReviewTarget(sessionId, observationId)
+      if (!data.reviews.some((r) => r.observationId === observationId)) {
+        throw fail(404, ERROR_CODE.REVIEW_NOT_FOUND, MESSAGE.REVIEW_NOT_FOUND)
+      }
+      data.reviews = data.reviews.filter((r) => r.observationId !== observationId)
+    },
+
+    recordMissingCandidate(candidateId, request) {
+      if (!Number.isSafeInteger(candidateId)) throw invalidInput()
+      if (!MISSING_CANDIDATE_STATUSES.includes(request.status)) throw invalidInput()
+      const note = optionalText(request.note, MAX_MISSING_NOTE_LENGTH)?.trim() || null
+      if ((request.status as MissingCandidateStatus) === 'PENDING') {
+        throw invalidInput([], '확인 결과로 PENDING 을 기록할 수 없습니다.')
+      }
+      const candidate = data.missingCandidates.find((c) => c.id === candidateId)
+      if (!candidate) {
+        throw fail(404, ERROR_CODE.MISSING_CANDIDATE_NOT_FOUND, MESSAGE.MISSING_CANDIDATE_NOT_FOUND)
+      }
+      const recorded = {
+        ...candidate,
+        status: request.status,
+        note,
+        reviewedBy: SEED_LIBRARIAN.id,
+        reviewedAt: seoulDateTime(now()),
+      }
+      data.missingCandidates = data.missingCandidates.map((c) => (c.id === candidateId ? recorded : c))
+      return missingResponse(data, recorded)
+    },
+
+    searchBooks(params = {}) {
+      const { lifecycleStatus, loanStatus, shelfId } = params
+      const requested = requirePageParams(params)
+      if (lifecycleStatus !== undefined && !LIFECYCLE_STATUSES.includes(lifecycleStatus)) throw invalidInput()
+      if (loanStatus !== undefined && !LOAN_STATUSES.includes(loanStatus)) throw invalidInput()
+      if (shelfId !== undefined && !Number.isSafeInteger(shelfId)) throw invalidInput()
+      // 범위를 벗어난 page, size는 Backend처럼 보정한다.
+      return buildBookSearch(data, params, clampPage(requested))
+    },
+
+    getBook(bookId) {
+      return buildBook(data, requireBook(bookId))
+    },
+
+    getEvaluationDetail(sessionId, bookId) {
+      requireQueryTarget(sessionId, bookId)
+      const evaluation = data.evaluations.find((e) => e.sessionId === sessionId && e.bookId === bookId)
+      if (!evaluation) throw fail(404, ERROR_CODE.EVALUATION_NOT_FOUND, MESSAGE.EVALUATION_NOT_FOUND)
+      const book = requireBook(bookId)
+      return buildEvaluationDetail(data, evaluation, book, bibliographyOf(book).author)
+    },
+
+    getConditionReports(bookId) {
+      requireBook(bookId)
+      return (data.conditionReports ?? [])
+        .filter((r) => r.bookId === bookId)
+        .sort((a, b) => b.reportedAt.localeCompare(a.reportedAt) || b.id - a.id)
+        .map(toReport)
+    },
+
+    createConditionReport(bookId, request) {
+      if (!CONDITION_TYPES.includes(request.conditionType) || !CONDITION_SEVERITIES.includes(request.severity)) {
+        throw invalidInput()
+      }
+      const note = optionalText(request.note, MAX_CONDITION_NOTE_LENGTH)
+      const imageUrl = optionalText(request.imageUrl, MAX_IMAGE_URL_LENGTH)
+      if (imageUrl !== null && !/^https?:\/\/\S+$/.test(imageUrl)) throw invalidInput()
+      requireBook(bookId)
+      const sessionId = request.scanSessionId ?? null
+      if (sessionId !== null) requireQueryTarget(sessionId)
+      const report: MockConditionReport = {
+        id: nextReportId++,
+        bookId,
+        sessionId,
+        reporterId: SEED_LIBRARIAN.id,
+        conditionType: request.conditionType,
+        severity: request.severity,
+        note,
+        imageUrl,
+        reportedAt: seoulDateTimeWithMillis(now()),
+      }
+      data.conditionReports = [...(data.conditionReports ?? []), report]
+      return toReport(report)
+    },
+
     getRooms() {
       const open = openZones()
       const byZone = new Map<string, { floorNo: number | null; shelfCount: number }>()
@@ -408,6 +614,10 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
       data.observations = data.observations.filter((o) => o.sessionId !== sessionId)
       data.sessionShelves = data.sessionShelves.filter((link) => link.sessionId !== sessionId)
       data.sessions = data.sessions.filter((s) => s.id !== sessionId)
+      // 오손 기록은 남고 회차 연결만 해제한다.
+      data.conditionReports = data.conditionReports?.map((r) =>
+        r.sessionId === sessionId ? { ...r, sessionId: null } : r,
+      )
     },
 
     snapshot() {

@@ -1,9 +1,9 @@
-import { queryOptions, useQueries, useQuery } from '@tanstack/react-query'
+import { notifyManager, queryOptions, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useSyncExternalStore } from 'react'
 import {
   getHomeAnalysis,
   getHomeDisposalCount,
   getHomeMissingCount,
-  getHomeReviewSummary,
   getHomeRooms,
   getHomeSessions,
 } from '@/api/home'
@@ -11,20 +11,24 @@ import { fetchAllPages, MAX_PAGE_SIZE } from '@/hooks/scan/fetchAllPages'
 import { isRequestableId } from '@/hooks/scan/queryKeys'
 import type { ScanSessionStatus } from '@/types/scan/api'
 
-// 홈 화면 전용 조회. 홈만 실제 Backend에 연결되므로(http 모드) Mock을 쓰는 장서점검 화면과 캐시가 섞이지 않게
-// 키를 'home' 아래에 둔다. 다른 화면에서 회차를 만들거나 확정해도 홈에 돌아오면 다시 불러오도록 staleTime을 0으로 둔다.
+// 홈 화면 전용 조회. 장서점검 화면과 조회 범위·응답 모양이 달라 캐시가 섞이지 않게 키를 'home' 아래에 둔다.
+// 다른 화면에서 회차를 만들거나 확정해도 홈에 돌아오면 다시 불러오도록 staleTime을 0으로 둔다.
+// 회차를 생성·삭제하거나 회차의 상태가 바뀌면 장서점검 쪽 갱신이 홈의 회차 목록을 함께 갱신한다. (invalidate.ts)
 
 export const homeKeys = {
   all: () => ['home'] as const,
   rooms: () => ['home', 'rooms'] as const,
   sessions: (status: ScanSessionStatus[]) => ['home', 'sessions', status] as const,
   analysis: (sessionId: number) => ['home', 'analysis', sessionId] as const,
-  reviewSummary: (sessionId: number) => ['home', 'reviewSummary', sessionId] as const,
   missingCount: (sessionId: number) => ['home', 'missingCount', sessionId] as const,
   disposalCount: (sessionId: number) => ['home', 'disposalCount', sessionId] as const,
 }
 
 const FRESH = { staleTime: 0 } as const
+
+/** 진행 중으로 보는 회차 상태. 조회와 생성·삭제 뒤의 갱신이 같은 키를 쓴다. */
+export const OPEN_SESSION_STATUSES: ScanSessionStatus[] = ['IN_PROGRESS', 'REVIEW']
+export const COMPLETED_SESSION_STATUSES: ScanSessionStatus[] = ['COMPLETED']
 
 export function useHomeRooms() {
   return useQuery({ queryKey: homeKeys.rooms(), queryFn: getHomeRooms, ...FRESH })
@@ -40,22 +44,27 @@ export const homeSessionsQueryOptions = (status: ScanSessionStatus[]) =>
 
 /** 확정한 회차 전체 */
 export function useCompletedSessions() {
-  return useQuery(homeSessionsQueryOptions(['COMPLETED']))
+  return useQuery(homeSessionsQueryOptions(COMPLETED_SESSION_STATUSES))
 }
 
 /** 진행 중(IN_PROGRESS·REVIEW) 회차 전체. 자료실마다 최대 1개라 양이 적다. */
 export function useOpenSessions() {
-  return useQuery(homeSessionsQueryOptions(['IN_PROGRESS', 'REVIEW']))
+  return useQuery(homeSessionsQueryOptions(OPEN_SESSION_STATUSES))
 }
 
-/** 검토 중 회차의 미처리 건수 등. 검토 중이 아니면 NaN을 넘겨 조회하지 않는다. */
-export function useReviewSummary(sessionId: number) {
-  return useQuery({
-    queryKey: homeKeys.reviewSummary(sessionId),
-    queryFn: () => getHomeReviewSummary(sessionId),
-    enabled: isRequestableId(sessionId),
-    ...FRESH,
-  })
+/**
+ * 회차 목록이 최신으로 확인되지 않았는가: 회차를 바꾼 뒤 아직 새로 받지 못했거나 마지막 조회가 실패했다.
+ * 화면을 다시 열어 새로 받는 중인 것만으로는 true가 아니다.
+ * 조회 결과에는 이 값(isInvalidated)이 없어 캐시를 구독해 읽는다.
+ */
+export function useSessionListInvalidated(status: ScanSessionStatus[]): boolean {
+  const queryClient = useQueryClient()
+  const subscribe = useCallback(
+    (onChange: () => void) => queryClient.getQueryCache().subscribe(notifyManager.batchCalls(onChange)),
+    [queryClient],
+  )
+  const read = () => queryClient.getQueryState(homeKeys.sessions(status))?.isInvalidated ?? false
+  return useSyncExternalStore(subscribe, read, read)
 }
 
 export const analysisQueryOptions = (sessionId: number) =>

@@ -63,7 +63,8 @@ async function checkRemoval(queryClient: QueryClient, sessionId: number): Promis
   const before = queryClient.getQueryData<ScanSessionResponse>(queryKey)
   queryClient.setQueryData(queryKey, session)
   if (before && before.status !== session.status) {
-    void invalidateAfterResultReceived(queryClient, sessionId).catch(() => {})
+    // 'remains'로 끝나면 onSuccess가 목록을 갱신하므로 홈의 진행 중 목록은 그때 한 번만 받는다.
+    void invalidateAfterResultReceived(queryClient, sessionId, { openListFollows: true }).catch(() => {})
   }
   return 'remains'
 }

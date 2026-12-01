@@ -10,14 +10,17 @@ import { bookCardView, expectedPositionText, type CardContext, type Field } from
 
 // 서가 상세의 하단 카드와 서가 아래의 소재불명 정보. 선택한 도서의 정보와 후보 목록을 읽기 전용으로 보여 준다.
 
-function Sheet({
+/** 서가 아래쪽에 겹치는 하단 카드의 틀. 조치 화면(actions/ActionSheet)도 쓴다. */
+export function Sheet({
   label,
+  className,
   head,
   actions,
   onClose,
   children,
 }: {
   label: string
+  className?: string
   head: ReactNode
   actions?: ReactNode
   onClose: () => void
@@ -25,7 +28,7 @@ function Sheet({
 }) {
   return (
     <section
-      className="shelf-sheet"
+      className={className ? `shelf-sheet ${className}` : 'shelf-sheet'}
       data-shelf-cover=""
       aria-label={label}
       onKeyDown={(event) => {
@@ -74,7 +77,7 @@ export type Step = 'previous' | 'next'
 /** 누른 이벤트의 detail은 키보드로 눌렀으면 0이다. */
 type StepHandler = (event?: { detail: number }) => void
 
-interface StepProps {
+export interface StepProps {
   /** 서가에서 왼쪽·오른쪽에 놓인 도서(소재불명 예상 위치 포함)가 있으면 이동한다. 없으면 null */
   onPrevious: StepHandler | null
   onNext: StepHandler | null
@@ -82,7 +85,7 @@ interface StepProps {
   focusStep?: Step | null
 }
 
-function StepButtons({ onPrevious, onNext, focusStep }: StepProps) {
+export function StepButtons({ onPrevious, onNext, focusStep }: StepProps) {
   const previous = useRef<HTMLButtonElement>(null)
   const next = useRef<HTMLButtonElement>(null)
   const canPrevious = onPrevious !== null

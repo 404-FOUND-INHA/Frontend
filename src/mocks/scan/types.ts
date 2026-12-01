@@ -10,6 +10,7 @@ import type {
 import type { ScanSessionStatus } from '@/types/scan/api'
 import type { CompositeCandidateStatus } from '@/types/scan/evaluation'
 import type { MissingCandidateStatus } from '@/types/scan/missingCandidate'
+import type { ConditionSeverity, ConditionType } from '@/types/conditionReport'
 import type { ReviewAction, ReviewFinalStatus } from '@/types/scan/review'
 
 export interface MockShelf {
@@ -125,7 +126,7 @@ export interface MockReview {
 
 /**
  * 회차를 확정할 때 점검에서 발견되지 않은 도서(소재불명 후보). 회차·도서당 최대 1건이다.
- * 연속 미발견 횟수는 생성할 때 정해 저장한다. 확인 기록은 시드에만 있고, 기록하는 기능은 없다.
+ * 연속 미발견 횟수는 생성할 때 정해 저장한다. 확인 결과는 다시 기록하면 덮어쓴다.
  */
 export interface MockMissingCandidate {
   id: number
@@ -156,6 +157,19 @@ export interface MockEvaluation {
   evaluatedAt: string
 }
 
+/** 도서 오손 기록(book_condition_report) */
+export interface MockConditionReport {
+  id: number
+  bookId: number
+  sessionId: number | null
+  reporterId: number
+  conditionType: ConditionType
+  severity: ConditionSeverity
+  note: string | null
+  imageUrl: string | null
+  reportedAt: string
+}
+
 export interface MockData {
   shelves: MockShelf[]
   sessions: MockSession[]
@@ -166,4 +180,6 @@ export interface MockData {
   reviews: MockReview[]
   missingCandidates: MockMissingCandidate[]
   evaluations: MockEvaluation[]
+  /** 시드에는 없다. 화면에서 등록하면 쌓인다. */
+  conditionReports?: MockConditionReport[]
 }
