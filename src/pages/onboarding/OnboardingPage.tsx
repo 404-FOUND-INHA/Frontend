@@ -1,36 +1,35 @@
 import { useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { DETAIL_STATUS_LABEL, getProgressView } from '@/pages/scan/scanDetailView'
 import { markOnboardingDone } from '@/utils/onboarding'
 import './onboarding.css'
 
 const C = { ok: '#4aa573', mis: '#f0c443', bad: '#d9534f', unk: '#1f2937', disc: '#ef8d3c' }
 
 function Step1() {
+  const progress = getProgressView('IN_PROGRESS')
   return (
     <>
       <div className="card">
         <div className="s1-head">
-          <span className="s1-badge">분석 중</span>인문과학정보실 (3층)
+          <span className="s1-badge">{DETAIL_STATUS_LABEL.IN_PROGRESS}</span>인문과학정보실 (3층)
         </div>
         <div className="s1-title">2026년 2학기 정기 장서점검</div>
-        <div className="steps">
-          <div className="step done">
-            <span className="dot done">✓</span>
-            <div><div className="st-t">Vision 결과 수신</div><div className="st-d">Vision 분석 수신 완료</div></div>
-          </div>
-          <div className="step">
-            <span className="dot cur">2</span>
-            <div><div className="st-t">백엔드 분석 <span className="now">현재 단계</span></div><div className="st-d">도서 매칭 및 배치 상태 판정</div></div>
-          </div>
-          <div className="step">
-            <span className="dot">3</span>
-            <div><div className="st-t mute">분석 완료</div><div className="st-d">사서 검토 및 현장 조치 가능</div></div>
-          </div>
-        </div>
+        <ol className="steps" aria-label={progress.sectionTitle}>
+          {progress.steps.map((step, index) => (
+            <li key={step.title} className="step" aria-current={step.state === 'current' ? 'step' : undefined}>
+              <span className="dot" aria-hidden="true">{index + 1}</span>
+              <div>
+                <div className="st-t">{step.title}{step.state === 'current' && <span className="now">현재 단계</span>}</div>
+                <div className="st-d">{step.description}</div>
+              </div>
+            </li>
+          ))}
+        </ol>
       </div>
       <div className="info">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
-        Vision 결과가 도착하면 자동으로 분석이 시작돼요.
+        {progress.notice.text}
       </div>
     </>
   )
@@ -96,7 +95,7 @@ function Step3() {
 }
 
 const steps: { stage: ReactNode; chip: string; title: ReactNode; desc: string }[] = [
-  { stage: <Step1 />, chip: 'STEP 1 · Vision 결과 수신', title: <>촬영 장비가 보낸 결과를<br />자동으로 분석해요</>, desc: '점검 회차를 만들고 두면 서가 촬영 장비의 Vision 인식 결과가 전달되고, 도서 매칭과 배치 상태 판정까지 자동으로 진행돼요.' },
+  { stage: <Step1 />, chip: 'STEP 1 · 장서점검', title: <>장서점검은 두 단계로 진행돼요</>, desc: '촬영 결과가 도착하면 도서를 자동으로 매칭하고 배치 상태를 판정해요. 사서는 이상 도서를 검토한 뒤 점검 회차를 확정해요.' },
   { stage: <Step2 />, chip: 'STEP 2 · 서가 배치도', title: <>문제 있는 서가를<br />배치도에서 바로 찾아요</>, desc: '정상·오배치·소재불명·인식 불가·폐기 후보를 색으로 구분해 어느 서가부터 볼지 한눈에 알 수 있어요.' },
   { stage: <Step3 />, chip: 'STEP 3 · 사서 판정·점검 확정', title: <>사서가 검토하고<br />점검 회차를 확정해요</>, desc: '인식이 어려운 도서는 직접 식별해 조치를 남기세요. 검토가 끝나면 회차를 확정하고 리포트로 이어져요.' },
 ]
