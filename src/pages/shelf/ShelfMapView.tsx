@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
-import { SearchIcon, UserIcon } from '@/components/common/icons'
+import { SearchIcon } from '@/components/common/icons'
+import ProfileButton from '@/pages/me/ProfileButton'
 import BookSearchDialog from './BookSearchDialog'
 import ShelfMapCanvas, { type PlacedShelf } from './ShelfMapCanvas'
 import ShelfSummaryCard from './ShelfSummaryCard'
@@ -250,9 +251,7 @@ export function ShelfMapActions() {
         <SearchIcon size={20} />
       </button>
       {searchOpen && <BookSearchDialog onClose={() => setSearchOpen(false)} />}
-      <button type="button" className="pg-action" disabled aria-label="내 정보 (준비 중)">
-        <UserIcon size={18} />
-      </button>
+      <ProfileButton />
     </div>
   )
 }
