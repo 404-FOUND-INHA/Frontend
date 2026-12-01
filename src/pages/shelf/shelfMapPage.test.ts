@@ -8,7 +8,7 @@ import { allMissingCandidatesQueryOptions } from '@/hooks/scan/useAllMissingCand
 import { allScanReviewsQueryOptions } from '@/hooks/scan/useAllScanReviews'
 import { disposalCandidatesInfiniteQueryOptions } from '@/hooks/scan/useDisposalCandidates'
 import { disposalCandidatesByShelfQueryOptions } from '@/hooks/scan/useDisposalCandidatesByShelf'
-import { mapRoomsOptions } from '@/api/shelfFloors'
+import { floorListOptions, mapRoomsOptions } from '@/api/shelfFloors'
 import { scanAnalysisQueryOptions } from '@/hooks/scan/useScanAnalysis'
 import { scanSessionQueryOptions } from '@/hooks/scan/useScanSession'
 import { loadMoreScanSessions } from '@/hooks/scan/useScanSessions'
@@ -16,6 +16,7 @@ import { shelfObservationsQueryOptions } from '@/hooks/scan/useShelfObservations
 import { shelvesQueryOptions } from '@/hooks/scan/useShelves'
 import { SEED_ZONES, createSeedData } from '@/mocks/scan/seed'
 import { getScanStore, resetScanStore } from '@/mocks/scan/store'
+import FloorSettingsDialog from './FloorSettingsDialog'
 import SessionShelfMapPage from './SessionShelfMapPage'
 import ShelfMapPage from './ShelfMapPage'
 import { shelfAccessibleName, shelfSummary, type ShelfMapStatus } from './shelfMapText'
@@ -116,6 +117,18 @@ const markersOf = (html: string) =>
   )
 
 describe('서가 탭', () => {
+  it('설정 팝업에서 현재 자료실을 기본 선택하고 동명의 다른 층도 선택지로 표시한다', () => {
+    client.setQueryData(floorListOptions.queryKey, [
+      { id: 1, zone: '공학자료실', floorNo: 3, revision: 0 },
+      { id: 2, zone: '공학자료실', floorNo: 4, revision: 0 },
+    ])
+    const html = render('/shelf', '/shelf', createElement(FloorSettingsDialog, {
+      currentId: 2, onClose: vi.fn(), onDeleted: vi.fn(),
+    }))
+    expect(html).toContain('<option value="1">공학자료실 (3층)</option>')
+    expect(html).toContain('<option value="2" selected="">공학자료실 (4층)</option>')
+  })
+
   it('자료실을 지정하지 않으면 가장 최근에 확정한 회차의 자료실을 보여 준다', async () => {
     await loadTab(SEED_ZONES.HUMANITIES, 5)
     const html = renderTab()

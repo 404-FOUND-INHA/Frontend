@@ -19,8 +19,8 @@ export default function FloorSettingsDialog({ currentId, onClose, onDeleted }: P
   const floors = useQuery(floorListOptions)
   const client = useQueryClient()
   const navigate = useNavigate()
-  const [id, setId] = useState(currentId)
-  const selected = id === undefined ? floors.data?.[0] : floors.data?.find((floor) => floor.id === id)
+  const [chosenId, setChosenId] = useState<number>()
+  const selected = floors.data?.find((floor) => floor.id === (chosenId ?? currentId)) ?? floors.data?.[0]
   const [confirm, setConfirm] = useState<ShelfFloor>()
   const remove = useMutation({
     mutationFn: deleteFloor,
@@ -53,9 +53,9 @@ export default function FloorSettingsDialog({ currentId, onClose, onDeleted }: P
         </div>
       </fieldset> : <>
         {selected ? <>
-          {currentId === undefined ? <label>관리할 자료실<select value={selected.id} onChange={(e) => setId(Number(e.target.value))}>
+          <label>관리할 자료실<select value={selected.id} onChange={(e) => setChosenId(Number(e.target.value))}>
             {floors.data?.map((floor) => <option key={floor.id} value={floor.id}>{formatRoomName(floor)}</option>)}
-          </select></label> : <strong>{formatRoomName(selected)}</strong>}
+          </select></label>
           <div className="floor-settings-actions">
             <button onClick={() => navigate(`/shelf/layout?id=${selected.id}`)}>편집</button>
             <button className="floor-danger" onClick={() => setConfirm(selected)}>삭제</button>
