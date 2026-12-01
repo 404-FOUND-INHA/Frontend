@@ -144,3 +144,55 @@ export function formatConfiguredDate(configuredAt: string | null): string | null
   const match = configuredAt?.match(/^(\d{4})-(\d{2})-(\d{2})/)
   return match ? `${match[1]}.${match[2]}.${match[3]}` : null
 }
+
+// ---- 분류별 세부 가중치(화면 전용) ----
+// Backend에는 아직 분류별 가중치가 없어 종합 평가에는 전체 공통 가중치만 쓰인다. 분류별 값은 이 브라우저에만 보관한다.
+
+/** 한국십진분류(KDC) 주류. 청구기호의 분류기호 첫 자리로 나눈다. */
+export const BOOK_CATEGORIES = [
+  { code: '000', name: '총류' },
+  { code: '100', name: '철학' },
+  { code: '200', name: '종교' },
+  { code: '300', name: '사회과학' },
+  { code: '400', name: '자연과학' },
+  { code: '500', name: '기술과학' },
+  { code: '600', name: '예술' },
+  { code: '700', name: '언어' },
+  { code: '800', name: '문학' },
+  { code: '900', name: '역사' },
+] as const
+
+export type CategoryCode = (typeof BOOK_CATEGORIES)[number]['code']
+
+/** 분류별로 따로 정한 가중치(상대 강도 0~100). 없는 분류는 전체 공통 가중치를 따른다. */
+export type CategoryStrengths = Partial<Record<CategoryCode, ScoreControls['strengths']>>
+
+export function categoryName(code: CategoryCode): string {
+  return BOOK_CATEGORIES.find((c) => c.code === code)?.name ?? code
+}
+
+/** 저장된 값과 다른 분류(따로 정하기 시작했거나, 값을 바꿨거나, 공통으로 되돌린 분류). 분류 순서대로 돌려준다. */
+export function changedCategories(saved: CategoryStrengths, draft: CategoryStrengths): CategoryCode[] {
+  return BOOK_CATEGORIES.map((c) => c.code).filter((code) => {
+    const a = saved[code]
+    const b = draft[code]
+    if (!a || !b) return a !== b
+    return CRITERION_TYPES.some((type) => a[type] !== b[type])
+  })
+}
+
+/** 저장소에서 읽은 값을 검증한다. 알 수 없는 분류나 범위를 벗어난 값은 버린다. */
+export function parseCategoryStrengths(value: unknown): CategoryStrengths {
+  const result: CategoryStrengths = {}
+  if (typeof value !== 'object' || value === null) return result
+  for (const { code } of BOOK_CATEGORIES) {
+    const item = (value as Record<string, unknown>)[code] as Record<string, unknown> | undefined
+    if (item && CRITERION_TYPES.every((type) => {
+      const score = item[type]
+      return typeof score === 'number' && Number.isFinite(score) && score >= 0 && score <= 100
+    })) {
+      result[code] = Object.fromEntries(CRITERION_TYPES.map((type) => [type, item[type] as number])) as ScoreControls['strengths']
+    }
+  }
+  return result
+}

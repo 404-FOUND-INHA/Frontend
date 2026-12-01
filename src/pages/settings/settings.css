@@ -215,3 +215,51 @@
 .st-dialog-btn--confirm { background: var(--app-primary-strong); color: #fff; }
 .st-dialog-btn:disabled { opacity: 0.5; cursor: default; }
 .st-dialog-btn:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
+
+/* 분류별 세부 가중치: 분류 칩(가로 스크롤)과 공통 가중치 사용 스위치 */
+.st-categories {
+  display: flex;
+  gap: 6px;
+  margin: 12px -18px 0;
+  padding: 0 18px 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.st-categories::-webkit-scrollbar { display: none; }
+.st-category {
+  position: relative;
+  flex: none;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--app-border);
+  border-radius: 999px;
+  background: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  color: #4b5563;
+  cursor: pointer;
+}
+.st-category--on { border-color: var(--app-primary); background: var(--app-tab-active-bg); color: var(--app-primary); }
+.st-category:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 1px; }
+.st-category-dot {
+  position: absolute;
+  top: 3px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--app-primary-strong);
+}
+.st-common-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f8fafc;
+  cursor: pointer;
+}
+.st-common-toggle input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--app-primary); }
+.st-common-toggle span { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--app-text); }
+.st-common-toggle small { font-size: 12px; color: #6b7280; }
