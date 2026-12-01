@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from 'react'
 import { SearchIcon } from '@/components/common/icons'
+import { formatRoomName } from '@/pages/scan/scanCreateForm'
 import BookSearchDialog from './BookSearchDialog'
 import ShelfMapCanvas, { type PlacedShelf } from './ShelfMapCanvas'
 import ShelfSummaryCard from './ShelfSummaryCard'
 import { shelfShape } from './mapGeometry'
-import { buildShelfMapModel, observationShelfIds, type ShelfMapModel } from './shelfMapModel'
+import { buildShelfMapModel, observationShelfIds, type ShelfMapModel, type ShelfMarker } from './shelfMapModel'
 import { LEGEND_MARKERS, MARKER_LABEL, shelfAccessibleName, type ShelfMapStatus } from './shelfMapText'
+import ShelfStatusList from './statusList/ShelfStatusList'
 import { useShelfObservationSources } from './useShelfObservationSources'
 import { mismatchFailures, useShelfRoundData, type MapBasis, type MapProblem, type RoundFailure } from './useShelfRoundData'
 import './shelfMap.css'
@@ -62,7 +64,8 @@ export default function ShelfMapView({ floorNo, initialShelfId = null, zone, bas
     )
   }
 
-  const model = buildShelfMapModel({ shelves, ...results, observations: observed.sources }, floorNo)
+  const sources = { shelves, ...results, observations: observed.sources }
+  const model = buildShelfMapModel(sources, floorNo)
   const retryAll = () => {
     retryFailed()
     observed.retryFailed()
@@ -101,7 +104,30 @@ export default function ShelfMapView({ floorNo, initialShelfId = null, zone, bas
         </p>
       )}
       <RoundNotes basis={basis} model={model} />
-      <ShelfMapBoard initialShelfId={initialShelfId} model={model} status={status} detailPath={detailPath} />
+      <ShelfMapBoard
+        initialShelfId={initialShelfId}
+        model={model}
+        status={status}
+        detailPath={detailPath}
+        statusList={(marker, onClose) => (
+          <ShelfStatusList
+            key={marker}
+            marker={marker}
+            roomName={formatRoomName({
+              zone,
+              floorNo: floorNo !== undefined ? floorNo : basis.status === 'ready' ? basis.session.floorNo : null,
+            })}
+            sessionId={basis.status === 'ready' ? basis.session.id : Number.NaN}
+            sources={sources}
+            floorNo={floorNo}
+            model={model}
+            detailPath={detailPath}
+            retryRound={retryAll}
+            refetchNormalSources={refetchNormalSources}
+            onClose={onClose}
+          />
+        )}
+      />
     </>
   )
 }
@@ -160,13 +186,17 @@ function ShelfMapBoard({
   model,
   status,
   detailPath,
+  statusList,
 }: {
   initialShelfId: number | null
   model: Extract<ShelfMapModel, { kind: 'map' }>
   status: ShelfMapStatus
   detailPath: (shelfId: number) => string
+  /** 범례에서 고른 상태의 도서 목록 */
+  statusList: (marker: ShelfMarker, onClose: () => void) => ReactNode
 }) {
   const [selectedId, setSelectedId] = useState<number | null>(initialShelfId)
+  const [listMarker, setListMarker] = useState<ShelfMarker | null>(null)
 
   const placed: PlacedShelf[] = []
   for (const entry of model.entries) {
@@ -181,12 +211,20 @@ function ShelfMapBoard({
   )
 
   return (
-    <>
+    <div className="shelf-map-board">
       <ul className="shelf-map-legend" aria-label="범례">
         {LEGEND_MARKERS.map((marker) => (
           <li key={marker}>
-            <span className={`shelf-swatch shelf-swatch--${marker}`} aria-hidden="true" />
-            {MARKER_LABEL[marker]}
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={listMarker === marker}
+              aria-label={`${MARKER_LABEL[marker]} 도서 목록`}
+              onClick={() => setListMarker(listMarker === marker ? null : marker)}
+            >
+              <span className={`shelf-swatch shelf-swatch--${marker}`} aria-hidden="true" />
+              {MARKER_LABEL[marker]}
+            </button>
           </li>
         ))}
         {model.entries.some((entry) => entry.inspection === 'notTargeted') && (
@@ -238,7 +276,8 @@ function ShelfMapBoard({
           )}
         </div>
       </div>
-    </>
+      {listMarker && statusList(listMarker, () => setListMarker(null))}
+    </div>
   )
 }
 

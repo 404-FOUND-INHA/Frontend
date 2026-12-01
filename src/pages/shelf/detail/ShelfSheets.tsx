@@ -290,10 +290,26 @@ interface MissingListProps {
   /** 위의 두 목록에 없는 종결되지 않은 후보에 보여 줄 까닭 */
   pendingText: string
   onShow?: (candidateId: number) => void
+  /** 강조하고 보이는 곳으로 옮길 후보 */
+  focusId?: number
   onClose: () => void
 }
 
-export function MissingList({ candidates, expected = [], unlocated, pendingText, onShow, onClose }: MissingListProps) {
+/** 강조한 항목을 목록의 보이는 곳으로 옮긴다. */
+const revealItem = (element: HTMLLIElement | null) => element?.scrollIntoView({ block: 'nearest' })
+
+const focusProps = (focused: boolean) =>
+  focused ? { ref: revealItem, className: 'shelf-list-focus', 'aria-current': true } : {}
+
+export function MissingList({
+  candidates,
+  expected = [],
+  unlocated,
+  pendingText,
+  onShow,
+  focusId,
+  onClose,
+}: MissingListProps) {
   const title = `${MARKER_LABEL.missing} ${candidates.length}권`
   const located = new Set(expected.map(({ candidate }) => candidate.candidateId))
   const unestimable = new Set(unlocated?.map(({ candidateId }) => candidateId))
@@ -302,7 +318,7 @@ export function MissingList({ candidates, expected = [], unlocated, pendingText,
       <p className="shelf-list-note">이 서가가 정상 배치 서가인데 발견하지 못한 도서입니다.</p>
       <ul className="shelf-list">
         {candidates.map(({ candidateId, book, status }) => (
-          <li key={candidateId}>
+          <li key={candidateId} {...focusProps(candidateId === focusId)}>
             <BookTitle title={book.title} callNumber={book.callNumber} />
             <div className="shelf-list-meta">
               <p>
@@ -327,14 +343,23 @@ export function MissingList({ candidates, expected = [], unlocated, pendingText,
 
 const OBSERVED_TEXT = { true: '이번 점검에서 관측', false: '이번 점검에서 미관측', null: '관측 여부 확인 불가' }
 
-export function DisposalList({ disposal, onClose }: { disposal: ShelfDisposal; onClose: () => void }) {
+export function DisposalList({
+  disposal,
+  focusId,
+  onClose,
+}: {
+  disposal: ShelfDisposal
+  /** 강조하고 보이는 곳으로 옮길 도서 ID */
+  focusId?: number
+  onClose: () => void
+}) {
   const title = `${MARKER_LABEL.disposal} ${disposal.assigned.length}권`
   return (
     <Sheet label={title} onClose={onClose} head={<h3 className="shelf-list-title">{title}</h3>}>
       <p className="shelf-list-note">현재 서가가 이 서가인 후보입니다.</p>
       <ul className="shelf-list">
         {disposal.assigned.map((book) => (
-          <li key={book.bookId}>
+          <li key={book.bookId} {...focusProps(book.bookId === focusId)}>
             <BookTitle title={book.title} callNumber={book.callNumber} />
             <p>{OBSERVED_TEXT[`${book.observedHere}`]}</p>
           </li>

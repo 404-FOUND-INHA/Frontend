@@ -25,3 +25,19 @@ export const FROM_MAP_STATE = { fromMap: true } as const
 export function isFromMap(state: unknown): boolean {
   return typeof state === 'object' && state !== null && (state as { fromMap?: unknown }).fromMap === true
 }
+
+/** 서가 상세에 들어가면서 고를 대상: 관측 도서, 소재불명 후보, 폐기 검토 후보 도서 */
+export type DetailFocus =
+  | { kind: 'observation'; observationId: number }
+  | { kind: 'missing'; candidateId: number }
+  | { kind: 'disposal'; bookId: number }
+
+const FOCUS_ID = { observation: 'observationId', missing: 'candidateId', disposal: 'bookId' } as const
+
+/** 이동 기록에 담긴 선택 대상. 없거나 알 수 없는 형식이면 null이다. */
+export function focusFrom(state: unknown): DetailFocus | null {
+  const focus = (state as { focus?: Record<string, unknown> } | null | undefined)?.focus
+  if (!focus || typeof focus.kind !== 'string' || !Object.hasOwn(FOCUS_ID, focus.kind)) return null
+  const id = focus[FOCUS_ID[focus.kind as DetailFocus['kind']]]
+  return Number.isSafeInteger(id) ? (focus as unknown as DetailFocus) : null
+}

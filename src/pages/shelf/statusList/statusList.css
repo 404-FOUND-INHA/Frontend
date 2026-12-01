@@ -1,0 +1,16 @@
+/* 배치도의 상태별 도서 목록. 틀과 목록은 서가 상세의 하단 카드(shelf-sheet, shelf-list)를 쓴다. */
+
+.shelf-sheet.status-list { max-height: 78%; padding: 0 20px 14px; }
+.status-list .shelf-sheet-handle { position: sticky; top: 8px; z-index: 2; margin-top: 8px; }
+.status-list .shelf-sheet-head { position: sticky; top: 0; z-index: 1; margin: -12px -20px 0; padding: 16px 12px 4px 20px; border-radius: 20px 20px 0 0; background: #fff; }
+.status-list .shelf-list-note { margin: 0 0 6px; }
+.status-list-alert { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0; padding: 8px 12px; border-radius: 8px; background: #fef2f2; font-size: 12px; color: #991b1b; }
+.status-list-alert p { margin: 0; }
+.status-list-alert button { flex: none; }
+.status-list .shelf-list a { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #64748b; text-decoration: none; }
+.status-list .shelf-list a:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
+.status-list .shelf-list a svg { flex: none; }
+.status-list-book { display: flex; flex-direction: column; min-width: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.status-list-book strong { font-size: 14px; color: #0f172a; }
+.status-list-book span { font-size: 13px; color: #334155; }
+.status-list-book small { font-size: 12px; }
