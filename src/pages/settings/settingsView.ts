@@ -6,10 +6,6 @@ import {
   type EvaluationSettingsUpdateRequest,
 } from '@/types/evaluation/settings'
 
-// 설정 화면의 순수 로직. 슬라이더는 기준 점수 1점, 가중치 5% 단위로 움직이지만, 초안은 API와 같은 정밀도로 값을 보관한다.
-// 조회한 값이 슬라이더 단위에 맞지 않아도(예: 기준 62.5점, 가중치 0.3333) 사용자가 건드리지 않으면 그대로 저장되고,
-// 합계 검사와 변경 비교도 그 값으로 한다. 반올림은 화면 표시에만 쓴다.
-
 /** 가중치 1.0 = 10000 (만분율, API의 소수 넷째 자리) */
 export const WEIGHT_SCALE = 10_000
 
@@ -38,14 +34,32 @@ function round2(value: number): number {
   return Math.round(value * 100) / 100
 }
 
-/** 슬라이더의 %를 만분율로 바꾼다. */
-export function percentToWeight(percent: number): number {
-  return Math.round(percent * 100)
+/** 저장된 상대 강도는 0~100이고 화면에서는 0~10점으로 표시한다. */
+export const STRENGTH_PER_POINT = 10
+
+export function strengthsFromWeights(weights: SettingsDraft['weights']): Record<CriterionType, number> {
+  const scale = Math.max(2 * WEIGHT_SCALE / CRITERION_TYPES.length, ...Object.values(weights))
+  const strengths = { ...weights }
+  for (const type of CRITERION_TYPES) strengths[type] = weights[type] * 100 / scale
+  return strengths
 }
 
-/** 만분율을 %로 바꾼다(소수 둘째 자리까지 정확하다). */
-export function weightToPercent(weight: number): number {
-  return weight / 100
+/** 버림 뒤 남은 만분율 단위를 소수 잔여가 큰 축부터 나눠 표시·미리보기·저장의 합을 일치시킨다. */
+export function weightsFromStrengths(strengths: Record<CriterionType, number>): SettingsDraft['weights'] {
+  const total = CRITERION_TYPES.reduce((sum, type) => sum + strengths[type], 0)
+  if (total === 0) return { ...DEFAULT_DRAFT.weights }
+
+  const weights = { ...strengths }
+  let remaining = WEIGHT_SCALE
+  const remainders = CRITERION_TYPES.map((type) => {
+    const exact = strengths[type] * WEIGHT_SCALE / total
+    weights[type] = Math.floor(exact)
+    remaining -= weights[type]
+    return { type, fraction: exact - weights[type] }
+  })
+  remainders.sort((a, b) => b.fraction - a.fraction)
+  for (const { type } of remainders.slice(0, remaining)) weights[type]++
+  return weights
 }
 
 /** 화면 표시용 숫자. 소수 둘째 자리까지 보이고 끝의 0은 지운다(62.50 → 62.5). */
@@ -70,20 +84,9 @@ export function toRequest(draft: SettingsDraft): EvaluationSettingsUpdateRequest
   }
 }
 
-export function weightSum(draft: SettingsDraft): number {
-  return CRITERION_TYPES.reduce((sum, type) => sum + draft.weights[type], 0)
-}
-
-export function isSameDraft(a: SettingsDraft, b: SettingsDraft): boolean {
-  return a.threshold === b.threshold && CRITERION_TYPES.every((type) => a.weights[type] === b.weights[type])
-}
-
-/** 가중치 합계(만분율) 표시. 100%가 아니면 얼마나 넘거나 모자란지 함께 보여 준다. */
-export function weightSumLabel(sum: number): { ok: boolean; text: string } {
-  if (sum === WEIGHT_SCALE) return { ok: true, text: '100% 정상' }
-  const total = formatNumber(weightToPercent(sum))
-  const gap = formatNumber(weightToPercent(Math.abs(sum - WEIGHT_SCALE)))
-  return { ok: false, text: `${total}% (${gap}% ${sum > WEIGHT_SCALE ? '초과' : '부족'})` }
+export interface ScoreControls {
+  threshold: number
+  strengths: Record<CriterionType, number>
 }
 
 /** 부호를 붙인 변화량. 0이면 부호 없이 0이다. */
@@ -94,17 +97,17 @@ export function signed(delta: number, unit: string): string {
 
 export interface DraftChanges {
   threshold: { from: number; to: number } | null
-  /** 바뀐 평가축만, 평가축 순서대로. delta는 %다. */
+  /** 바뀐 평가축만, 평가축 순서대로. delta는 화면에 표시된 중요도 점수의 차이다. */
   weights: { criterion: CriterionType; delta: number }[]
 }
 
-export function diffDraft(saved: SettingsDraft, draft: SettingsDraft): DraftChanges {
+export function diffScores(saved: ScoreControls, draft: ScoreControls): DraftChanges {
   return {
     threshold: saved.threshold === draft.threshold ? null : { from: saved.threshold, to: draft.threshold },
-    weights: CRITERION_TYPES.filter((type) => saved.weights[type] !== draft.weights[type]).map((criterion) => ({
+    weights: CRITERION_TYPES.map((criterion) => ({
       criterion,
-      delta: weightToPercent(draft.weights[criterion] - saved.weights[criterion]),
-    })),
+      delta: round2(round2(draft.strengths[criterion] / STRENGTH_PER_POINT) - round2(saved.strengths[criterion] / STRENGTH_PER_POINT)),
+    })).filter(({ delta }) => delta !== 0),
   }
 }
 
@@ -113,23 +116,9 @@ export function previewDeltaText(current: number, next: number): string {
   return current === next ? '(변동 없음)' : `(${signed(next - current, '권')})`
 }
 
-/** 저장 버튼. 저장할 수 없는 이유가 합계 오류이면 그 이유를 라벨에 보여 준다. */
-export function saveButtonState({
-  dirty,
-  sumOk,
-  pending,
-}: {
-  dirty: boolean
-  sumOk: boolean
-  pending: boolean
-}): { disabled: boolean; label: string; locked: boolean } {
-  if (!sumOk) return { disabled: true, label: '저장 (합계 100% 필요)', locked: true }
-  return { disabled: !dirty || pending, label: pending ? '저장 중…' : '저장', locked: false }
-}
-
 export const SAVE_ERROR_TEXT = {
   offline: '네트워크 연결을 확인한 후 다시 시도해 주세요.',
-  invalidWeights: '가중치 설정이 올바르지 않습니다. 합계가 100%인지 확인해 주세요.',
+  invalidWeights: '가중치 설정을 저장하지 못했습니다. 다시 시도해 주세요.',
   forbidden: '기준을 변경할 권한이 없습니다. 사서 계정으로 로그인해 주세요.',
   invalidInput: '입력한 값이 올바르지 않습니다.',
   generic: '기준을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.',

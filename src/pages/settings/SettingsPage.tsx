@@ -1,8 +1,6 @@
-import { useId, useState, type CSSProperties, type ReactNode } from 'react'
+import { useState, type CSSProperties, type ReactNode } from 'react'
 import Page from '@/components/common/Page'
 import {
-  AlertTriangleIcon,
-  BanIcon,
   CheckCircleIcon,
   CheckIcon,
   EqualsIcon,
@@ -21,20 +19,17 @@ import SettingsSaveDialog from './SettingsSaveDialog'
 import {
   CRITERION_LABEL,
   DEFAULT_DRAFT,
-  diffDraft,
+  STRENGTH_PER_POINT,
+  diffScores,
   formatConfiguredDate,
   formatNumber,
-  isSameDraft,
-  percentToWeight,
   previewDeltaText,
-  saveButtonState,
   saveErrorText,
   toDraft,
   toRequest,
-  weightSum,
-  weightSumLabel,
-  weightToPercent,
-  type SettingsDraft,
+  strengthsFromWeights,
+  weightsFromStrengths,
+  type ScoreControls,
 } from './settingsView'
 import './settings.css'
 
@@ -73,26 +68,50 @@ export default function SettingsPage() {
 
 const PREVIEW_DEBOUNCE_MS = 250
 
+// 서버에는 정규화한 비율만 저장되므로, 같은 설정을 다시 열 때 사용할 원래 점수를 브라우저에 보관한다.
+const SCORE_KEY = 'libsync:evaluation-weight-scores'
+interface SavedScores {
+  version: string | null
+  configuredAt: string | null
+  strengths: ScoreControls['strengths']
+}
+
+function readSavedScores(): SavedScores | null {
+  try {
+    const item = JSON.parse(localStorage.getItem(SCORE_KEY) ?? 'null')
+    if (item?.strengths && CRITERION_TYPES.every((type) => {
+      const score = item.strengths[type]
+      return Number.isFinite(score) && score >= 0 && score <= 100
+    })) return item
+  } catch { /* 저장소가 없거나 손상된 경우 서버 비율을 사용한다. */ }
+  return null
+}
+
 function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) {
   const saved = toDraft(settings)
-  const [edits, setEdits] = useState<SettingsDraft | null>(null)
-  const [lastEdited, setLastEdited] = useState<CriterionType | null>(null)
+  const [savedScores, setSavedScores] = useState(readSavedScores)
+  const [edits, setEdits] = useState<ScoreControls | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
-  const sumErrorId = useId()
   const mutation = useUpdateEvaluationSettings()
   // 근로생은 기준을 볼 수만 있다(저장은 사서 전용). 역할을 모르면(조회 중·실패) 편집을 막지 않고 저장 시 Backend가 판단한다.
   // 역할 확인이 늦게 끝나 읽기 전용이 되면, 그 전에 바꾼 값과 열린 저장 모달은 쓰지 않는다.
   const readOnly = useMe().data?.role === 'STUDENT_WORKER'
 
-  const draft = readOnly ? saved : (edits ?? saved)
-  const dirty = !isSameDraft(draft, saved)
-  const sum = weightSum(draft)
-  const sumLabel = weightSumLabel(sum)
-  const saveButton = saveButtonState({ dirty, sumOk: sumLabel.ok, pending: mutation.isPending })
-
-  // 미리보기는 슬라이더를 멈춘 뒤에 요청한다. 합계 오류면 요청하지 않는다.
-  const draftRequest = sumLabel.ok ? toRequest(draft) : null
+  const cachedWeights = savedScores && weightsFromStrengths(savedScores.strengths)
+  const savedControls = {
+    threshold: saved.threshold,
+    strengths: savedScores && savedScores.version === settings.profileVersion && savedScores.configuredAt === settings.configuredAt &&
+      cachedWeights && CRITERION_TYPES.every((type) => cachedWeights[type] === saved.weights[type])
+      ? savedScores.strengths : strengthsFromWeights(saved.weights),
+  }
+  const controls = !readOnly && edits ? edits : savedControls
+  const draft = { threshold: controls.threshold, weights: weightsFromStrengths(controls.strengths) }
+  const changes = diffScores(savedControls, controls)
+  const dirty = changes.threshold !== null || changes.weights.length > 0
+  const allMinimum = CRITERION_TYPES.every((type) => controls.strengths[type] === 0)
+  const atDefault = controls.threshold === DEFAULT_DRAFT.threshold && CRITERION_TYPES.every((type) => controls.strengths[type] === 50)
+  const draftRequest = toRequest(draft)
   const debounced = useDebouncedValue(draftRequest, JSON.stringify(draftRequest), PREVIEW_DEBOUNCE_MS)
   const previewQuery = useEvaluationPreview(debounced.value, settings.profileVersion)
   // 지금 기준의 결과일 때만 숫자를 보여 준다(이전 기준의 결과는 계산 중으로 본다).
@@ -103,19 +122,14 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
       ? { current: previewQuery.data.current.disposalReview, next: previewQuery.data.preview.disposalReview }
       : null
 
-  const update = (next: SettingsDraft) => {
-    setEdits(next)
+  const update = (threshold: number, strengths: ScoreControls['strengths']) => {
+    setEdits({ threshold, strengths })
     setSavedNotice(null)
   }
-  const setThreshold = (value: number) => update({ ...draft, threshold: value })
-  const setWeight = (type: CriterionType, percent: number) => {
-    setLastEdited(type)
-    update({ ...draft, weights: { ...draft.weights, [type]: percentToWeight(percent) } })
-  }
-  const resetToDefault = () => {
-    setLastEdited(null)
-    update({ threshold: DEFAULT_DRAFT.threshold, weights: { ...DEFAULT_DRAFT.weights } })
-  }
+  const setThreshold = (threshold: number) => update(threshold, controls.strengths)
+  const setStrength = (type: CriterionType, value: number) =>
+    update(controls.threshold, { ...controls.strengths, [type]: value })
+  const resetToDefault = () => update(DEFAULT_DRAFT.threshold, strengthsFromWeights(DEFAULT_DRAFT.weights))
 
   const openDialog = () => {
     mutation.reset()
@@ -123,10 +137,12 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
   }
   const confirmSave = () => {
     if (mutation.isPending || readOnly) return
-    mutation.mutate(toRequest(draft), {
+    mutation.mutate(draftRequest, {
       onSuccess: (response) => {
+        const scores = { version: response.profileVersion, configuredAt: response.configuredAt, strengths: controls.strengths }
+        setSavedScores(scores)
+        try { localStorage.setItem(SCORE_KEY, JSON.stringify(scores)) } catch { /* 현재 화면에서는 점수를 유지한다. */ }
         setEdits(null)
-        setLastEdited(null)
         setDialogOpen(false)
         setSavedNotice(`기준을 저장했습니다 (${response.profileVersion}). 이후 실행하는 종합 평가부터 적용됩니다.`)
       },
@@ -137,13 +153,13 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
 
   const footer = (
     <div className="st-actions">
-      <button type="button" className="st-btn st-btn--ghost" disabled={isSameDraft(draft, DEFAULT_DRAFT)} onClick={resetToDefault}>
+      <button type="button" className="st-btn st-btn--ghost" disabled={atDefault} onClick={resetToDefault}>
         <RotateCcwIcon size={16} />
         기본값
       </button>
-      <button type="button" className="st-btn st-btn--primary" disabled={saveButton.disabled} onClick={openDialog}>
-        {saveButton.locked ? <LockIcon size={16} /> : <CheckIcon size={16} />}
-        {saveButton.label}
+      <button type="button" className="st-btn st-btn--primary" disabled={!dirty || mutation.isPending} onClick={openDialog}>
+        <CheckIcon size={16} />
+        {mutation.isPending ? '저장 중…' : '저장'}
       </button>
     </div>
   )
@@ -202,33 +218,24 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
         <section className="st-card" aria-labelledby="st-weights-title">
           <div className="st-card-head">
             <h2 id="st-weights-title" className="st-card-title">
-              축별 가중치
+              세부 가중치
             </h2>
-            <span className={sumLabel.ok ? 'st-sum st-sum--ok' : 'st-sum st-sum--error'} aria-live="polite">
-              {sumLabel.ok && <CheckCircleIcon size={14} />}
-              {sumLabel.text}
-            </span>
           </div>
-          {!sumLabel.ok && (
-            <p id={sumErrorId} className="st-alert" role="alert">
-              <AlertTriangleIcon size={18} />
-              가중치 합계가 100%가 되도록 조정해 주세요.
-            </p>
-          )}
+          {allMinimum && <p className="st-help" role="status">모든 축이 0점이면 같은 가중치를 적용합니다.</p>}
           <ul className="st-weights">
             {CRITERION_TYPES.map((type) => {
               const { name, hint } = CRITERION_LABEL[type]
-              const value = weightToPercent(draft.weights[type])
               const id = `st-weight-${type}`
-              const highlighted = !sumLabel.ok && lastEdited === type
+              const strength = controls.strengths[type]
+              const points = strength / STRENGTH_PER_POINT
               return (
-                <li key={type} className={highlighted ? 'st-weight st-weight--error' : 'st-weight'}>
+                <li key={type} className="st-weight">
                   <div className="st-weight-head">
                     <label htmlFor={id} className="st-weight-name">
                       {name} <span className="st-weight-hint">({hint})</span>
                     </label>
                     <span className="st-weight-value">
-                      <strong>{formatNumber(value)}</strong>%
+                      <strong>{formatNumber(points)}</strong>점
                     </span>
                   </div>
                   <input
@@ -236,17 +243,17 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
                     type="range"
                     className="st-range st-range--thin"
                     min={0}
-                    max={100}
-                    step={5}
-                    value={value}
-                    style={fill(value)}
-                    aria-valuetext={`${formatNumber(value)}%`}
+                    max={10}
+                    step={1}
+                    value={points}
+                    style={fill(strength)}
+                    aria-valuetext={`${formatNumber(points)}점`}
                     disabled={readOnly}
-                    // 합계 오류는 개별 입력이 아니라 입력 전체의 상태이므로 모든 가중치 입력에 같은 안내를 연결한다.
-                    aria-invalid={sumLabel.ok ? undefined : true}
-                    aria-describedby={sumLabel.ok ? undefined : sumErrorId}
-                    onChange={(e) => setWeight(type, Number(e.target.value))}
+                    onChange={(e) => setStrength(type, Number(e.target.value) * STRENGTH_PER_POINT)}
                   />
+                  <div className="st-scale st-weight-scale" aria-hidden="true">
+                    <span>0점</span><span>5점 (기본)</span><span>10점</span>
+                  </div>
                 </li>
               )
             })}
@@ -256,7 +263,6 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
         <PreviewCard
           zone={previewSettled ? previewQuery.data.zone : null}
           preview={preview}
-          sumOk={sumLabel.ok}
           noSession={previewSettled && previewQuery.data.sessionId === null}
           error={previewQuery.isError && !previewQuery.isFetching}
           retrying={previewQuery.isFetching}
@@ -265,7 +271,7 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
 
         {dialogOpen && !readOnly && (
           <SettingsSaveDialog
-            changes={diffDraft(saved, draft)}
+            changes={changes}
             preview={preview}
             previewUnavailable={
               previewSettled && previewQuery.data.sessionId === null
@@ -288,7 +294,6 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
 interface PreviewCardProps {
   zone: string | null
   preview: { current: number; next: number } | null
-  sumOk: boolean
   /** 종합 평가를 실행한 회차가 없다 */
   noSession: boolean
   error: boolean
@@ -296,23 +301,8 @@ interface PreviewCardProps {
   onRetry: () => void
 }
 
-function PreviewCard({ zone, preview, sumOk, noSession, error, retrying, onRetry }: PreviewCardProps) {
+function PreviewCard({ zone, preview, noSession, error, retrying, onRetry }: PreviewCardProps) {
   const title = zone ? `예상 폐기 후보 (${zone})` : '예상 폐기 후보'
-
-  if (!sumOk) {
-    return (
-      <section className="st-card st-preview" aria-label={title}>
-        <div className="st-card-head">
-          <h2 className="st-preview-title">{title}</h2>
-          <span className="st-preview-na">산출 불가</span>
-        </div>
-        <p className="st-preview-error">
-          <BanIcon size={18} />
-          가중치 합계 오류로 미리보기를 산출할 수 없습니다.
-        </p>
-      </section>
-    )
-  }
 
   if (error || !preview) {
     return (
