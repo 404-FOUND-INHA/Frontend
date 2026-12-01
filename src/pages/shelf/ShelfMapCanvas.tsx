@@ -254,24 +254,26 @@ function ShelfLabel({
   width: number
   height: number
 }) {
-  // 가로로 긴 서가는 코드를 왼쪽, 표시를 오른쪽에 둔다. 그 밖에는 코드를 가운데, 표시를 오른쪽 위에 둔다.
   const wide = width > height * 1.8
   const fontSize = Math.max(10, Math.min(15, Math.floor((width - 8) / (code.length * 0.65))))
-  const codeWidth = code.length * fontSize * 0.65
-  const space = wide ? width - 10 - codeWidth - PAD * 2 : width - PAD * 2
+  // 이름은 항상 중심에 두고, 오른쪽 여백이 좁으면 상태 표시를 이름 위로 올린다.
+  const sideSpace = (width - code.length * fontSize) / 2 - PAD - GAP
+  const marksBeside = wide && sideSpace >= MARK
+  const space = marksBeside ? sideSpace : width - PAD * 2
   const columns = Math.max(1, Math.min(markers.length, Math.floor((space + GAP) / (MARK + GAP))))
   const rows = Math.ceil(markers.length / columns)
-  const top = wide ? -(rows * MARK + (rows - 1) * GAP) / 2 : -height / 2 + PAD
+  const markerHeight = rows * MARK + Math.max(0, rows - 1) * GAP
+  const top = marksBeside ? -markerHeight / 2 : Math.min(-height / 2 + PAD, -fontSize / 2 - GAP - markerHeight)
 
   return (
     <g className="shelf-label">
-      <text className="shelf-code" x={wide ? -width / 2 + 10 : 0} textAnchor={wide ? 'start' : 'middle'} dy="0.35em" fontSize={fontSize}>
+      <text className="shelf-code" textAnchor="middle" dominantBaseline="central" fontSize={fontSize}>
         {code}
       </text>
       {state &&
         (wide ? (
           markers.length === 0 &&
-          space >= 44 && (
+          sideSpace >= 44 && (
             <text className="shelf-state" x={width / 2 - PAD} textAnchor="end" dy="0.35em">
               {state}
             </text>
