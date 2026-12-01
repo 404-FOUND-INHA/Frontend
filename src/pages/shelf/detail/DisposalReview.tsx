@@ -103,13 +103,24 @@ export default function DisposalReview({ sessionId, zone, bookId, shelfCode, det
             </div>
           </section>
 
-          {decision.isSuccess ? (
-            <DecisionForm
-              // 저장된 조치가 바뀌면(저장 성공, 다시 조회) 폼을 저장된 값으로 다시 시작한다.
-              key={`${composite.evaluationId}:${decision.data?.decidedAt ?? ''}`}
-              evaluationId={composite.evaluationId}
-              saved={decision.data}
-            />
+          {decision.data !== undefined ? (
+            <>
+              {decision.isError && (
+                <div className="disposal-review-state" role="alert">
+                  <p>조치 결과를 새로 불러오지 못했습니다.</p>
+                  <button type="button" onClick={() => void decision.refetch()} disabled={decision.isFetching}>
+                    다시 시도
+                  </button>
+                </div>
+              )}
+              <DecisionForm
+                // 저장된 조치가 바뀌면(저장 성공, 다시 조회) 폼을 저장된 값으로 다시 시작한다.
+                // 다시 조회가 실패해도 이전 값이 남아 있으면 폼을 유지해 작성 중인 내용을 잃지 않는다.
+                key={`${composite.evaluationId}:${decision.data?.decidedAt ?? ''}`}
+                evaluationId={composite.evaluationId}
+                saved={decision.data}
+              />
+            </>
           ) : decision.isError ? (
             <div className="disposal-review-state" role="alert">
               <p>조치 결과를 불러오지 못했습니다.</p>

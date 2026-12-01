@@ -3,14 +3,15 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { allDisposalDecisionsQueryOptions } from '@/hooks/disposal/useDisposalDecisions'
+import { allDisposalDecisionsQueryOptions, disposalDecisionsQueryOptions } from '@/hooks/disposal/useDisposalDecisions'
 import { homeKeys } from '@/hooks/home/homeQueries'
 import { SEED_DECISIONS, resetDisposalDecisionStore, type StoredDecision } from '@/mocks/disposal/decisionStore'
 import { SEED_ZONES } from '@/mocks/scan/seed'
 import { getScanStore, resetScanStore } from '@/mocks/scan/store'
 import type { DisposalDecisionResponse } from '@/types/disposal/decision'
+import DisposedBooksCard, { DISPOSED_PREVIEW_SIZE } from './DisposedBooksCard'
 import DisposedBooksPage from './DisposedBooksPage'
-import { disposedListPath } from './disposedPaths'
+import { DIRECT_ENTRY_STATE, disposedListPath, isDirectEntry } from './disposedPaths'
 import { DISPOSED_VISIBLE_STEP, disposedCountText, searchDisposed } from './disposedView'
 
 let client: QueryClient
@@ -59,6 +60,13 @@ describe('폐기 확정 도서 검색', () => {
     expect(disposedListPath()).toBe('/disposed')
     expect(disposedListPath('인문 과학')).toBe('/disposed?zone=%EC%9D%B8%EB%AC%B8+%EA%B3%BC%ED%95%99')
   })
+
+  it('주소로 바로 들어왔는지: 첫 진입 키이거나, 자료실을 바꾸며 넘긴 상태가 있으면 바로 들어온 것이다', () => {
+    expect(isDirectEntry({ key: 'default', state: null })).toBe(true)
+    expect(isDirectEntry({ key: 'a1b2', state: DIRECT_ENTRY_STATE })).toBe(true)
+    expect(isDirectEntry({ key: 'a1b2', state: null })).toBe(false)
+    expect(isDirectEntry({ key: 'a1b2', state: { directEntry: 'yes' } })).toBe(false)
+  })
 })
 
 describe('폐기 확정 도서 목록 화면', () => {
@@ -92,5 +100,24 @@ describe('폐기 확정 도서 목록 화면', () => {
     const html = render('/disposed')
     expect(html.match(/class="home-disposed-item"/g)).toHaveLength(DISPOSED_VISIBLE_STEP)
     expect(html).toContain('더보기 (5권 남음)')
+  })
+})
+
+describe('홈의 폐기 확정 도서 카드', () => {
+  const renderCard = (zone: string) =>
+    renderToStaticMarkup(
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(MemoryRouter, null, createElement(DisposedBooksCard, { zone })),
+      ),
+    )
+
+  it('이 자료실에 폐기 확정 도서가 없어도 전체 목록으로 가는 상세보기를 보여 준다', async () => {
+    const zone = '폐기 도서 없는 자료실'
+    await client.fetchQuery(disposalDecisionsQueryOptions({ decision: 'DISPOSE', zone, size: DISPOSED_PREVIEW_SIZE }))
+    const html = renderCard(zone)
+    expect(html).toContain('폐기 확정된 도서가 없습니다')
+    expect(html).toMatch(/href="\/disposed"[^>]*>상세보기/)
   })
 })

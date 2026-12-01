@@ -1,11 +1,11 @@
 import { useId, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import Page from '@/components/common/Page'
 import { SearchIcon } from '@/components/common/icons'
 import { useAllDisposalDecisions } from '@/hooks/disposal/useDisposalDecisions'
 import { useHomeRooms } from '@/hooks/home/homeQueries'
-import { useBack } from '@/pages/me/useBack'
 import DisposedBookItem from './DisposedBookItem'
+import { DIRECT_ENTRY_STATE, isDirectEntry } from './disposedPaths'
 import { DISPOSED_VISIBLE_STEP, disposedCountText, searchDisposed } from './disposedView'
 import './home.css'
 
@@ -14,7 +14,10 @@ import './home.css'
  * 고른 자료실은 주소(?zone=)에 남겨 뒤로 가기와 새로고침에도 유지한다. 없으면 전체 자료실이다.
  */
 export default function DisposedBooksPage() {
-  const back = useBack('/')
+  const navigate = useNavigate()
+  const direct = isDirectEntry(useLocation())
+  // 주소로 바로 들어왔으면 앱 안의 이전 화면이 없으므로 홈으로 간다(자료실을 바꾼 뒤에도 같다).
+  const back = () => (direct ? navigate('/', { replace: true }) : navigate(-1))
   const [params, setParams] = useSearchParams()
   const zone = params.get('zone')?.trim() || undefined
   const [keyword, setKeyword] = useState('')
@@ -28,7 +31,7 @@ export default function DisposedBooksPage() {
 
   const selectZone = (next: string | undefined) => {
     if (next === zone) return
-    setParams(next ? { zone: next } : {}, { replace: true })
+    setParams(next ? { zone: next } : {}, { replace: true, state: direct ? DIRECT_ENTRY_STATE : undefined })
     setVisible(DISPOSED_VISIBLE_STEP)
   }
   // 주소로 들어온 자료실이 목록에 없어도(이름 변경 등) 칩으로 보여 준다.

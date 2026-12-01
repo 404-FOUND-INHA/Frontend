@@ -43,13 +43,13 @@ export default function DisposedBooksCard({ zone }: { zone: string }) {
           {total !== undefined && total > query.data.content.length && (
             <p className="home-chart-note">최근 {query.data.content.length}권만 표시합니다</p>
           )}
-          {/* 상세보기는 모든 자료실의 폐기 확정 도서를 보여 준다. */}
-          <Link to={disposedListPath()} className="home-more">
-            상세보기
-            <ChevronRightIcon size={16} />
-          </Link>
         </>
       )}
+      {/* 상세보기는 모든 자료실의 폐기 확정 도서를 보여 준다. 이 자료실에 없어도 다른 자료실을 볼 수 있게 항상 둔다. */}
+      <Link to={disposedListPath()} className="home-more">
+        상세보기
+        <ChevronRightIcon size={16} />
+      </Link>
     </section>
   )
 }
