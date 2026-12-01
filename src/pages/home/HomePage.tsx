@@ -12,7 +12,6 @@ import {
 import { latestFinalizedSession } from '@/hooks/scan/useLatestCompletedSession'
 import { formatRoomName } from '@/pages/scan/scanCreateForm'
 import { SESSION_STATUS_LABEL } from '@/pages/scan/scanListView'
-import ProfileButton from '@/pages/me/ProfileButton'
 import { LEGEND_MARKERS, MARKER_LABEL } from '@/pages/shelf/shelfMapText'
 import type { ScanSessionResponse } from '@/types/scan/api'
 import DisposedBooksCard from './DisposedBooksCard'
@@ -34,7 +33,6 @@ function HomeFrame({ children }: { children: ReactNode }) {
     <Page
       title="홈"
       tone="gray"
-      right={<ProfileButton />}
     >
       {children}
     </Page>

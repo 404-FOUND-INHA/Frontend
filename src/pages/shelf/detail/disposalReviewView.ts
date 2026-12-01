@@ -1,0 +1,76 @@
+import { ERROR_CODE, isApiError } from '@/api/ApiError'
+import type { DisposalDecision, DisposalDecisionResponse } from '@/types/disposal/decision'
+import type { EvaluationComposite } from '@/types/evaluation/detail'
+import type { EvaluationSettingsResponse } from '@/types/evaluation/settings'
+
+// 서가 상세의 폐기 검토 후보 조치 표시 문구(순수 함수).
+
+export const DECISION_OPTIONS: readonly { value: DisposalDecision; label: string }[] = [
+  { value: 'DISPOSE', label: '폐기 대상으로 선정' },
+  { value: 'KEEP', label: '유지 (폐기 대상 제외)' },
+  { value: 'HOLD', label: '조치 보류 (재검토)' },
+]
+
+/** 카드 위의 조치 상태 배지 */
+export const DECISION_BADGE: Record<DisposalDecision, string> = {
+  DISPOSE: '폐기 확정',
+  KEEP: '유지',
+  HOLD: '조치 보류',
+}
+
+export function decisionBadge(decision: DisposalDecisionResponse | null | undefined): string {
+  return decision ? DECISION_BADGE[decision.decision] : '검토 전'
+}
+
+/** 점수 표기: 정수면 그대로, 아니면 소수 첫째 자리까지 */
+export function scoreText(score: number): string {
+  return Number.isInteger(score) ? String(score) : (Math.round(score * 10) / 10).toFixed(1)
+}
+
+/**
+ * 이 평가를 계산한 기준 점수. 지금 설정이 평가에 쓴 설정과 같을 때만 안다(기준을 바꾼 뒤의 평가와 섞지 않는다).
+ * Backend는 저장된 설정이 없으면 "default" 버전으로 계산한다.
+ */
+export function thresholdOf(composite: EvaluationComposite, settings: EvaluationSettingsResponse | undefined): number | null {
+  if (!settings) return null
+  const version = settings.profileVersion ?? 'default'
+  return version === composite.profileVersion ? settings.disposalThreshold : null
+}
+
+const TOP_CONTRIBUTION = '기여도가 가장 큰 평가축:'
+
+/**
+ * 카드에 한 줄로 보여 줄 선정 근거. 기여도가 가장 큰 평가축이 있으면 그 줄을, 없으면 첫 줄을 쓴다.
+ * 전체 근거는 세부 근거 화면에서 본다.
+ */
+export function reasonSummary(reason: string | null): string | null {
+  const lines = reason?.split('\n').map((line) => line.trim()).filter(Boolean) ?? []
+  const top = lines.find((line) => line.startsWith(TOP_CONTRIBUTION))
+  if (top) return `가장 큰 영향: ${top.slice(TOP_CONTRIBUTION.length).trim()}`
+  return lines[0] ?? null
+}
+
+/** 서가 안의 위치. 점검 결과는 가운데 단에만 놓이므로 단은 쓰지 않는다. */
+export function locationText(shelfCode: string, detectedOrder: number): string {
+  return `${shelfCode} · 왼쪽에서 ${detectedOrder}번째`
+}
+
+/** 저장할 것이 있는가: 조치를 골랐고 저장된 값과 다르다. */
+export function isDirty(
+  saved: DisposalDecisionResponse | null,
+  form: { decision: DisposalDecision | null; memo: string },
+): boolean {
+  if (form.decision === null) return false
+  return !saved || saved.decision !== form.decision || (saved.memo ?? '') !== form.memo.trim()
+}
+
+export function saveErrorText(error: unknown): string {
+  // Backend 오류 응답이 아니면 네트워크 오류다.
+  if (!isApiError(error)) return '서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.'
+  if (error.code === ERROR_CODE.DISPOSAL_NOT_CANDIDATE) return '더 이상 폐기 검토 후보가 아니라 저장할 수 없습니다.'
+  if (error.code === ERROR_CODE.EVALUATION_NOT_FOUND) return '종합 평가 결과를 찾을 수 없습니다.'
+  if (error.code === ERROR_CODE.CONCURRENT_UPDATE) return '다른 사서가 먼저 저장했습니다. 다시 불러온 뒤 시도해 주세요.'
+  if (error.code === ERROR_CODE.FORBIDDEN) return '사서만 조치 결과를 저장할 수 있습니다.'
+  if (error.code === ERROR_CODE.INVALID_INPUT) return '입력값을 확인해 주세요. 메모는 500자까지 쓸 수 있습니다.'
+  return '조치 결과를 저장하지 못했습니다. 다시 시도해 주세요.'
+}

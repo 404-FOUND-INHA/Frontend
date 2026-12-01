@@ -16,7 +16,6 @@ import { useEvaluationPreview } from '@/hooks/evaluation/useEvaluationPreview'
 import { useEvaluationSettings } from '@/hooks/evaluation/useEvaluationSettings'
 import { useUpdateEvaluationSettings } from '@/hooks/evaluation/useUpdateEvaluationSettings'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
-import ProfileButton from '@/pages/me/ProfileButton'
 import { CRITERION_TYPES, type CriterionType, type EvaluationSettingsResponse } from '@/types/evaluation/settings'
 import SettingsSaveDialog from './SettingsSaveDialog'
 import {
@@ -44,7 +43,7 @@ const fill = (value: number): CSSProperties => ({ '--fill': `${value}%` }) as CS
 
 function SettingsFrame({ footer, children }: { footer?: ReactNode; children: ReactNode }) {
   return (
-    <Page title="설정" tone="gray" right={<ProfileButton />} footer={footer}>
+    <Page title="설정" tone="gray" footer={footer}>
       {children}
     </Page>
   )

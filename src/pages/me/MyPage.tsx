@@ -15,7 +15,7 @@ export default function MyPage() {
   const me = useMe()
 
   return (
-    <Page title="내 정보" tone="gray" onBack={back}>
+    <Page title="내 정보" tone="gray" onBack={back} profile={false}>
       {me.data ? (
         <MyPageContent user={me.data} />
       ) : me.isError ? (

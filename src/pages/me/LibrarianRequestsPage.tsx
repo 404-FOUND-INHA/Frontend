@@ -35,7 +35,7 @@ export default function LibrarianRequestsPage() {
   }
 
   return (
-    <Page title="사서 승인 요청" tone="gray" onBack={back}>
+    <Page title="사서 승인 요청" tone="gray" onBack={back} profile={false}>
       {body}
     </Page>
   )

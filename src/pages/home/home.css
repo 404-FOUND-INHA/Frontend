@@ -150,3 +150,22 @@
 .home-disposed-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .home-disposed-score { padding: 1px 8px; border-radius: 6px; background: #fff4e8; font-size: 13px; font-weight: 700; color: #c2410c; font-variant-numeric: tabular-nums; }
 .home-disposed-date { font-size: 11px; color: #94a3b8; white-space: nowrap; }
+.home-disposed-memo { margin: 4px 0 0; padding: 4px 8px; border-radius: 6px; background: #f8fafc; font-size: 12px; color: #475569; overflow-wrap: anywhere; }
+.home-more { display: flex; align-items: center; justify-content: center; gap: 2px; min-height: 40px; margin-top: 12px; border: 1px solid var(--app-border); border-radius: 10px; font-size: 14px; font-weight: 700; color: var(--app-primary); text-decoration: none; }
+.home-more:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
+
+/* 폐기 확정 도서 전체 목록: 위에 고정한 자료실 칩·검색창과 목록 카드 */
+.disposed-page { gap: 12px; padding: 0 0 8px; }
+.disposed-controls { position: sticky; top: 0; z-index: 2; margin: 0 -16px; padding: 12px 16px; background: #fff; border-bottom: 1px solid var(--app-border); }
+.disposed-zones { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.disposed-zones::-webkit-scrollbar { display: none; }
+.disposed-zone { flex: none; height: 34px; padding: 0 14px; border: 0; border-radius: 17px; background: #f1f3f5; font-size: 13px; font-weight: 500; color: #374151; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.disposed-zone--on { background: var(--app-primary); font-weight: 700; color: #fff; }
+.disposed-zone:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
+.disposed-search { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 0 12px; border: 1px solid var(--app-border); border-radius: 10px; background: #f8fafc; color: #94a3b8; }
+.disposed-search:focus-within { border-color: var(--app-primary); background: #fff; }
+.disposed-search input { flex: 1; min-width: 0; height: 40px; border: 0; background: none; font: inherit; font-size: 14px; color: var(--app-text); outline: none; }
+.disposed-note { margin: 8px 0 0; font-size: 12px; color: #b91c1c; }
+.disposed-link { padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--app-primary); text-decoration: underline; cursor: pointer; }
+.disposed-card .home-disposed-title { white-space: normal; }
+.disposed-more { display: block; width: 100%; min-height: 44px; margin-top: 12px; border: 1px solid var(--app-primary); border-radius: 10px; background: #fff; font-size: 14px; font-weight: 700; color: var(--app-primary); cursor: pointer; }

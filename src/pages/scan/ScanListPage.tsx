@@ -4,7 +4,6 @@ import Page from '@/components/common/Page'
 import { PlusIcon } from '@/components/common/icons'
 import { useScanPermission } from '@/hooks/scan/useScanPermission'
 import { useScanSessions } from '@/hooks/scan/useScanSessions'
-import ProfileButton from '@/pages/me/ProfileButton'
 import ScanPermissionNotice from './ScanPermissionNotice'
 import ScanSessionCard from './ScanSessionCard'
 import ScanStatusFilter from './ScanStatusFilter'
@@ -69,7 +68,10 @@ export default function ScanListPage() {
   }
 
   return (
-    <Page title="장서점검 기록" tone="gray" right={<ProfileButton />}>
+    <Page
+      title="장서점검 기록"
+      tone="gray"
+    >
       <div className="scan-list" ref={rootRef}>
         <ScanStatusFilter value={filterKey} onChange={selectFilter} />
 

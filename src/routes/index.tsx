@@ -1,6 +1,7 @@
 import { createBrowserRouter, redirect } from 'react-router-dom'
 import MainLayout from '@/layouts/MainLayout'
 import HomePage from '@/pages/home/HomePage'
+import DisposedBooksPage from '@/pages/home/DisposedBooksPage'
 import NotFoundPage from '@/pages/NotFoundPage'
 import ScanCreatePage from '@/pages/scan/ScanCreatePage'
 import ScanDetailPage from '@/pages/scan/ScanDetailPage'
@@ -36,6 +37,7 @@ export const router = createBrowserRouter([
     },
     children: [
       { index: true, element: <HomePage /> },
+      { path: 'disposed', element: <DisposedBooksPage /> },
       { path: 'scan', element: <ScanListPage /> },
       { path: 'scan/new', element: <ScanCreatePage /> },
       { path: 'scan/:sessionId', element: <ScanDetailPage /> },
