@@ -6,7 +6,9 @@ import {
   DISPOSAL_DECISIONS,
   type DisposalDecision,
   type DisposalDecisionListParams,
+  DISPOSAL_MEMO_MAX_LENGTH,
   type DisposalDecisionPage,
+  type DisposalDecisionRequest,
   type DisposalDecisionResponse,
 } from '@/types/disposal/decision'
 import type { ShelfInfo } from '@/types/scan/evaluation'
@@ -55,7 +57,7 @@ function invalidInput(field: string, reason: string): ApiError {
   return new ApiError(400, { code: ERROR_CODE.INVALID_INPUT, message: '잘못된 입력입니다.', errors: [{ field, reason }] })
 }
 
-function shelfInfo(data: MockData, shelfId: number | null): ShelfInfo | null {
+export function shelfInfo(data: MockData, shelfId: number | null): ShelfInfo | null {
   const shelf = shelfId === null ? undefined : data.shelves.find((s) => s.id === shelfId)
   if (!shelf) return null
   return {
@@ -96,6 +98,17 @@ function toResponse(data: MockData, d: StoredDecision): DisposalDecisionResponse
 
 export interface DisposalDecisionStore {
   list(data: MockData, params?: DisposalDecisionListParams): DisposalDecisionPage
+  /**
+   * 폐기 검토 후보(종합 평가)에 조치를 저장한다. 처음이면 만들고 있으면 바꾼다(Backend DisposalDecisionService.decide).
+   * 평가가 없으면 404(EVAL_006), 후보가 아니면 409(DISPOSAL_001)이고 아무것도 바뀌지 않는다.
+   */
+  decide(
+    data: MockData,
+    evaluationId: number,
+    request: DisposalDecisionRequest,
+    userId: number,
+    now: string,
+  ): DisposalDecisionResponse
 }
 
 export function createDisposalDecisionStore(decisions: readonly StoredDecision[]): DisposalDecisionStore {
@@ -124,6 +137,45 @@ export function createDisposalDecisionStore(decisions: readonly StoredDecision[]
         totalElements: filtered.length,
         totalPages: Math.ceil(filtered.length / size),
       }
+    },
+    decide(data, evaluationId, request, userId, now) {
+      const evaluation = data.evaluations.find((e) => e.id === evaluationId)
+      if (!evaluation) {
+        throw new ApiError(404, {
+          code: ERROR_CODE.EVALUATION_NOT_FOUND,
+          message: '종합 평가 결과를 찾을 수 없습니다. 종합 평가를 먼저 실행해 주세요.',
+          errors: [],
+        })
+      }
+      if (!DISPOSAL_DECISIONS.includes(request.decision)) throw invalidInput('decision', 'invalid value')
+      if ((request.memo?.length ?? 0) > DISPOSAL_MEMO_MAX_LENGTH) throw invalidInput('memo', 'size must be at most 500')
+      if (evaluation.candidateStatus !== 'DISPOSAL_REVIEW') {
+        throw new ApiError(409, {
+          code: ERROR_CODE.DISPOSAL_NOT_CANDIDATE,
+          message: '폐기 검토 후보에만 조치를 저장할 수 있습니다.',
+          errors: [],
+        })
+      }
+      const memo = request.memo?.trim() || null
+      const existing = records.find((d) => d.sessionId === evaluation.sessionId && d.bookId === evaluation.bookId)
+      if (!existing) {
+        const created: StoredDecision = {
+          id: records.reduce((max, d) => Math.max(max, d.id), 0) + 1,
+          sessionId: evaluation.sessionId,
+          bookId: evaluation.bookId,
+          decision: request.decision,
+          memo,
+          decidedBy: userId,
+          decidedAt: now,
+        }
+        records.push(created)
+        return toResponse(data, created)
+      }
+      // 같은 조치·메모면 그대로 둔다.
+      if (existing.decision !== request.decision || existing.memo !== memo) {
+        Object.assign(existing, { decision: request.decision, memo, decidedBy: userId, decidedAt: now })
+      }
+      return toResponse(data, existing)
     },
   }
 }

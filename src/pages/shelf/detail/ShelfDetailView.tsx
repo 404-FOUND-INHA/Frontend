@@ -3,6 +3,7 @@ import { FailureNotice } from '../ShelfMapView'
 import type { ShelfMarker } from '../shelfMapModel'
 import { shelfSummary, type ShelfMapStatus } from '../shelfMapText'
 import type { MapBasis, MapProblem } from '../useShelfRoundData'
+import DisposalReview from './DisposalReview'
 import ShelfViewer from './ShelfViewer'
 import { BookInfoCard, DisposalList, ExpectedBookCard, MissingList, UnlocatedList, type Step } from './ShelfSheets'
 import { cycleNext, neighborOf } from './sceneView'
@@ -216,7 +217,23 @@ function ShelfDetailBoard({
             context={{ finalized: basis.status === 'ready' && basis.session.status === 'COMPLETED', status }}
             {...steps}
             onClose={() => setPanel(null)}
-          />
+          >
+            {/* 확정한 회차의 폐기 검토 후보는 평가 점수와 사서 조치를 함께 보여 준다. */}
+            {selected.disposalCandidate === true &&
+              selected.book &&
+              basis.status === 'ready' &&
+              basis.session.status === 'COMPLETED' && (
+                <DisposalReview
+                  key={`${basis.session.id}:${selected.book.bookId}`}
+                  sessionId={basis.session.id}
+                  zone={basis.session.zone ?? ''}
+                  bookId={selected.book.bookId}
+                  shelfCode={entry.shelfCode}
+                  detectedOrder={selected.observation.detectedOrder}
+                  copyNumber={selected.bookDetail?.copyNumber ?? null}
+                />
+              )}
+          </BookInfoCard>
         )}
         {panel?.kind === 'missing' && model.missing && (
           <MissingList
