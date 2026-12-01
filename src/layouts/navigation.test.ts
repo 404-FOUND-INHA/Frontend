@@ -21,6 +21,10 @@ describe('getActiveNavKey', () => {
     expect(getActiveNavKey('/')).toBe('home')
   })
 
+  it.each(['/disposed', '/disposed/'])('홈에서 들어가는 폐기 확정 도서 목록(%s)도 홈 탭이 활성이다', (pathname) => {
+    expect(getActiveNavKey(pathname)).toBe('home')
+  })
+
   it.each(['/scan', '/scan/', '/scan/new', '/scan/12', '/scan/12/anything'])(
     '점검 탭은 %s 에서 활성이다 (목록·생성·상세를 오가도 유지)',
     (pathname) => {
