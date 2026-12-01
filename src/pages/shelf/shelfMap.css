@@ -4,8 +4,8 @@
 .pg-scroll:has(> .shelf-map) { display: flex; flex-direction: column; padding: 0; }
 .shelf-map { flex: 1 0 auto; display: flex; flex-direction: column; }
 
-.shelf-map-search { width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--app-icon); }
-.shelf-map-search:disabled { opacity: 0.4; cursor: not-allowed; }
+.shelf-map-search { width: 32px; height: 32px; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--app-icon); cursor: pointer; }
+.shelf-map-search:focus-visible { outline: 2px solid var(--app-primary); }
 
 .shelf-map-toolbar {
   display: flex;

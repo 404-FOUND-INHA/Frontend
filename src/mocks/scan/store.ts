@@ -1,5 +1,6 @@
 import { ApiError, ERROR_CODE } from '@/api/ApiError'
 import { SCAN_SESSION_HAS_DEPENDENT_RESULTS_CODE, SCAN_SESSION_NOT_DELETABLE_CODE } from '@/api/scanSessionCodes'
+import type { BookDetail, BookSummary } from '@/types/book'
 import type { ObservationDetailResponse, ScanAnalysisResponse, ShelfObservationsResponse } from '@/types/scan/analysis'
 import type {
   FieldError,
@@ -33,7 +34,7 @@ import { buildReviewList, reviewSummaryOf } from './review'
 import { createSeedData } from './seed'
 import { SEED_LIBRARIAN } from './seedReview'
 import { buildShelf, buildShelves } from './shelves'
-import type { MockData, MockSession } from './types'
+import type { MockBook, MockData, MockSession } from './types'
 
 // 메모리 단일 원본. 목록·상세·자료실·서가·분석 결과·사서 검토 응답은 모두 이 데이터에서 읽을 때 파생한다. 새로고침하면 시드로 초기화된다.
 // Backend ScanSessionService, ObservationQueryService, ReviewService(조회), ScanFinalizationService,
@@ -91,6 +92,8 @@ export interface ScanStore {
   getDisposalCandidates(sessionId: number, params?: DisposalCandidateListParams): EvaluationListResponse
   /** 회차의 폐기 검토 후보를 조회 시점의 현재 서가로 묶은 전체 목록. */
   getDisposalCandidatesByShelf(sessionId: number): ShelfCandidatesResponse
+  searchBooks(keyword: string, page: number, size: number): PageResponse<BookSummary>
+  getBook(id: number): BookDetail
   getShelves(params?: ShelfListParams): ShelfResponse[]
   getShelf(shelfId: number): ShelfResponse
   /** 검토를 마친 REVIEW 회차를 확정한다. 실패하면 아무것도 바뀌지 않는다. */
@@ -186,6 +189,18 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
       startedAt: session.startedAt,
       finalizedAt: session.finalizedAt,
       createdAt: session.createdAt,
+    }
+  }
+
+  function shelfRef(id: number | null) {
+    const shelf = data.shelves.find((s) => s.id === id)
+    return shelf ? { id: shelf.id, shelfCode: shelf.shelfCode } : null
+  }
+
+  function bookSummary(book: MockBook): BookSummary {
+    return {
+      id: book.id, title: book.title, registrationNo: book.registrationNo, callNumberRaw: book.callNumber,
+      currentShelf: shelfRef(book.currentShelfId), author: null, publisher: null, publishedYear: null, isbn: null,
     }
   }
 
@@ -310,6 +325,23 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
     getDisposalCandidatesByShelf(sessionId) {
       requireQueryTarget(sessionId)
       return buildDisposalCandidatesByShelf(data, sessionId)
+    },
+
+    searchBooks(keyword, page, size) {
+      const term = keyword.trim().toLowerCase()
+      const matches = data.books
+        .filter((b) => [b.title, b.registrationNo, b.callNumber].some((v) => v.toLowerCase().includes(term)))
+        .sort((a, b) => a.title.localeCompare(b.title, 'ko') || a.id - b.id)
+      return {
+        content: matches.slice(page * size, (page + 1) * size).map(bookSummary),
+        page, size, totalElements: matches.length, totalPages: Math.ceil(matches.length / size),
+      }
+    },
+
+    getBook(id) {
+      const book = data.books.find((b) => b.id === id)
+      if (!book) throw fail(404, 'BOOK_001', '도서를 찾을 수 없습니다.')
+      return { ...bookSummary(book), expectedShelf: shelfRef(book.expectedShelfId), loanStatus: book.loanStatus }
     },
 
     getShelves(params = {}) {

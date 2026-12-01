@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { SearchIcon } from '@/components/common/icons'
+import BookSearchDialog from './BookSearchDialog'
 import ShelfMapCanvas, { type PlacedShelf } from './ShelfMapCanvas'
 import ShelfSummaryCard from './ShelfSummaryCard'
 import { shelfShape } from './mapGeometry'
@@ -12,6 +13,7 @@ import './shelfMap.css'
 export type { MapBasis, MapProblem }
 
 interface ShelfMapViewProps {
+  initialShelfId?: number | null
   zone: string
   basis: MapBasis
   problems: MapProblem[]
@@ -23,7 +25,7 @@ interface ShelfMapViewProps {
  * 한 자료실의 서가 배치도. 기준 회차의 분석 결과와 후보를 조회해 서가별로 표시한다.
  * 자료실이나 기준 회차가 바뀌면 key로 새로 마운트해 선택과 확대 상태를 이어받지 않는다.
  */
-export default function ShelfMapView({ zone, basis, problems, detailPath }: ShelfMapViewProps) {
+export default function ShelfMapView({ initialShelfId = null, zone, basis, problems, detailPath }: ShelfMapViewProps) {
   const { shelvesQuery, failures, retryFailed, refetchNormalSources, shelves, ...results } = useShelfRoundData(
     zone,
     basis,
@@ -98,7 +100,7 @@ export default function ShelfMapView({ zone, basis, problems, detailPath }: Shel
         </p>
       )}
       <RoundNotes basis={basis} model={model} />
-      <ShelfMapBoard model={model} status={status} detailPath={detailPath} />
+      <ShelfMapBoard initialShelfId={initialShelfId} model={model} status={status} detailPath={detailPath} />
     </>
   )
 }
@@ -153,16 +155,20 @@ function RoundNotes({ basis, model }: { basis: MapBasis; model: Extract<ShelfMap
 
 /** 층 선택, 범례, 위치 미등록 서가, 지도와 선택한 서가의 요약 */
 function ShelfMapBoard({
+  initialShelfId,
   model,
   status,
   detailPath,
 }: {
+  initialShelfId: number | null
   model: Extract<ShelfMapModel, { kind: 'map' }>
   status: ShelfMapStatus
   detailPath: (shelfId: number) => string
 }) {
-  const [floor, setFloor] = useState<number | null | undefined>(undefined)
-  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [floor, setFloor] = useState<number | null | undefined>(() =>
+    model.entries.find((entry) => entry.shelfId === initialShelfId)?.shelf?.floorNo,
+  )
+  const [selectedId, setSelectedId] = useState<number | null>(initialShelfId)
 
   const placed: PlacedShelf[] = []
   for (const entry of model.entries) {
@@ -264,12 +270,16 @@ function ShelfMapBoard({
   )
 }
 
-/** 배치도 헤더 우측: 도서 검색(준비 중). 내 정보 버튼은 공통 헤더가 붙인다. */
+/** 배치도 헤더 우측: 도서 검색. 내 정보 버튼은 공통 헤더가 붙인다. */
 export function ShelfMapActions() {
+  const [searchOpen, setSearchOpen] = useState(false)
   return (
-    <button type="button" className="shelf-map-search" disabled aria-label="도서 검색 (준비 중)">
-      <SearchIcon size={20} />
-    </button>
+    <>
+      <button type="button" className="shelf-map-search" aria-label="도서 검색" aria-haspopup="dialog" onClick={() => setSearchOpen(true)}>
+        <SearchIcon size={20} />
+      </button>
+      {searchOpen && <BookSearchDialog onClose={() => setSearchOpen(false)} />}
+    </>
   )
 }
 
