@@ -1,7 +1,9 @@
 import { useEffect } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import Page from '@/components/common/Page'
 import { useLatestCompletedSession } from '@/hooks/scan/useLatestCompletedSession'
+import { useShelf } from '@/hooks/scan/useShelf'
+import { parseSessionId } from '@/pages/scan/scanDetailView'
 import { useScanRooms } from '@/hooks/scan/useScanRooms'
 import { formatRoomName } from '@/pages/scan/scanCreateForm'
 import { toDisplayDate } from '@/pages/scan/scanListView'
@@ -14,23 +16,31 @@ import './shelfMap.css'
 export default function ShelfMapPage() {
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
+  const location = useLocation()
+  const targetId = parseSessionId(params.get('shelfId') ?? undefined)
+  const target = useShelf(targetId ?? Number.NaN)
   const rooms = useScanRooms()
   const overall = useLatestCompletedSession()
 
   // 주소의 자료실이 없거나 목록에 없으면 가장 최근에 확정한 회차의 자료실, 그것도 없으면 첫 자료실이다.
   const requested = rooms.data?.find((r) => r.zone === params.get('zone'))
   const waitingDefault = overall.data === undefined && overall.errorUpdatedAt === 0
-  const room =
+  const defaultRoom =
     requested ??
     (waitingDefault ? undefined : (rooms.data?.find((r) => r.zone === overall.data?.zone) ?? rooms.data?.[0]))
+  const targetRoom = target.data?.zone ? { zone: target.data.zone, floorNo: target.data.floorNo } : undefined
+  const room = targetId === null ? defaultRoom : targetRoom
+  const roomOptions = rooms.data ?? []
+  const options = targetRoom && !roomOptions.some((r) => r.zone === targetRoom.zone)
+    ? [...roomOptions, targetRoom] : roomOptions
   const latest = useLatestCompletedSession(room?.zone)
 
   // 보고 있는 자료실을 주소에 남긴다. 서가 상세에서 돌아왔을 때 같은 자료실을 보여 준다.
   const shownZone = room?.zone
   const zoneParam = params.get('zone')
   useEffect(() => {
-    if (shownZone !== undefined && shownZone !== zoneParam) setParams({ zone: shownZone }, { replace: true })
-  }, [shownZone, zoneParam, setParams])
+    if (targetId === null && shownZone !== undefined && shownZone !== zoneParam) setParams({ zone: shownZone }, { replace: true })
+  }, [shownZone, zoneParam, targetId, setParams])
 
   const basis: MapBasis = latest.data
     ? { status: 'ready', session: latest.data }
@@ -63,7 +73,7 @@ export default function ShelfMapPage() {
       right={<ShelfMapActions />}
     >
       <div className="shelf-map">
-        {room && rooms.data ? (
+        {room ? (
           <>
             <ShelfMapToolbar
               room={
@@ -73,9 +83,9 @@ export default function ShelfMapPage() {
                     value={room.zone}
                     onChange={(event) => setParams({ zone: event.target.value }, { replace: true })}
                   >
-                    {rooms.data.map((item) => (
+                    {options.map((item) => (
                       <option key={item.zone} value={item.zone}>
-                        {formatRoomName(item)}
+                        {formatRoomName(item.zone === room.zone ? room : item)}
                       </option>
                     ))}
                   </select>
@@ -91,13 +101,21 @@ export default function ShelfMapPage() {
               }
             />
             <ShelfMapView
-              key={`${room.zone}:${basis.status === 'ready' ? basis.session.id : ''}`}
+              key={`${room.zone}:${targetId === null ? '' : location.key}:${basis.status === 'ready' ? basis.session.id : ''}`}
+              initialShelfId={targetId}
               zone={room.zone}
               basis={basis}
               problems={problems}
               detailPath={(shelfId) => shelfPaths.detail(shelfId, basis.status === 'ready' ? basis.session.id : null)}
             />
           </>
+        ) : targetId !== null ? (
+          <div className="shelf-map-state" role="status">
+            {target.isError ? <>
+              <p>선택한 서가 정보를 불러오지 못했습니다.</p>
+              <button type="button" className="scan-detail-btn" onClick={() => void target.refetch()}>다시 시도</button>
+            </> : target.data ? '자료실이 등록되지 않은 서가입니다.' : '서가 위치를 불러오는 중…'}
+          </div>
         ) : rooms.data?.length === 0 ? (
           <p className="shelf-map-state">등록된 자료실이 없습니다.</p>
         ) : rooms.isError && !rooms.data ? (
