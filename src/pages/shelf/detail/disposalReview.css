@@ -1,0 +1,51 @@
+/* 서가 상세 하단 카드의 폐기 검토 후보 조치. 도서 정보 아래에 이어 붙는다. */
+
+.disposal-review { margin-top: 10px; }
+
+.disposal-review-location { display: flex; align-items: center; gap: 6px; margin: 0; padding: 8px 12px; border: 1px solid var(--app-border); border-radius: 6px; background: #f8fafc; font-size: 13px; color: #475569; }
+.disposal-review-location svg { flex: none; color: #64748b; }
+.disposal-review-location strong { color: #0f172a; }
+
+.disposal-review-state { margin: 12px 0 0; font-size: 13px; color: #64748b; }
+div.disposal-review-state { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+div.disposal-review-state p { margin: 0; color: #b91c1c; }
+.disposal-review-state button { min-height: 32px; padding: 4px 12px; border: 1px solid var(--app-primary); border-radius: 8px; background: #fff; font-size: 12px; font-weight: 700; color: var(--app-primary); cursor: pointer; }
+
+/* 폐기 점수 카드 */
+.disposal-score { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--app-status-disposal-border); border-radius: 10px; background: #fff7ed; }
+.disposal-score-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+.disposal-score-head h4 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 14px; font-weight: 700; letter-spacing: 0; color: #c2410c; }
+.disposal-score-head p { margin: 0; font-size: 12px; color: #64748b; }
+.disposal-score-tag { padding: 1px 8px; border-radius: 4px; background: #fde68a; font-size: 12px; font-weight: 700; color: #92400e; }
+.disposal-score-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 6px 0 0; }
+.disposal-score-value strong { font-size: 34px; font-weight: 800; line-height: 1.15; color: #ea580c; }
+.disposal-score-value small { margin-left: 2px; font-size: 22px; font-weight: 800; }
+.disposal-score-value span { font-size: 13px; font-weight: 600; color: #9a3412; }
+.disposal-score-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--app-status-disposal-border); }
+.disposal-score-foot p { min-width: 0; margin: 0; font-size: 12px; line-height: 1.5; color: #9a3412; overflow-wrap: anywhere; }
+.disposal-score-foot button { flex: none; display: inline-flex; align-items: center; gap: 2px; padding: 4px 0; border: 0; background: none; font-size: 12px; font-weight: 700; color: #ea580c; cursor: pointer; }
+.disposal-score-foot button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* 조치 결과 */
+.disposal-decision { margin-top: 12px; }
+.disposal-decision-box { margin: 0; padding: 12px 14px 6px; border: 1px solid var(--app-border); border-radius: 10px; min-width: 0; }
+.disposal-decision-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; float: left; margin-bottom: 6px; padding: 0; font-size: 14px; font-weight: 700; color: #0f172a; }
+.disposal-decision-head + * { clear: both; }
+.disposal-decision-badge { padding: 2px 8px; border-radius: 4px; background: #f1f5f9; font-size: 12px; font-weight: 700; color: #475569; }
+.disposal-decision-badge--DISPOSE { background: var(--app-status-disposal-bg); color: var(--app-status-disposal-text); }
+.disposal-decision-badge--KEEP { background: #dcfce7; color: #166534; }
+.disposal-decision-badge--HOLD { background: #fef9c3; color: #854d0e; }
+.disposal-decision-option { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 14px; color: #0f172a; cursor: pointer; }
+.disposal-decision-option input { width: 20px; height: 20px; margin: 0; accent-color: var(--app-primary); }
+.disposal-decision-box:disabled .disposal-decision-option { cursor: not-allowed; color: #64748b; }
+
+.disposal-memo-label { display: block; margin-top: 12px; font-size: 13px; color: #64748b; }
+.disposal-memo { box-sizing: border-box; display: block; width: 100%; margin-top: 6px; padding: 8px 12px; border: 1px solid var(--app-border); border-radius: 6px; font: inherit; font-size: 14px; resize: vertical; }
+.disposal-memo:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 0; }
+.disposal-memo:disabled { background: #f8fafc; color: #64748b; }
+
+.disposal-decision-note { margin: 8px 0 0; font-size: 12px; color: #64748b; }
+.disposal-decision-error { margin: 8px 0 0; font-size: 13px; color: #b91c1c; }
+.disposal-decision-submit { display: block; width: 100%; min-height: 46px; margin-top: 12px; border: 0; border-radius: 8px; background: var(--app-primary); font-size: 15px; font-weight: 700; color: #fff; cursor: pointer; }
+.disposal-decision-submit:disabled { background: #e2e8f0; color: #94a3b8; cursor: not-allowed; }
+.disposal-decision-submit:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }

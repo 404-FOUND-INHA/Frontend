@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { SearchIcon, UserIcon } from '@/components/common/icons'
+import { SearchIcon } from '@/components/common/icons'
 import BookSearchDialog from './BookSearchDialog'
 import ShelfMapCanvas, { type PlacedShelf } from './ShelfMapCanvas'
 import ShelfSummaryCard from './ShelfSummaryCard'
@@ -270,18 +270,16 @@ function ShelfMapBoard({
   )
 }
 
+/** 배치도 헤더 우측: 도서 검색. 내 정보 버튼은 공통 헤더가 붙인다. */
 export function ShelfMapActions() {
   const [searchOpen, setSearchOpen] = useState(false)
   return (
-    <div className="shelf-map-actions">
+    <>
       <button type="button" className="shelf-map-search" aria-label="도서 검색" aria-haspopup="dialog" onClick={() => setSearchOpen(true)}>
         <SearchIcon size={20} />
       </button>
       {searchOpen && <BookSearchDialog onClose={() => setSearchOpen(false)} />}
-      <button type="button" className="pg-action" disabled aria-label="내 정보 (준비 중)">
-        <UserIcon size={18} />
-      </button>
-    </div>
+    </>
   )
 }
 

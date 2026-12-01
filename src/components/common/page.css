@@ -52,7 +52,7 @@
   -webkit-tap-highlight-color: transparent;
 }
 
-.pg-right { position: absolute; top: 0; bottom: 0; right: 20px; display: flex; align-items: center; }
+.pg-right { position: absolute; top: 0; bottom: 0; right: 20px; display: flex; align-items: center; gap: 8px; }
 
 /* 헤더 우측의 정사각 아이콘 버튼. 아직 연결되지 않은 기능은 disabled로 두어 동작하지 않는다. */
 .pg-action {
@@ -69,6 +69,9 @@
   -webkit-tap-highlight-color: transparent;
 }
 .pg-action:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* 내 정보 버튼: 이름의 첫 글자를 보여 주는 원형 아바타 */
+.pg-avatar { border-radius: 50%; font-size: 14px; font-weight: 700; line-height: 1; text-decoration: none; }
 
 .pg-back:focus-visible,
 .pg-action:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
