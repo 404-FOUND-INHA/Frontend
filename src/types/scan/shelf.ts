@@ -34,3 +34,13 @@ export interface ShelfListParams {
   zone?: string
   includeInactive?: boolean
 }
+
+export interface ShelfPlacement {
+  zone: string
+  floorNo: number
+  mapX: number
+  mapY: number
+  widthCm: number
+  depthCm: number
+  rotationDegree: number
+}

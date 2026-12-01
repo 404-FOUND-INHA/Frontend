@@ -1,7 +1,8 @@
 import { useEffect } from 'react'
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import Page from '@/components/common/Page'
 import { useLatestCompletedSession } from '@/hooks/scan/useLatestCompletedSession'
+import { useScanPermission } from '@/hooks/scan/useScanPermission'
 import { useShelf } from '@/hooks/scan/useShelf'
 import { parseSessionId } from '@/pages/scan/scanDetailView'
 import { useScanRooms } from '@/hooks/scan/useScanRooms'
@@ -19,6 +20,7 @@ export default function ShelfMapPage() {
   const location = useLocation()
   const targetId = parseSessionId(params.get('shelfId') ?? undefined)
   const target = useShelf(targetId ?? Number.NaN)
+  const { permission } = useScanPermission()
   const rooms = useScanRooms()
   const overall = useLatestCompletedSession()
 
@@ -73,6 +75,11 @@ export default function ShelfMapPage() {
       right={<ShelfMapActions />}
     >
       <div className="shelf-map">
+        {permission === 'allowed' && (
+          <Link className="shelf-edit-link" to={room
+            ? `/shelf/layout?${new URLSearchParams({ zone: room.zone, floor: String(room.floorNo ?? 1) })}`
+            : '/shelf/layout'}>서가 등록·배치</Link>
+        )}
         {room ? (
           <>
             <ShelfMapToolbar

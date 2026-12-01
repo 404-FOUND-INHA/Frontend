@@ -23,7 +23,7 @@ import type {
   MissingCandidateStatus,
 } from '@/types/scan/missingCandidate'
 import type { FinalizeResponse, ReviewListParams, ReviewListResponse } from '@/types/scan/review'
-import type { ShelfListParams, ShelfResponse } from '@/types/scan/shelf'
+import type { ShelfListParams, ShelfPlacement, ShelfResponse } from '@/types/scan/shelf'
 import { isValidIsoDate } from '@/utils/calendarDate'
 import { seoulDate, seoulDateTime, seoulDateTimeWithMillis } from '@/utils/seoulTime'
 import { buildAnalysis, buildObservationDetail, buildShelfObservations } from './analysis'
@@ -94,6 +94,8 @@ export interface ScanStore {
   getDisposalCandidatesByShelf(sessionId: number): ShelfCandidatesResponse
   searchBooks(keyword: string, page: number, size: number): PageResponse<BookSummary>
   getBook(id: number): BookDetail
+  createShelf(code: string, placement: ShelfPlacement): ShelfResponse
+  placeShelf(id: number, placement: ShelfPlacement): ShelfResponse
   getShelves(params?: ShelfListParams): ShelfResponse[]
   getShelf(shelfId: number): ShelfResponse
   /** 검토를 마친 REVIEW 회차를 확정한다. 실패하면 아무것도 바뀌지 않는다. */
@@ -342,6 +344,22 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
       const book = data.books.find((b) => b.id === id)
       if (!book) throw fail(404, 'BOOK_001', '도서를 찾을 수 없습니다.')
       return { ...bookSummary(book), expectedShelf: shelfRef(book.expectedShelfId), loanStatus: book.loanStatus }
+    },
+
+    createShelf(code, placement) {
+      if (data.shelves.some((s) => s.shelfCode === code)) {
+        throw fail(409, 'SHELF_003', '이미 등록된 서가 코드입니다.')
+      }
+      const id = data.shelves.reduce((max, s) => Math.max(max, s.id), 0) + 1
+      data.shelves.push({ id, shelfCode: code, active: true, displayOrder: null, ...placement })
+      return buildShelf(data, id)!
+    },
+
+    placeShelf(id, placement) {
+      const shelf = data.shelves.find((s) => s.id === id)
+      if (!shelf) throw fail(404, ERROR_CODE.SHELF_NOT_FOUND, MESSAGE.SHELF_NOT_FOUND)
+      Object.assign(shelf, placement)
+      return buildShelf(data, id)!
     },
 
     getShelves(params = {}) {

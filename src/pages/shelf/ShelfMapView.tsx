@@ -165,9 +165,7 @@ function ShelfMapBoard({
   status: ShelfMapStatus
   detailPath: (shelfId: number) => string
 }) {
-  const [floor, setFloor] = useState<number | null | undefined>(() =>
-    model.entries.find((entry) => entry.shelfId === initialShelfId)?.shelf?.floorNo,
-  )
+  const [floor, setFloor] = useState<number | null | undefined>(undefined)
   const [selectedId, setSelectedId] = useState<number | null>(initialShelfId)
 
   const placed: PlacedShelf[] = []
@@ -181,7 +179,9 @@ function ShelfMapBoard({
   const floors = [...new Set(placed.map((p) => p.entry.shelf!.floorNo))].sort(
     (a, b) => (a ?? Number.MAX_SAFE_INTEGER) - (b ?? Number.MAX_SAFE_INTEGER),
   )
-  const currentFloor = floor !== undefined && floors.includes(floor) ? floor : floors[0]
+  const preferredFloor = floor === undefined
+    ? model.entries.find((entry) => entry.shelfId === initialShelfId)?.shelf?.floorNo : floor
+  const currentFloor = preferredFloor !== undefined && floors.includes(preferredFloor) ? preferredFloor : floors[0]
   const onFloor = placed.filter((p) => p.entry.shelf!.floorNo === currentFloor)
   const selected =
     [...onFloor.map((p) => p.entry), ...unplaced].find((entry) => entry.shelfId === selectedId) ?? null

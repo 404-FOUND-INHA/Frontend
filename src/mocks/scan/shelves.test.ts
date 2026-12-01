@@ -117,3 +117,26 @@ describe('서가별 폐기 검토 후보', () => {
     expect(errorOf(() => store.getDisposalCandidatesByShelf(Number.NaN))).toEqual([400, ERROR_CODE.INVALID_INPUT])
   })
 })
+
+describe('서가 등록과 배치', () => {
+  const placement = { zone: '새 자료실', floorNo: 3, mapX: 60, mapY: 75, widthCm: 90, depthCm: 30, rotationDegree: 90 }
+
+  it('첫 서가 등록 후 자료실과 배치도에서 조회되며 동일 코드 재등록은 거부한다', () => {
+    const data = createSeedData()
+    const store = storeOf({ ...data, shelves: [], books: [] })
+    expect(store.getRooms()).toEqual([])
+    const shelf = store.createShelf('L-01', placement)
+    expect(store.getRooms()).toContainEqual({ zone: placement.zone, floorNo: 3, shelfCount: 1, hasOpenSession: false })
+    expect(store.getShelves({ zone: placement.zone })).toEqual([shelf])
+    expect(errorOf(() => store.createShelf('L-01', placement))).toEqual([409, 'SHELF_003'])
+    expect(store.getShelves()).toHaveLength(1)
+  })
+
+  it('위치 미등록 서가를 배치해도 기존 식별자와 도서 수는 유지된다', () => {
+    const store = storeOf()
+    const shelf = store.getShelves({ includeInactive: true }).find((s) => s.mapX === null)!
+    const moved = store.placeShelf(shelf.id, placement)
+    expect(moved).toEqual({ ...shelf, ...placement })
+    expect(store.getShelf(shelf.id)).toEqual(moved)
+  })
+})
