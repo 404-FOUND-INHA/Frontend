@@ -5,20 +5,16 @@ import type { EvaluationSettingsResponse } from '@/types/evaluation/settings'
 import {
   DEFAULT_DRAFT,
   SAVE_ERROR_TEXT,
-  diffDraft,
+  diffScores,
   formatConfiguredDate,
   formatNumber,
-  isSameDraft,
-  percentToWeight,
   previewDeltaText,
-  saveButtonState,
   saveErrorText,
   signed,
   toDraft,
   toRequest,
-  weightSum,
-  weightSumLabel,
-  weightToPercent,
+  strengthsFromWeights,
+  weightsFromStrengths,
   type SettingsDraft,
 } from './settingsView'
 
@@ -32,8 +28,6 @@ const SEED_DRAFT: SettingsDraft = {
   threshold: 60,
   weights: { DEMAND: 3000, RARITY: 2000, DUPLICATION: 2000, CONTENT_VALIDITY: 1500, PHYSICAL_CONDITION: 1500 },
 }
-
-
 
 describe('초안 변환', () => {
   it('응답의 가중치(0~1)를 만분율로 바꾼다', () => {
@@ -64,8 +58,7 @@ describe('초안 변환', () => {
     }
     const draft = toDraft(response)
     expect(draft.threshold).toBe(62.5)
-    // 합계가 정확히 100%이므로 합계 오류가 아니다.
-    expect(weightSumLabel(weightSum(draft)).ok).toBe(true)
+    expect(weightsFromStrengths(strengthsFromWeights(draft.weights))).toEqual(draft.weights)
     expect(toRequest(draft)).toStrictEqual({ disposalThreshold: 62.5, weights: response.weights })
   })
 
@@ -73,7 +66,6 @@ describe('초안 변환', () => {
     const saved = toDraft({ ...SEED_RESPONSE, disposalThreshold: 62.5 })
     const edited = { ...saved, weights: { ...saved.weights, DEMAND: 3500, DUPLICATION: 1500 } }
     expect(toRequest(edited).disposalThreshold).toBe(62.5)
-    expect(diffDraft(saved, edited).threshold).toBeNull()
   })
 
   it('기준 점수만 바꿔 저장하면 건드리지 않은 가중치는 원래 값 그대로이고, 변경 내역에도 나오지 않는다', () => {
@@ -90,47 +82,59 @@ describe('초안 변환', () => {
     const saved = toDraft(response)
     const edited = { ...saved, threshold: 55 }
     expect(toRequest(edited).weights).toStrictEqual(response.weights)
-    expect(diffDraft(saved, edited)).toStrictEqual({ threshold: { from: 60, to: 55 }, weights: [] })
+    const strengths = strengthsFromWeights(saved.weights)
+    expect(diffScores({ threshold: saved.threshold, strengths }, { threshold: edited.threshold, strengths }))
+      .toStrictEqual({ threshold: { from: 60, to: 55 }, weights: [] })
   })
 
-  it('슬라이더로 바꾼 가중치만 변경 내역에 원래 값 대비 차이로 나온다', () => {
-    const saved = toDraft({ ...SEED_RESPONSE, weights: [{ criterion: 'DEMAND', weight: 0.2049 }, ...SEED_RESPONSE.weights.slice(1)] })
-    const edited = { ...saved, weights: { ...saved.weights, DEMAND: percentToWeight(25) } }
-    expect(diffDraft(saved, edited).weights).toStrictEqual([{ criterion: 'DEMAND', delta: 4.51 }])
-  })
-
-  it('표시용 숫자는 소수 둘째 자리까지 보이고 %와 만분율을 오간다', () => {
+  it('표시용 점수는 소수 둘째 자리까지 보인다', () => {
     expect(formatNumber(62.5)).toBe('62.5')
     expect(formatNumber(60)).toBe('60')
-    expect(formatNumber(weightToPercent(3333))).toBe('33.33')
-    expect(percentToWeight(35)).toBe(3500)
+    expect(formatNumber(33.333)).toBe('33.33')
   })
 })
 
-describe('가중치 합계', () => {
-  it('합계를 구하고 100%가 아니면 초과·부족을 표시한다', () => {
-    expect(weightSum(SEED_DRAFT)).toBe(10000)
-    expect(weightSumLabel(10000)).toStrictEqual({ ok: true, text: '100% 정상' })
-    expect(weightSumLabel(11000)).toStrictEqual({ ok: false, text: '110% (10% 초과)' })
-    expect(weightSumLabel(8500)).toStrictEqual({ ok: false, text: '85% (15% 부족)' })
-    expect(weightSumLabel(9999)).toStrictEqual({ ok: false, text: '99.99% (0.01% 부족)' })
+describe('상대 중요도와 반영 비율', () => {
+  const center = strengthsFromWeights(DEFAULT_DRAFT.weights)
+
+  it('기본값에서는 모든 슬라이더가 중앙이고 각 비율은 20%다', () => {
+    expect(Object.values(center)).toEqual([50, 50, 50, 50, 50])
+    expect(weightsFromStrengths(center)).toEqual(DEFAULT_DRAFT.weights)
+  })
+
+  it('한 축만 두 배로 높여도 모든 비율을 정규화하고 반올림 잔여를 처리한다', () => {
+    const weights = weightsFromStrengths({ ...center, DEMAND: 100 })
+    expect(Object.values(weights)).toEqual([3333, 1667, 1667, 1667, 1666])
+    expect(Object.values(weights).reduce((sum, value) => sum + value)).toBe(10000)
+  })
+
+  it('모두 최소인 경우 균등 비율을 사용하고 한 축만 양수이면 해당 축에 100%를 준다', () => {
+    const zero = { DEMAND: 0, RARITY: 0, DUPLICATION: 0, CONTENT_VALIDITY: 0, PHYSICAL_CONDITION: 0 }
+    expect(weightsFromStrengths(zero)).toEqual(DEFAULT_DRAFT.weights)
+    expect(weightsFromStrengths({ ...zero, RARITY: 1 })).toEqual({ ...zero, RARITY: 10000 })
+  })
+
+  it('높은 비율과 소수점이 있는 기존 설정도 범위 안에 표시하고 정확하게 복원한다', () => {
+    const weights = { ...DEFAULT_DRAFT.weights, DEMAND: 8701, RARITY: 1298, DUPLICATION: 1, CONTENT_VALIDITY: 0, PHYSICAL_CONDITION: 0 }
+    const strengths = strengthsFromWeights(weights)
+    expect(Math.max(...Object.values(strengths))).toBe(100)
+    expect(weightsFromStrengths(strengths)).toEqual(weights)
   })
 })
 
 describe('변경 내역', () => {
+  const saved = { threshold: 60, strengths: strengthsFromWeights(SEED_DRAFT.weights) }
   it('같은 값이면 변경이 없다', () => {
-    expect(isSameDraft(SEED_DRAFT, structuredClone(SEED_DRAFT))).toBe(true)
-    expect(diffDraft(SEED_DRAFT, SEED_DRAFT)).toStrictEqual({ threshold: null, weights: [] })
+    expect(diffScores(saved, structuredClone(saved))).toStrictEqual({ threshold: null, weights: [] })
   })
 
   it('바뀐 기준 점수와 평가축만 평가축 순서로 돌려준다', () => {
-    const next: SettingsDraft = { threshold: 55, weights: { ...SEED_DRAFT.weights, DEMAND: 3500, DUPLICATION: 1500 } }
-    expect(isSameDraft(SEED_DRAFT, next)).toBe(false)
-    expect(diffDraft(SEED_DRAFT, next)).toStrictEqual({
+    const next = { threshold: 55, strengths: { ...saved.strengths, DEMAND: 80, DUPLICATION: 45 } }
+    expect(diffScores(saved, next)).toStrictEqual({
       threshold: { from: 60, to: 55 },
       weights: [
-        { criterion: 'DEMAND', delta: 5 },
-        { criterion: 'DUPLICATION', delta: -5 },
+        { criterion: 'DEMAND', delta: 0.5 },
+        { criterion: 'DUPLICATION', delta: -0.5 },
       ],
     })
   })
@@ -143,22 +147,6 @@ describe('변경 내역', () => {
     expect(previewDeltaText(12, 12)).toBe('(변동 없음)')
     expect(previewDeltaText(12, 18)).toBe('(+6권)')
     expect(previewDeltaText(12, 9)).toBe('(-3권)')
-  })
-})
-
-describe('저장 버튼', () => {
-  it('합계 오류이면 잠기고 이유를 보여 준다', () => {
-    expect(saveButtonState({ dirty: true, sumOk: false, pending: false })).toStrictEqual({
-      disabled: true,
-      label: '저장 (합계 100% 필요)',
-      locked: true,
-    })
-  })
-
-  it('변경이 없거나 저장 중이면 누를 수 없다', () => {
-    expect(saveButtonState({ dirty: false, sumOk: true, pending: false })).toMatchObject({ disabled: true, label: '저장' })
-    expect(saveButtonState({ dirty: true, sumOk: true, pending: true })).toMatchObject({ disabled: true, label: '저장 중…' })
-    expect(saveButtonState({ dirty: true, sumOk: true, pending: false })).toMatchObject({ disabled: false, locked: false })
   })
 })
 

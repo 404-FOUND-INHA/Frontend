@@ -69,7 +69,7 @@ export default function SettingsSaveDialog({ changes, preview, previewUnavailabl
               {weights.map(({ criterion, delta }) => (
                 <span key={criterion}>
                   {CRITERION_LABEL[criterion].name}{' '}
-                  <strong className={delta > 0 ? 'st-plus' : 'st-minus'}>{signed(delta, '%')}</strong>
+                  <strong className={delta > 0 ? 'st-plus' : 'st-minus'}>{signed(delta, '점')}</strong>
                 </span>
               ))}
             </dd>
