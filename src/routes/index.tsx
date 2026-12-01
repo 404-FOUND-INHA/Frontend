@@ -10,6 +10,7 @@ import MyPage from '@/pages/me/MyPage'
 import LibrarianRequestsPage from '@/pages/me/LibrarianRequestsPage'
 import SessionShelfDetailPage from '@/pages/shelf/SessionShelfDetailPage'
 import SessionShelfMapPage from '@/pages/shelf/SessionShelfMapPage'
+import BookDetailPage from '@/pages/shelf/BookDetailPage'
 import ShelfDetailPage from '@/pages/shelf/ShelfDetailPage'
 import ShelfMapPage from '@/pages/shelf/ShelfMapPage'
 import SplashPage from '@/pages/onboarding/SplashPage'
@@ -40,6 +41,7 @@ export const router = createBrowserRouter([
       { path: 'scan/:sessionId/shelf-map', element: <SessionShelfMapPage /> },
       { path: 'scan/:sessionId/shelf-map/:shelfId', element: <SessionShelfDetailPage /> },
       { path: 'shelf', element: <ShelfMapPage /> },
+      { path: 'shelf/books/:bookId', element: <BookDetailPage /> },
       { path: 'shelf/:shelfId', element: <ShelfDetailPage /> },
       { path: 'settings', element: <SettingsPage /> },
       { path: 'me', element: <MyPage /> },
