@@ -132,6 +132,24 @@ describe('서가 등록과 배치', () => {
     expect(store.getShelves()).toHaveLength(1)
   })
 
+  it('자료실과 배치를 함께 저장하며 서가 코드 충돌 시 둘 다 원복한다', () => {
+    const store = storeOf()
+    const change = (shelfCode: string) => ({ id: null, shelfCode, placement })
+    expect(() => store.registerFloor(placement.zone, 3, [change('새-A'), change('A-01')])).toThrow()
+    expect(store.listFloors().some((r) => r.zone === placement.zone)).toBe(false)
+    const created = store.registerFloor(placement.zone, 3, [change('새-A'), change('새-B')])
+    const [a, b] = store.getShelves({ zone: placement.zone })
+    const room = { zone: '다른 이름', floorNo: 4 }
+    const moved = { ...placement, ...room, mapX: 100 }
+    expect(() => store.saveFloor(created, [{ ...change('A-01'), placement: moved }], room)).toThrow()
+    expect(store.listFloors()).toContainEqual(created)
+    const updated = store.saveFloor(created, [{ id: a.id, shelfCode: a.shelfCode, placement: moved }], room)
+    expect(updated).toEqual({ ...created, ...room, revision: created.revision + 1 })
+    expect(store.getShelf(a.id)).toMatchObject(moved)
+    expect(store.getShelf(b.id)).toMatchObject({ ...room, mapX: placement.mapX })
+    expect(store.listMapRooms()).toContainEqual({ id: created.id, ...room, latestSessionId: null })
+  })
+
   it('위치 미등록 서가를 배치해도 기존 식별자와 도서 수는 유지된다', () => {
     const store = storeOf()
     const shelf = store.getShelves({ includeInactive: true }).find((s) => s.mapX === null)!

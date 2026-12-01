@@ -52,6 +52,13 @@ export interface ShelfFloor {
   revision: number
 }
 
+export interface MapRoom {
+  id: number | null
+  zone: string
+  floorNo: number | null
+  latestSessionId: number | null
+}
+
 export interface FloorChange {
   id: number | null
   shelfCode: string

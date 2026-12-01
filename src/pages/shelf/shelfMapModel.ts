@@ -274,7 +274,7 @@ function normalCountOf(
   }
 }
 
-export function buildShelfMapModel(sources: ShelfMapSources): ShelfMapModel {
+export function buildShelfMapModel(sources: ShelfMapSources, floorNo?: number | null): ShelfMapModel {
   const { shelves, analysis, reviews, finalized, missing, disposal, evaluation, observations } = sources
   const reads: Source<unknown>[] = [analysis, reviews, missing, disposal, evaluation, ...observations.values()]
   if (reads.some((source) => source.status === 'sessionMissing')) {
@@ -362,13 +362,14 @@ export function buildShelfMapModel(sources: ShelfMapSources): ShelfMapModel {
 
   // 사용 중 서가, 점검 대상 서가, 후보가 있는 서가를 담는다. 그 밖의 사용하지 않는 서가는 담지 않는다.
   const listed = shelves.data.filter(
-    (shelf) => shelf.active || targets.has(shelf.id) || missingCounts?.has(shelf.id) || disposalCounts?.has(shelf.id),
+    (shelf) => (floorNo === undefined || shelf.floorNo === floorNo) &&
+      (shelf.active || targets.has(shelf.id) || missingCounts?.has(shelf.id) || disposalCounts?.has(shelf.id)),
   )
   const listedIds = new Set(listed.map((shelf) => shelf.id))
   const entries = [
     ...listed.map((shelf) => entryOf(shelf.id, shelf.shelfCode, shelf)),
     ...[...targets.values()]
-      .filter((target) => !listedIds.has(target.shelfId))
+      .filter((target) => floorNo === undefined && !listedIds.has(target.shelfId))
       .map((target) => entryOf(target.shelfId, target.shelfCode, null)),
   ]
   const shown = new Set(entries.map((entry) => entry.shelfId))

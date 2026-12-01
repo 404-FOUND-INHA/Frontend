@@ -2,8 +2,9 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ERROR_CODE, isApiError } from '@/api/ApiError'
-import { completedSessionsQueryOptions, useLatestCompletedSession } from '@/hooks/scan/useLatestCompletedSession'
+import { completedSessionsQueryOptions } from '@/hooks/scan/useLatestCompletedSession'
 import { useScanSession } from '@/hooks/scan/useScanSession'
+import { mapRoomsOptions } from '@/api/shelfFloors'
 import { useShelf } from '@/hooks/scan/useShelf'
 import { getDetailViewState, parseSessionId } from '@/pages/scan/scanDetailView'
 import { toDisplayDate } from '@/pages/scan/scanListView'
@@ -11,7 +12,7 @@ import { scanPaths } from '@/pages/scan/scanPaths'
 import ShelfDetailLayout from './ShelfDetailLayout'
 import ShelfDetailView from './detail/ShelfDetailView'
 import { BASIS_DATE_TEXT, sessionDateText } from './shelfMapText'
-import { isFromMap, shelfPaths } from './shelfPaths'
+import { isFromMap, roomParams, shelfPaths } from './shelfPaths'
 import type { MapBasis, MapProblem } from './useShelfRoundData'
 
 const SESSION_MESSAGE = {
@@ -33,16 +34,18 @@ export default function ShelfDetailPage() {
   const raw = params.get('session')
   const requested = raw === null ? null : parseSessionId(raw)
 
-  const shelfQuery = useShelf(shelfId !== null && raw === null ? shelfId : Number.NaN)
-  const sessionQuery = useScanSession(requested ?? Number.NaN)
+  const shelfQuery = useShelf(shelfId ?? Number.NaN)
+  const rooms = useQuery(mapRoomsOptions)
+  const shelf = shelfQuery.data
+  const latestId = rooms.data?.find((r) => r.zone === shelf?.zone && r.floorNo === shelf.floorNo)?.latestSessionId
+  const sessionQuery = useScanSession(requested ?? (raw === null ? latestId : null) ?? Number.NaN)
   // 배치도가 받아 둔 확정 회차 목록에 있으면 다시 기다리지 않고 쓴다.
   const completed = useQuery(completedSessionsQueryOptions())
   const requestedSession =
     requested === null ? undefined : (sessionQuery.data ?? completed.data?.find((s) => s.id === requested))
   const zone = raw === null ? (shelfQuery.data?.zone ?? undefined) : (requestedSession?.zone ?? undefined)
-  const latest = useLatestCompletedSession(zone)
 
-  const resolvedId = raw === null && shelfId !== null && zone !== undefined ? latest.data?.id : undefined
+  const resolvedId = raw === null && shelfId !== null && zone !== undefined ? latestId ?? undefined : undefined
   const { state } = location
   useEffect(() => {
     if (resolvedId !== undefined) setParams({ session: String(resolvedId) }, { replace: true, state })
@@ -51,6 +54,7 @@ export default function ShelfDetailPage() {
   // 앱 안의 배치도에서 왔으면 그 기록으로, 주소로 들어왔으면 서가 자료실의 배치도로 간다.
   const handleBack = () => {
     if (isFromMap(location.state)) navigate(-1)
+    else if (shelf?.zone) navigate(`/shelf?${roomParams({ zone: shelf.zone, floorNo: shelf.floorNo })}`, { replace: true })
     else navigate(shelfPaths.map(zone), { replace: true })
   }
   // toList: 점검 회차를 보여 줄 수 없을 때 회차 목록으로 가는 경로를 함께 둔다.
@@ -116,23 +120,19 @@ export default function ShelfDetailPage() {
         : loading
     }
     if (shelfQuery.data.zone === null) return message('자료실 정보가 없는 서가라 상세를 표시할 수 없습니다')
-    basis = latest.data
-      ? { status: 'ready', session: latest.data }
-      : latest.data === null
-        ? { status: 'none' }
-        : { status: latest.isError ? 'error' : 'loading' }
-    if (latest.isError) {
-      problems.push({
-        label: '최근 점검 회차',
-        stale: latest.data !== undefined,
-        retry: () => void latest.refetch({ cancelRefetch: false }),
-      })
+    basis = sessionQuery.data ? { status: 'ready', session: sessionQuery.data }
+      : rooms.isError || sessionQuery.isError ? { status: 'error' }
+      : rooms.isPending || latestId != null ? { status: 'loading' } : { status: 'none' }
+    if (rooms.isError || sessionQuery.isError) {
+      const failed = rooms.isError ? rooms : sessionQuery
+      problems.push({ label: '최근 점검 회차', stale: failed.data !== undefined,
+        retry: () => void failed.refetch({ cancelRefetch: false }) })
     }
   }
 
   const session = basis.status === 'ready' ? basis.session : null
   // 그사이 새 회차가 확정됐거나, 최근 회차를 확인하지 못하면 기준 회차를 최근 점검이라고 하지 않는다.
-  const isLatest = session !== null && !latest.isError && latest.data?.id === session.id
+  const isLatest = session !== null && !rooms.isError && latestId === session.id
   const dateText =
     basis.status !== 'ready'
       ? BASIS_DATE_TEXT[basis.status]

@@ -1,12 +1,19 @@
 import { apiMode } from '@/config/env'
 import { getScanStore } from '@/mocks/scan/store'
-import type { FloorChange, ShelfFloor, ShelfResponse } from '@/types/scan/shelf'
+import type { FloorChange, MapRoom, ShelfFloor, ShelfResponse } from '@/types/scan/shelf'
+import { scanKeys } from '@/hooks/scan/queryKeys'
 import { request } from './client'
 
 export const floorListOptions = {
   queryKey: ['shelfFloors'] as const,
   queryFn: async (): Promise<ShelfFloor[]> => apiMode() === 'http'
     ? request({ url: '/api/shelf-floors' }) : getScanStore().listFloors(),
+}
+
+export const mapRoomsOptions = {
+  queryKey: [...scanKeys.rooms(), 'map'] as const,
+  queryFn: async (): Promise<MapRoom[]> => apiMode() === 'http'
+    ? request({ url: '/api/shelf-floors/rooms' }) : getScanStore().listMapRooms(),
 }
 
 export function floorLayoutOptions(id: number) {
@@ -16,30 +23,23 @@ export function floorLayoutOptions(id: number) {
       if (apiMode() === 'http') return request({ url: `/api/shelf-floors/${id}/layout` })
       const store = getScanStore()
       const floor = store.listFloors().find((f) => f.id === id)
-      if (!floor) throw new Error('등록된 층을 찾을 수 없습니다.')
+      if (!floor) throw new Error('등록된 자료실을 찾을 수 없습니다.')
       const shelves = store.getShelves({ zone: floor.zone, includeInactive: true }).filter((s) => s.floorNo === floor.floorNo)
       return { floor, shelves }
     },
   }
 }
 
-export async function registerFloor(zone: string, floorNo: number): Promise<ShelfFloor> {
-  if (apiMode() === 'http') return request({ method: 'POST', url: '/api/shelf-floors', data: { zone, floorNo } })
-  return getScanStore().registerFloor(zone, floorNo)
+export async function registerFloor(zone: string, floorNo: number, changes: FloorChange[]): Promise<ShelfFloor> {
+  if (apiMode() === 'http') return request({ method: 'POST', url: '/api/shelf-floors', data: { zone, floorNo, changes } })
+  return getScanStore().registerFloor(zone, floorNo, changes)
 }
 
-export async function saveFloorLayout(floor: ShelfFloor, changes: FloorChange[]): Promise<ShelfFloor> {
+export async function saveFloorLayout(floor: ShelfFloor, changes: FloorChange[], room: Pick<ShelfFloor, 'zone' | 'floorNo'>): Promise<ShelfFloor> {
   if (apiMode() === 'http') return request({
-    method: 'PATCH', url: `/api/shelf-floors/${floor.id}/layout`, data: { revision: floor.revision, changes },
+    method: 'PATCH', url: `/api/shelf-floors/${floor.id}/layout`, data: { revision: floor.revision, changes, ...room },
   })
-  return getScanStore().saveFloor(floor, changes)
-}
-
-export async function updateFloor(floor: ShelfFloor, zone: string, floorNo: number): Promise<ShelfFloor> {
-  if (apiMode() === 'http') return request({
-    method: 'PUT', url: `/api/shelf-floors/${floor.id}`, data: { zone, floorNo, revision: floor.revision },
-  })
-  return getScanStore().updateFloor(floor, zone, floorNo)
+  return getScanStore().saveFloor(floor, changes, room)
 }
 
 export async function deleteFloor(floor: ShelfFloor): Promise<void> {

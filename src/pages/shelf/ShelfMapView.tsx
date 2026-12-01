@@ -5,7 +5,7 @@ import ShelfMapCanvas, { type PlacedShelf } from './ShelfMapCanvas'
 import ShelfSummaryCard from './ShelfSummaryCard'
 import { shelfShape } from './mapGeometry'
 import { buildShelfMapModel, observationShelfIds, type ShelfMapModel } from './shelfMapModel'
-import { LEGEND_MARKERS, MARKER_LABEL, formatFloor, shelfAccessibleName, type ShelfMapStatus } from './shelfMapText'
+import { LEGEND_MARKERS, MARKER_LABEL, shelfAccessibleName, type ShelfMapStatus } from './shelfMapText'
 import { useShelfObservationSources } from './useShelfObservationSources'
 import { mismatchFailures, useShelfRoundData, type MapBasis, type MapProblem, type RoundFailure } from './useShelfRoundData'
 import './shelfMap.css'
@@ -13,9 +13,7 @@ import './shelfMap.css'
 export type { MapBasis, MapProblem }
 
 interface ShelfMapViewProps {
-  requestedFloor?: number
-  registeredFloors?: number[]
-  onFloorChange?: (floor: number | null) => void
+  floorNo?: number | null
   initialShelfId?: number | null
   zone: string
   basis: MapBasis
@@ -28,7 +26,7 @@ interface ShelfMapViewProps {
  * 한 자료실의 서가 배치도. 기준 회차의 분석 결과와 후보를 조회해 서가별로 표시한다.
  * 자료실이나 기준 회차가 바뀌면 key로 새로 마운트해 선택과 확대 상태를 이어받지 않는다.
  */
-export default function ShelfMapView({ requestedFloor, registeredFloors, onFloorChange, initialShelfId = null, zone, basis, problems, detailPath }: ShelfMapViewProps) {
+export default function ShelfMapView({ floorNo, initialShelfId = null, zone, basis, problems, detailPath }: ShelfMapViewProps) {
   const { shelvesQuery, failures, retryFailed, refetchNormalSources, shelves, ...results } = useShelfRoundData(
     zone,
     basis,
@@ -64,7 +62,7 @@ export default function ShelfMapView({ requestedFloor, registeredFloors, onFloor
     )
   }
 
-  const model = buildShelfMapModel({ shelves, ...results, observations: observed.sources })
+  const model = buildShelfMapModel({ shelves, ...results, observations: observed.sources }, floorNo)
   const retryAll = () => {
     retryFailed()
     observed.retryFailed()
@@ -103,7 +101,7 @@ export default function ShelfMapView({ requestedFloor, registeredFloors, onFloor
         </p>
       )}
       <RoundNotes basis={basis} model={model} />
-      <ShelfMapBoard requestedFloor={requestedFloor} registeredFloors={registeredFloors} onFloorChange={onFloorChange} initialShelfId={initialShelfId} model={model} status={status} detailPath={detailPath} />
+      <ShelfMapBoard initialShelfId={initialShelfId} model={model} status={status} detailPath={detailPath} />
     </>
   )
 }
@@ -156,20 +154,18 @@ function RoundNotes({ basis, model }: { basis: MapBasis; model: Extract<ShelfMap
   )
 }
 
-/** 층 선택, 범례, 위치 미등록 서가, 지도와 선택한 서가의 요약 */
+/** 범례, 위치 미등록 서가, 지도와 선택한 서가의 요약 */
 function ShelfMapBoard({
-  requestedFloor, registeredFloors = [], onFloorChange,
   initialShelfId,
   model,
   status,
   detailPath,
-}: Pick<ShelfMapViewProps, 'requestedFloor' | 'registeredFloors' | 'onFloorChange'> & {
+}: {
   initialShelfId: number | null
   model: Extract<ShelfMapModel, { kind: 'map' }>
   status: ShelfMapStatus
   detailPath: (shelfId: number) => string
 }) {
-  const [floor, setFloor] = useState<number | null | undefined>(undefined)
   const [selectedId, setSelectedId] = useState<number | null>(initialShelfId)
 
   const placed: PlacedShelf[] = []
@@ -178,44 +174,14 @@ function ShelfMapBoard({
     if (shape) placed.push({ entry, shape, label: shelfAccessibleName(entry, status) })
   }
 
-
-  // 층마다 좌표를 따로 쓰므로 한 번에 한 층만 그린다. 낮은 층부터, 층 미등록은 마지막이다.
-  const floors = [...new Set([...registeredFloors, ...placed.map((p) => p.entry.shelf!.floorNo)])].sort(
-    (a, b) => (a ?? Number.MAX_SAFE_INTEGER) - (b ?? Number.MAX_SAFE_INTEGER),
-  )
-  const preferredFloor = floor !== undefined ? floor : requestedFloor !== undefined ? requestedFloor
-    : model.entries.find((entry) => entry.shelfId === initialShelfId)?.shelf?.floorNo
-  const currentFloor = preferredFloor !== undefined && floors.includes(preferredFloor) ? preferredFloor : floors[0]
-  const unplaced = model.entries.filter((entry) => !entry.placed &&
-    (!registeredFloors.length || entry.shelf?.floorNo == null || entry.shelf.floorNo === currentFloor))
-  const onFloor = placed.filter((p) => p.entry.shelf!.floorNo === currentFloor)
-  const selected =
-    [...onFloor.map((p) => p.entry), ...unplaced].find((entry) => entry.shelfId === selectedId) ?? null
+  const unplaced = model.entries.filter((entry) => !entry.placed)
+  const selected = model.entries.find((entry) => entry.shelfId === selectedId)
   const summary = selected && (
     <ShelfSummaryCard entry={selected} status={status} detailTo={detailPath(selected.shelfId)} />
   )
 
   return (
     <>
-      {floors.length > 1 && (
-        <div className="shelf-map-floors" role="group" aria-label="층 선택">
-          {floors.map((value) => (
-            <button
-              key={String(value)}
-              type="button"
-              aria-pressed={value === currentFloor}
-              onClick={() => {
-                setFloor(value)
-                onFloorChange?.(value)
-                setSelectedId(null)
-              }}
-            >
-              {formatFloor(value)}
-            </button>
-          ))}
-        </div>
-      )}
-
       <ul className="shelf-map-legend" aria-label="범례">
         {LEGEND_MARKERS.map((marker) => (
           <li key={marker}>
@@ -254,10 +220,9 @@ function ShelfMapBoard({
 
       <div className="shelf-map-area">
         <div className="shelf-map-card">
-          {onFloor.length > 0 ? (
+          {placed.length > 0 ? (
             <ShelfMapCanvas
-              key={String(currentFloor)}
-              shelves={onFloor}
+              shelves={placed}
               selectedId={selected?.shelfId ?? null}
               onSelect={setSelectedId}
             >

@@ -2,6 +2,10 @@ import { scanPaths } from '@/pages/scan/scanPaths'
 
 // 서가 배치도와 서가 상세의 경로. 상세는 배치도에서 쓰던 기준 회차를 주소에 담아, 그사이 새 회차가 확정돼도 바뀌지 않는다.
 
+export function roomParams(room: { zone: string; floorNo: number | null }) {
+  return new URLSearchParams({ zone: room.zone, floor: String(room.floorNo ?? '') })
+}
+
 export const shelfPaths = {
   map: (zone?: string) => (zone ? `/shelf?zone=${encodeURIComponent(zone)}` : '/shelf'),
   /** 서가 탭의 상세. 기준 회차가 없으면 sessionId를 생략하고, 상세가 자료실의 최근 확정 회차를 정한다. */

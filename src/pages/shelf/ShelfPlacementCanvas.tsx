@@ -39,7 +39,7 @@ export default function ShelfPlacementCanvas({ items, selected, onSelect, onMove
     lockBounds(null)
   }
   return (
-    <svg className="placement-canvas" viewBox={`${left} ${top} ${width} ${height}`} role="group" aria-label="층 배치도"
+    <svg className="placement-canvas" viewBox={`${left} ${top} ${width} ${height}`} role="group" aria-label="자료실 서가 배치도"
       onPointerDown={(event) => {
         if (!event.isPrimary || event.button !== 0) return
         const p = point(event)

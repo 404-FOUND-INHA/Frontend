@@ -1,3 +1,4 @@
+import { mapRoomsOptions } from '@/api/shelfFloors'
 import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query'
 import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -72,6 +73,7 @@ const shelfOf = (code: string) => getScanStore().getShelves({ includeInactive: t
 async function load(code: string, sessionId?: number) {
   const shelf = shelfOf(code)
   await client.fetchQuery(shelfQueryOptions(shelf.id))
+  await client.fetchQuery(mapRoomsOptions)
   await client.fetchQuery(completedSessionsQueryOptions())
   await client.fetchQuery(shelvesQueryOptions({ zone: shelf.zone!, includeInactive: true }))
   if (sessionId === undefined) return shelf
@@ -122,10 +124,10 @@ describe('진입 경로와 기준 회차', () => {
     const shelf = await load('A-02', 5)
     expect(textOf(renderTab(shelf.id, query))).toContain('최근 점검: 2026.06.20')
 
-    vi.spyOn(getScanStore(), 'getSessions').mockImplementation(() => {
+    vi.spyOn(getScanStore(), 'listMapRooms').mockImplementation(() => {
       throw new Error('실패')
     })
-    await client.refetchQueries({ queryKey: completedSessionsQueryOptions().queryKey })
+    await client.refetchQueries({ queryKey: mapRoomsOptions.queryKey })
     const text = textOf(renderTab(shelf.id, query))
 
     expect(text).toContain('확정일: 2026.06.20')
