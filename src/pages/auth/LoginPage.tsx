@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { login } from '@/api/auth'
 import { saveTokens } from '@/auth/tokenStore'
 import { loginErrorText } from './authErrors'
-import logo from '@/assets/logo.png'
+import logo from '@/assets/libsync-library-wordmark.svg'
 import './auth.css'
 
 export default function LoginPage() {
