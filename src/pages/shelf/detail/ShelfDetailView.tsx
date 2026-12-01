@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import BookActions from '../actions/BookActions'
 import ShelfActionSheet from '../actions/ShelfActionSheet'
 import { useActionSheet } from '../actions/useActionSheet'
@@ -8,7 +8,9 @@ import { PENDING_LOCATION_TEXT } from '../review/reviewView'
 import { useReviewAccess } from '../review/useReviewAccess'
 import type { ShelfMarker } from '../shelfMapModel'
 import { shelfSummary, type ShelfMapStatus } from '../shelfMapText'
+import type { DetailFocus } from '../shelfPaths'
 import type { MapBasis, MapProblem } from '../useShelfRoundData'
+import { FOCUS_NOT_FOUND_TEXT, resolveFocus } from './detailFocus'
 import DisposalReview from './DisposalReview'
 import ShelfViewer from './ShelfViewer'
 import { BookInfoCard, DisposalList, ExpectedBookCard, MissingList, UnlocatedList, type Step } from './ShelfSheets'
@@ -26,6 +28,8 @@ interface ShelfDetailViewProps {
   /** 기준 회차의 날짜 또는 상태 */
   dateText: string
   problems: MapProblem[]
+  /** 들어오면서 고를 도서 */
+  focus?: DetailFocus | null
 }
 
 type ShelfModel = Extract<ShelfDetailModel, { kind: 'shelf' }>
@@ -33,7 +37,14 @@ type ShelfModel = Extract<ShelfDetailModel, { kind: 'shelf' }>
 /**
  * 서가 하나의 상세. 서가나 기준 회차가 바뀌면 key로 새로 마운트해 선택과 보기 상태를 이어받지 않는다.
  */
-export default function ShelfDetailView({ shelfId, zone, basis, dateText, problems }: ShelfDetailViewProps) {
+export default function ShelfDetailView({
+  shelfId,
+  zone,
+  basis,
+  dateText,
+  problems,
+  focus = null,
+}: ShelfDetailViewProps) {
   const { model, status, failures, retryFailed } = useShelfDetail({ shelfId, zone, basis, problems })
 
   if (model.kind === 'shelfNotFound') {
@@ -61,7 +72,7 @@ export default function ShelfDetailView({ shelfId, zone, basis, dateText, proble
   return (
     <div className="shelf-detail">
       <FailureNotice failures={failures} />
-      <ShelfDetailBoard model={model} status={status} basis={basis} dateText={dateText} />
+      <ShelfDetailBoard model={model} status={status} basis={basis} dateText={dateText} focus={focus} />
     </div>
   )
 }
@@ -86,18 +97,20 @@ function notesOf({ books, entry, observationStatus, disposal, expected }: ShelfM
   return notes
 }
 
-type Panel = BrowseTarget | { kind: 'missing' | 'disposal' } | null
+type Panel = BrowseTarget | { kind: 'missing' | 'disposal'; focusId?: number } | null
 
 function ShelfDetailBoard({
   model,
   status,
   basis,
   dateText,
+  focus,
 }: {
   model: ShelfModel
   status: ShelfMapStatus
   basis: MapBasis
   dateText: string
+  focus: DetailFocus | null
 }) {
   const [panel, setPanel] = useState<Panel>(null)
   const [revealRequest, setRevealRequest] = useState(0)
@@ -119,9 +132,18 @@ function ShelfDetailBoard({
   const review = useReviewAccess(basis)
   const action = useActionSheet(selected, basis.status === 'ready' && basis.session.status === 'REVIEW')
   const { pending, clearNotice } = action
+  /** 아직 열지 못한 진입 대상. 조회를 마치면 한 번만 연다. */
+  const [pendingFocus, setPendingFocus] = useState(focus)
+  const [focusNotice, setFocusNotice] = useState<string | null>(null)
+  /** 진입하며 고른 책의 카드가 조회를 마치며 커지는 동안, 책이 가려지지 않게 다시 옮긴다. */
+  const [followCard, setFollowCard] = useState(false)
   const open = (next: Panel) => {
     // 저장·취소 중에는 다른 도서로 옮기거나 시트를 닫지 않는다.
     if (pending) return
+    // 직접 고른 뒤에는 진입 대상으로 되돌리지 않는다.
+    setPendingFocus(null)
+    setFocusNotice(null)
+    setFollowCard(false)
     clearNotice()
     setStepped(null)
     setPanel(next)
@@ -145,6 +167,29 @@ function ShelfDetailBoard({
     if (acts) jumpTo({ kind: 'book', id })
     else open({ kind: 'book', id })
   }
+  // 서가를 그린 뒤에 골라야 고른 책이 보이게 옮겨진다.
+  const applyFocus = useEffectEvent(() => {
+    const result = pendingFocus && resolveFocus(model, status, pendingFocus)
+    if (!result) return
+    if (result.kind === 'select') {
+      jumpTo(result.target)
+      setFollowCard(true)
+    } else if (result.kind === 'list') open({ kind: result.list, focusId: result.focusId })
+    else {
+      setPendingFocus(null)
+      setFocusNotice(FOCUS_NOT_FOUND_TEXT)
+    }
+  })
+  // 진입 대상은 외부(이동 기록)에서 받은 일회성 요청이라, 화면이 준비된 뒤의 effect에서 처리한다.
+  // oxlint-disable-next-line react/set-state-in-effect
+  useEffect(() => applyFocus())
+  useEffect(() => {
+    const card = followCard && stageRef.current?.querySelector('[data-shelf-cover]')
+    if (!card) return
+    const observer = new ResizeObserver(() => setRevealRequest((count) => count + 1))
+    observer.observe(card)
+    return () => observer.disconnect()
+  }, [followCard])
   /** 소재불명 목록의 위치 보기 */
   const jumpToExpected = (id: number) => jumpTo({ kind: 'expected', id })
 
@@ -224,15 +269,18 @@ function ShelfDetailBoard({
         </ul>
       )}
 
-      {!acting && action.notice && (
+      {!acting && (action.notice ?? focusNotice) && (
         <p className="review-notice" role="status">
-          {action.notice}
+          {action.notice ?? focusNotice}
         </p>
       )}
 
       <div
         ref={stageRef}
         className="shelf-stage"
+        // 사용자가 서가나 카드를 조작하면 그 뒤로는 위치를 옮기지 않는다.
+        onPointerDownCapture={() => setFollowCard(false)}
+        onKeyDownCapture={() => setFollowCard(false)}
         style={unlocatedOpen && listStageHeight !== null ? { flex: `0 0 ${listStageHeight}px` } : undefined}
       >
         <ShelfViewer
@@ -302,11 +350,12 @@ function ShelfDetailBoard({
             unlocated={model.unlocated}
             pendingText={pendingPositionText(model.observationStatus, status.reviews)}
             onShow={jumpToExpected}
+            focusId={panel.focusId}
             onClose={() => setPanel(null)}
           />
         )}
         {panel?.kind === 'disposal' && model.disposal && (
-          <DisposalList disposal={model.disposal} onClose={() => setPanel(null)} />
+          <DisposalList disposal={model.disposal} focusId={panel.focusId} onClose={() => setPanel(null)} />
         )}
       </div>
 

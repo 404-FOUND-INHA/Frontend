@@ -5,7 +5,7 @@ import { scanPaths } from '@/pages/scan/scanPaths'
 import ShelfDetailLayout from './ShelfDetailLayout'
 import ShelfDetailView from './detail/ShelfDetailView'
 import { sessionDateText } from './shelfMapText'
-import { isFromMap, sessionDetailBackPath } from './shelfPaths'
+import { focusFrom, isFromMap, sessionDetailBackPath } from './shelfPaths'
 
 const BODY_MESSAGE = {
   invalid: '올바르지 않은 회차 주소입니다',
@@ -68,6 +68,7 @@ export default function SessionShelfDetailPage() {
           zone={session.zone}
           basis={{ status: 'ready', session }}
           dateText={sessionDateText(session)}
+          focus={focusFrom(location.state)}
           problems={
             view.body === 'content' && view.refreshError
               ? [{ label: '회차 정보', stale: true, retry: () => void query.refetch({ cancelRefetch: false }) }]

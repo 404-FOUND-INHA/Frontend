@@ -12,7 +12,7 @@ import { scanPaths } from '@/pages/scan/scanPaths'
 import ShelfDetailLayout from './ShelfDetailLayout'
 import ShelfDetailView from './detail/ShelfDetailView'
 import { BASIS_DATE_TEXT, sessionDateText } from './shelfMapText'
-import { isFromMap, roomParams, shelfPaths } from './shelfPaths'
+import { focusFrom, isFromMap, roomParams, shelfPaths } from './shelfPaths'
 import type { MapBasis, MapProblem } from './useShelfRoundData'
 
 const SESSION_MESSAGE = {
@@ -149,6 +149,7 @@ export default function ShelfDetailPage() {
         basis={basis}
         dateText={dateText}
         problems={problems}
+        focus={focusFrom(location.state)}
       />
     </ShelfDetailLayout>
   )

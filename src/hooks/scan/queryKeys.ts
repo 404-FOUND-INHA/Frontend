@@ -67,6 +67,9 @@ export const scanKeys = {
   /** 한 회차의 서가별 폐기 검토 후보. 폐기 검토 후보 접두사에 포함된다. */
   disposalCandidatesByShelf: (sessionId: number) =>
     ['scan', 'disposalCandidates', sessionId, { view: 'byShelf' }] as const,
+  /** 한 회차의 폐기 검토 후보 전체(모든 페이지). 폐기 검토 후보 접두사에 포함된다. */
+  allDisposalCandidateItems: (sessionId: number) =>
+    ['scan', 'disposalCandidates', sessionId, { all: true }] as const,
   /** 확정한 회차 전체(모든 페이지). 회차 목록 접두사에 포함된다. */
   completedSessions: () => ['scan', 'sessions', 'list', 'completed'] as const,
   /** 모든 조건의 서가 조회를 가리키는 접두사 (무효화용) */
