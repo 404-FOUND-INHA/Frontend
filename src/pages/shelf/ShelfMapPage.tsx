@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { mapRoomsOptions } from '@/api/shelfFloors'
 import { useEffect, useState } from 'react'
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { SettingsIcon } from '@/components/common/icons'
 import FloorSettingsDialog from './FloorSettingsDialog'
 import Page from '@/components/common/Page'
@@ -19,7 +19,6 @@ import './shelfMap.css'
 /** 서가 탭의 배치도. 선택한 자료실의 최근 확정 회차를 기준으로 한다. */
 export default function ShelfMapPage() {
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const location = useLocation()
   const targetId = parseSessionId(params.get('shelfId') ?? undefined)
@@ -59,23 +58,13 @@ export default function ShelfMapPage() {
     problems.push({ label: '자료실 목록', stale: !!rooms.data, retry: () => void rooms.refetch({ cancelRefetch: false }) })
   }
 
-  // 앱 안에서 온 기록이 있을 때만 이전 화면으로 간다.
-  const handleBack = () => {
-    if ((window.history.state?.idx ?? 0) > 0) navigate(-1)
-    else navigate('/', { replace: true })
-  }
-
   const settingsButton = permission === 'allowed' && (
     <button type="button" className="floor-config-button" aria-label="자료실 설정" title="자료실 설정"
       aria-haspopup="dialog" onClick={() => setSettingsOpen(true)}><SettingsIcon size={18} /></button>
   )
 
   return (
-    <Page
-      title="서가 배치도"
-      onBack={handleBack}
-      right={<ShelfMapActions />}
-    >
+    <Page title="서가 배치도" right={<ShelfMapActions />}>
       <div className="shelf-map">
         {permission === 'allowed' && settingsOpen && <FloorSettingsDialog currentId={registered?.id}
           onClose={() => setSettingsOpen(false)}
