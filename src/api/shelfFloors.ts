@@ -34,3 +34,17 @@ export async function saveFloorLayout(floor: ShelfFloor, changes: FloorChange[])
   })
   return getScanStore().saveFloor(floor, changes)
 }
+
+export async function updateFloor(floor: ShelfFloor, zone: string, floorNo: number): Promise<ShelfFloor> {
+  if (apiMode() === 'http') return request({
+    method: 'PUT', url: `/api/shelf-floors/${floor.id}`, data: { zone, floorNo, revision: floor.revision },
+  })
+  return getScanStore().updateFloor(floor, zone, floorNo)
+}
+
+export async function deleteFloor(floor: ShelfFloor): Promise<void> {
+  if (apiMode() === 'http') return request({
+    method: 'DELETE', url: `/api/shelf-floors/${floor.id}`, params: { revision: floor.revision },
+  })
+  getScanStore().deleteFloor(floor)
+}

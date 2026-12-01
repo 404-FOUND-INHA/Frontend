@@ -1,4 +1,3 @@
-.shelf-edit-link { align-self: flex-end; margin: 8px 16px; padding: 6px 12px; border: 1px solid var(--app-nav-border); border-radius: 8px; color: var(--app-primary); font-size: 14px; font-weight: 700; }
 .placement-editor { padding: 18px 0; text-align: left; }
 .placement-editor fieldset { margin: 0; padding: 0; border: 0; min-width: 0; display: grid; gap: 14px; }
 .placement-editor label { display: grid; gap: 5px; min-width: 0; font-size: 14px; font-weight: 600; }
@@ -15,14 +14,21 @@
 .placement-save { border: 0; border-radius: 10px; min-height: 46px; background: var(--app-primary); color: white; font: inherit; font-weight: 700; cursor: pointer; }
 .placement-save:disabled, fieldset:disabled .placement-save { opacity: .5; }
 .placement-editor h2 { font-size: 18px; font-weight: 700; margin: 0 0 12px; }
-.placement-editor form + h2 { margin-top: 28px; }
-.floor-list { list-style: none; padding: 0; margin: 0; }
-.floor-list li { border-bottom: 1px solid var(--app-border); }
-.floor-list a, .floor-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.floor-list a { padding: 14px 0; color: var(--app-text); font-weight: 600; }
-.floor-list span { font-size: 13px; color: var(--app-primary); }
 .floor-shelves { display: flex; flex-wrap: wrap; gap: 6px; }
 .placement-editor button:not(.placement-save) { background: white; color: var(--app-primary); border: 1px solid var(--app-nav-border); padding: 8px 12px; border-radius: 8px; cursor: pointer; }
 .floor-shelves button[aria-pressed=true] { background: var(--app-tab-active-bg); border-color: var(--app-primary); }
-.floor-map-actions { display: flex; justify-content: flex-end; gap: 6px; padding: 8px 16px; }
-.floor-map-actions .shelf-edit-link { margin: 0; }
+
+.floor-tools, .floor-settings header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.shelf-map-picker, .floor-settings-actions { display: flex; align-items: center; gap: 8px; }
+.shelf-map-picker { min-width: 0; max-width: 100%; }
+.floor-config-button { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 8px; border: 1px solid var(--app-nav-border); background: white; color: var(--app-icon); cursor: pointer; }
+.floor-settings { width: min(390px, calc(100% - 32px)); max-height: 80dvh; padding: 20px; background: white; color: var(--app-text); border: 1px solid var(--app-border); border-radius: 16px; color-scheme: light; }
+.floor-settings[open] { display: grid; gap: 16px; }
+.floor-settings::backdrop { background: rgb(15 23 42 / 44%); }
+.floor-settings h2, .floor-settings h3 { margin: 0; color: var(--app-text); }
+.floor-settings h3 { font-size: 16px; }
+.floor-settings-actions { flex-wrap: wrap; }
+.floor-settings-actions > * { font-size: 14px; }
+.floor-settings-actions > a { border-radius: 8px; border: 1px solid var(--app-nav-border); padding: 8px 12px; color: var(--app-primary); }
+.floor-settings-actions .placement-save { min-height: 36px; padding-inline: 16px; }
+.floor-settings .floor-danger:not(.placement-save) { color: #ae2925; }

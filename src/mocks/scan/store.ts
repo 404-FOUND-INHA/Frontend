@@ -96,6 +96,8 @@ export interface ScanStore {
   getBook(id: number): BookDetail
   listFloors(): ShelfFloor[]
   registerFloor(zone: string, floorNo: number): ShelfFloor
+  updateFloor(floor: ShelfFloor, zone: string, floorNo: number): ShelfFloor
+  deleteFloor(floor: ShelfFloor): void
   saveFloor(floor: ShelfFloor, changes: FloorChange[]): ShelfFloor
   createShelf(code: string, placement: ShelfPlacement): ShelfResponse
   placeShelf(id: number, placement: ShelfPlacement): ShelfResponse
@@ -157,10 +159,17 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
   const now = options.now ?? Date.now
   const data = structuredClone(initial)
   const floors: ShelfFloor[] = []
+  let nextFloorId = 1
+  function requireFloor(floor: ShelfFloor) {
+    const stored = floors.find((f) => f.id === floor.id)
+    if (!stored) throw fail(404, 'FLOOR_002', '등록된 층을 찾을 수 없습니다.')
+    if (stored.revision !== floor.revision) throw fail(409, 'COMMON_006', '층 정보가 변경되었습니다.')
+    return stored
+  }
   function ensureFloor(zone: string, floorNo: number) {
     const existing = floors.find((f) => f.zone === zone && f.floorNo === floorNo)
     if (existing) return existing
-    const floor = { id: floors.length + 1, zone, floorNo, revision: 0 }
+    const floor = { id: nextFloorId++, zone, floorNo, revision: 0 }
     floors.push(floor)
     return floor
   }
@@ -369,9 +378,28 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
       }
       return { ...ensureFloor(zone, floorNo) }
     },
+    updateFloor(floor, zone, floorNo) {
+      const stored = requireFloor(floor)
+      if (floors.some((f) => f.id !== floor.id && f.zone === zone && f.floorNo === floorNo)) {
+        throw fail(409, 'FLOOR_001', '이미 등록된 자료실 층입니다.')
+      }
+      for (const shelf of data.shelves) {
+        if (shelf.zone === stored.zone && shelf.floorNo === stored.floorNo) Object.assign(shelf, { zone, floorNo })
+      }
+      Object.assign(stored, { zone, floorNo, revision: stored.revision + 1 })
+      return { ...stored }
+    },
+    deleteFloor(floor) {
+      const stored = requireFloor(floor)
+      for (const shelf of data.shelves) {
+        if (shelf.zone === stored.zone && shelf.floorNo === stored.floorNo) {
+          Object.assign(shelf, { zone: null, floorNo: null, mapX: null, mapY: null })
+        }
+      }
+      floors.splice(floors.indexOf(stored), 1)
+    },
     saveFloor(floor, changes) {
-      const stored = floors.find((f) => f.id === floor.id)
-      if (!stored || stored.revision !== floor.revision) throw fail(409, 'COMMON_006', '층 배치가 변경되었습니다.')
+      const stored = requireFloor(floor)
       const codes = new Set<string>()
       for (const change of changes) {
         const code = change.shelfCode.trim()

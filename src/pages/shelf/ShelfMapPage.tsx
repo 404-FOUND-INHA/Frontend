@@ -1,7 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
 import { floorListOptions } from '@/api/shelfFloors'
-import { useEffect } from 'react'
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { SettingsIcon } from '@/components/common/icons'
+import FloorSettingsDialog from './FloorSettingsDialog'
 import Page from '@/components/common/Page'
 import { useLatestCompletedSession } from '@/hooks/scan/useLatestCompletedSession'
 import { useScanPermission } from '@/hooks/scan/useScanPermission'
@@ -17,6 +19,7 @@ import './shelfMap.css'
 
 /** 서가 탭의 배치도. 선택한 자료실의 최근 확정 회차를 기준으로 한다. */
 export default function ShelfMapPage() {
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const location = useLocation()
@@ -42,7 +45,7 @@ export default function ShelfMapPage() {
   const room = targetId === null ? defaultRoom : targetRoom
   const roomFloors = (floors.data ?? []).filter((f) => f.zone === room?.zone)
   const focusedFloor = targetRoom?.floorNo ?? roomFloors.find((f) => String(f.floorNo) === params.get('floor'))?.floorNo
-  const editFloor = roomFloors.find((f) => f.floorNo === (focusedFloor ?? room?.floorNo))
+  const editFloor = roomFloors.find((f) => f.floorNo === (focusedFloor ?? room?.floorNo)) ?? roomFloors[0]
   const options = targetRoom && !roomOptions.some((r) => r.zone === targetRoom.zone)
     ? [...roomOptions, targetRoom] : roomOptions
   const latest = useLatestCompletedSession(room?.zone)
@@ -77,6 +80,11 @@ export default function ShelfMapPage() {
     else navigate('/', { replace: true })
   }
 
+  const settingsButton = permission === 'allowed' && (
+    <button type="button" className="floor-config-button" aria-label="층 설정" title="층 설정"
+      aria-haspopup="dialog" onClick={() => setSettingsOpen(true)}><SettingsIcon size={18} /></button>
+  )
+
   return (
     <Page
       title="서가 배치도"
@@ -84,12 +92,18 @@ export default function ShelfMapPage() {
       right={<ShelfMapActions />}
     >
       <div className="shelf-map">
-        {permission === 'allowed' && (
-          <div className="floor-map-actions">
-            <Link className="shelf-edit-link" to="/shelf/layout">층 등록·관리</Link>
-            {editFloor && <Link className="shelf-edit-link" to={`/shelf/layout?id=${editFloor.id}`}>층 배치 편집</Link>}
-          </div>
-        )}
+        {permission === 'allowed' && settingsOpen && <FloorSettingsDialog current={editFloor}
+          onClose={() => setSettingsOpen(false)}
+          onSaved={(saved, previous) => {
+            setSettingsOpen(false)
+            if (saved) setParams({ zone: saved.zone, floor: String(saved.floorNo) }, { replace: true })
+            else if (previous && (previous.id === editFloor?.id ||
+              (previous.zone === zoneParam && String(previous.floorNo) === params.get('floor')) ||
+              (targetId !== null && target.data?.zone === null))) {
+              setParams({}, { replace: true })
+            }
+          }} />}
+        {!room && settingsButton && <div className="shelf-map-toolbar">{settingsButton}</div>}
         {floors.isError && <p className="shelf-map-state" role="alert">
           층 목록을 불러오지 못했습니다. <button onClick={() => void floors.refetch()}>다시 시도</button>
         </p>}
@@ -97,21 +111,24 @@ export default function ShelfMapPage() {
           <>
             <ShelfMapToolbar
               room={
-                <div className="shelf-map-select">
-                  <select
-                    aria-label="자료실"
-                    value={room.zone}
-                    onChange={(event) => setParams({ zone: event.target.value }, { replace: true })}
-                  >
-                    {options.map((item) => (
-                      <option key={item.zone} value={item.zone}>
-                        {formatRoomName(item.zone === room.zone ? room : item)}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="shelf-map-room" aria-hidden="true">
-                    {formatRoomName({ ...room, floorNo: focusedFloor ?? room.floorNo })}
-                  </span>
+                <div className="shelf-map-picker">
+                  <div className="shelf-map-select">
+                    <select
+                      aria-label="자료실"
+                      value={room.zone}
+                      onChange={(event) => setParams({ zone: event.target.value }, { replace: true })}
+                    >
+                      {options.map((item) => (
+                        <option key={item.zone} value={item.zone}>
+                          {formatRoomName(item.zone === room.zone ? room : item)}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="shelf-map-room" aria-hidden="true">
+                      {formatRoomName({ ...room, floorNo: focusedFloor ?? room.floorNo })}
+                    </span>
+                  </div>
+                  {settingsButton}
                 </div>
               }
               dateText={

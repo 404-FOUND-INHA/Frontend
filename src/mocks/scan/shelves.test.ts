@@ -157,3 +157,18 @@ describe('층별 배치 저장', () => {
     expect(errorOf(() => store.saveFloor(floor, [change('NEW-C')]))).toEqual([409, 'COMMON_006'])
   })
 })
+
+describe('층 설정', () => {
+  it('층 정보를 바꿔도 서가와 도서 연결은 유지하고 삭제 시 배치만 해제한다', () => {
+    const store = storeOf()
+    const shelf = store.getShelves().find((s) => s.bookCount > 0 && s.floorNo !== null)!
+    const floor = store.listFloors().find((f) => f.zone === shelf.zone && f.floorNo === shelf.floorNo)!
+    const renamed = store.updateFloor(floor, '이전한 자료실', 5)
+    expect(store.getShelf(shelf.id)).toMatchObject({ zone: renamed.zone, floorNo: 5, mapX: shelf.mapX, bookCount: shelf.bookCount })
+    expect(errorOf(() => store.deleteFloor(floor))).toEqual([409, 'COMMON_006'])
+    store.deleteFloor(renamed)
+    expect(store.getShelf(shelf.id)).toMatchObject({ zone: null, floorNo: null, mapX: null, mapY: null, bookCount: shelf.bookCount })
+    expect(store.listFloors().some((f) => f.id === floor.id)).toBe(false)
+    expect(store.registerFloor('다른 자료실', 5).id).not.toBe(floor.id)
+  })
+})
