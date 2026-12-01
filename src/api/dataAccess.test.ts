@@ -4,7 +4,8 @@ import { ApiError } from './ApiError'
 import { getBook, searchBooks } from './books'
 import { apiClient } from './client'
 import { createConditionReport, getConditionReports } from './conditionReports'
-import { getEvaluationDetail, recordMissingCandidate } from './scanResults'
+import { getBookEvaluation } from './disposalDecisions'
+import { recordMissingCandidate } from './scanResults'
 import { deleteScanReview, saveScanReview } from './scanReviews'
 
 // 서가 조치·평가 근거에 쓰는 API의 요청 형식 (http 모드)
@@ -30,7 +31,7 @@ const last = () => requests.at(-1)!
 
 describe('조회', () => {
   it('경로가 계약과 같고 응답의 data를 돌려준다', async () => {
-    await expect(getEvaluationDetail(5, 219)).resolves.toEqual({ marker: 1 })
+    await expect(getBookEvaluation(5, 219)).resolves.toEqual({ marker: 1 })
     expect(last()).toMatchObject({ method: 'GET', url: '/api/scan-sessions/5/books/219/evaluation' })
     await getBook(3)
     expect(last()).toMatchObject({ method: 'GET', url: '/api/books/3' })
@@ -38,16 +39,16 @@ describe('조회', () => {
     expect(last()).toMatchObject({ method: 'GET', url: '/api/books/3/condition-reports' })
   })
 
-  it('도서 검색 조건은 쿼리로 보내고 없는 조건은 보내지 않는다', async () => {
-    await searchBooks({ keyword: '총류', lifecycleStatus: 'NORMAL', shelfId: 2, page: 1, size: 20 })
+  it('도서 검색은 앞뒤 공백을 지운 검색어와 쪽 번호를 20권 단위로 보낸다', async () => {
+    await searchBooks('  총류 ', 1)
     expect(last().url).toBe('/api/books')
     const query = new URLSearchParams(last().query)
-    expect(Object.fromEntries(query)).toEqual({ keyword: '총류', lifecycleStatus: 'NORMAL', shelfId: '2', page: '1', size: '20' })
+    expect(Object.fromEntries(query)).toEqual({ keyword: '총류', page: '1', size: '20' })
   })
 
   it('오류 응답은 ApiError이고 Mock으로 대체하지 않는다', async () => {
     broken = true
-    const error = await getEvaluationDetail(5, 219).catch((e: unknown) => e)
+    const error = await getBookEvaluation(5, 219).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(ApiError)
     expect(error).toMatchObject({ status: 404, code: 'EVAL_006' })
     expect(requests).toHaveLength(1)

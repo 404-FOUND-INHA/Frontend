@@ -1,0 +1,28 @@
+.book-search {
+  width: min(440px, calc(100% - 32px));
+  max-height: 78dvh;
+  padding: 20px;
+  border: 1px solid var(--app-border);
+  border-radius: 16px;
+  color: var(--app-text);
+  background: white;
+  text-align: left;
+  color-scheme: light;
+}
+.book-search[open] { display: flex; flex-direction: column; gap: 12px; }
+.book-search::backdrop { background: rgb(15 23 42 / 44%); }
+.book-search header, .book-search nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.book-search h2, .book-detail h2 { margin: 0; color: var(--app-text); font-size: 20px; font-weight: 700; }
+.book-search input { width: 100%; flex: none; padding: 10px; border: 1px solid #94a3b8; border-radius: 8px; font: inherit; font-size: 16px; }
+.book-search p, .book-search nav, .book-search li span { font-size: 14px; color: #475569; }
+.book-search ul { min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0; padding: 0; list-style: none; }
+.book-search li + li { border-top: 1px solid var(--app-border); }
+.book-search li a, .book-search-unassigned { display: grid; gap: 2px; padding: 10px 4px; color: inherit; overflow-wrap: anywhere; }
+.book-search li a:focus-visible { outline-offset: -2px; }
+.book-search button, .book-detail button { padding: 7px 12px; border: 1px solid var(--app-border); border-radius: 8px; color: var(--app-primary); background: white; cursor: pointer; }
+.book-search button:disabled { color: #94a3b8; cursor: default; }
+.book-detail { padding: 24px 0; text-align: left; overflow-wrap: anywhere; }
+.book-detail dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 20px; font-size: 15px; }
+.book-detail dt { color: #475569; }
+.book-detail dd { margin: 0; }
+.book-detail a { color: var(--app-primary); text-decoration: underline; }

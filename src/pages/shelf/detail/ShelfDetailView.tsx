@@ -1,15 +1,15 @@
 import { useRef, useState } from 'react'
 import BookActions from '../actions/BookActions'
 import ShelfActionSheet from '../actions/ShelfActionSheet'
-import { useActionSheet, type ActionSubject } from '../actions/useActionSheet'
+import { useActionSheet } from '../actions/useActionSheet'
 import { useExpectedShelf } from '../actions/useExpectedShelf'
 import { FailureNotice } from '../ShelfMapView'
-import UnshownList from '../review/UnshownList'
 import { PENDING_LOCATION_TEXT } from '../review/reviewView'
 import { useReviewAccess } from '../review/useReviewAccess'
 import type { ShelfMarker } from '../shelfMapModel'
 import { shelfSummary, type ShelfMapStatus } from '../shelfMapText'
 import type { MapBasis, MapProblem } from '../useShelfRoundData'
+import DisposalReview from './DisposalReview'
 import ShelfViewer from './ShelfViewer'
 import { BookInfoCard, DisposalList, ExpectedBookCard, MissingList, UnlocatedList, type Step } from './ShelfSheets'
 import { cycleNext, neighborOf } from './sceneView'
@@ -104,7 +104,7 @@ function ShelfDetailBoard({
   const stageRef = useRef<HTMLDivElement>(null)
   /** 서가 아래의 목록을 펼친 동안 지키는 서가 영역의 높이 */
   const [listStageHeight, setListStageHeight] = useState<number | null>(null)
-  const [openLists, setOpenLists] = useState({ unlocated: false, unshown: false })
+  const [openUnlocated, setOpenUnlocated] = useState(false)
   const { entry, scene } = model
   const books = model.books ?? []
   const selected: ShelfBook | null =
@@ -117,13 +117,7 @@ function ShelfDetailBoard({
   const [stepped, setStepped] = useState<Step | null>(null)
   const sessionId = basis.status === 'ready' ? basis.session.id : Number.NaN
   const review = useReviewAccess(basis)
-  /** 조치 시트가 다룰 수 있는 고른 도서. 식별 불가·제외한 관측은 서가에 없고 목록에만 있다. */
-  const subject: ActionSubject = {
-    book: selected,
-    hidden:
-      panel?.kind === 'book' ? (model.unshown?.find((item) => item.observationId === panel.id) ?? null) : null,
-  }
-  const action = useActionSheet(subject, basis.status === 'ready' && basis.session.status === 'REVIEW')
+  const action = useActionSheet(selected, basis.status === 'ready' && basis.session.status === 'REVIEW')
   const { pending, clearNotice } = action
   const open = (next: Panel) => {
     // 저장·취소 중에는 다른 도서로 옮기거나 시트를 닫지 않는다.
@@ -145,7 +139,9 @@ function ShelfDetailBoard({
     const acts =
       basis.status === 'ready' &&
       basis.session.status === 'REVIEW' &&
-      books.some((book) => book.observationId === id && book.observation.analysisStatus !== 'NORMAL')
+      books.some(
+        (book) => book.observationId === id && book.observation.analysisStatus !== 'NORMAL' && !book.resolution,
+      )
     if (acts) jumpTo({ kind: 'book', id })
     else open({ kind: 'book', id })
   }
@@ -179,15 +175,13 @@ function ShelfDetailBoard({
 
   const notes = notesOf(model, basis)
   const unlocated = model.unlocated?.length ? model.unlocated : null
-  const unshown = model.unshown?.length ? model.unshown : null
   // 조치 시트가 열려 있으면 서가 영역을 넓히도록 안내와 아래의 목록을 감춘다.
   const acting = action.active
-  const unlocatedOpen = !acting && unlocated !== null && openLists.unlocated
-  const unshownOpen = !acting && unshown !== null && openLists.unshown
+  const unlocatedOpen = !acting && unlocated !== null && openUnlocated
   // 펼친 목록이 서가를 밀어 줄이지 않도록, 펼치기 직전의 높이를 지키고 본문을 스크롤한다.
-  const toggleList = (name: keyof typeof openLists) => {
-    if (!unlocatedOpen && !unshownOpen) setListStageHeight(stageRef.current?.offsetHeight ?? null)
-    setOpenLists((lists) => ({ ...lists, [name]: !lists[name] }))
+  const toggleUnlocated = () => {
+    if (!unlocatedOpen) setListStageHeight(stageRef.current?.offsetHeight ?? null)
+    setOpenUnlocated((value) => !value)
   }
 
   return (
@@ -239,7 +233,7 @@ function ShelfDetailBoard({
       <div
         ref={stageRef}
         className="shelf-stage"
-        style={(unlocatedOpen || unshownOpen) && listStageHeight !== null ? { flex: `0 0 ${listStageHeight}px` } : undefined}
+        style={unlocatedOpen && listStageHeight !== null ? { flex: `0 0 ${listStageHeight}px` } : undefined}
       >
         <ShelfViewer
           label={`${entry.shelfCode} 서가 보기`}
@@ -255,12 +249,11 @@ function ShelfDetailBoard({
         {selectedExpected && (
           <ExpectedBookCard position={selectedExpected} {...steps} onClose={() => setPanel(null)} />
         )}
-        {acting ? (
+        {acting && location.book ? (
           <ShelfActionSheet
             sessionId={sessionId}
             shelfId={entry.shelfId}
             shelfCode={entry.shelfCode}
-            subject={subject}
             book={location.book}
             location={location.location}
             action={action}
@@ -278,11 +271,27 @@ function ShelfDetailBoard({
               onClose={() => open(null)}
             >
               <BookActions
-                sessionId={sessionId}
                 book={location.book}
                 observedShelfCode={entry.shelfCode}
                 location={location.location}
+                access={review}
+                onReopenReview={action.reopen}
               />
+              {/* 확정한 회차의 폐기 검토 후보는 평가 점수와 사서 조치를 함께 보여 준다. */}
+              {selected?.disposalCandidate === true &&
+                selected.book &&
+                basis.status === 'ready' &&
+                basis.session.status === 'COMPLETED' && (
+                  <DisposalReview
+                    key={`${basis.session.id}:${selected.book.bookId}`}
+                    sessionId={basis.session.id}
+                    zone={basis.session.zone ?? ''}
+                    bookId={selected.book.bookId}
+                    shelfCode={entry.shelfCode}
+                    detectedOrder={selected.observation.detectedOrder}
+                    copyNumber={selected.bookDetail?.copyNumber ?? null}
+                  />
+                )}
             </BookInfoCard>
           )
         )}
@@ -302,20 +311,7 @@ function ShelfDetailBoard({
       </div>
 
       {!acting && unlocated && (
-        <UnlocatedList candidates={unlocated} open={unlocatedOpen} onToggle={() => toggleList('unlocated')} />
-      )}
-
-      {!acting && unshown && (
-        <UnshownList
-          observations={unshown}
-          open={unshownOpen}
-          onToggle={() => toggleList('unshown')}
-          state={review}
-          onReview={(item, intent) => {
-            open({ kind: 'book', id: item.observationId })
-            action.startReview(item, intent === 'cancel')
-          }}
-        />
+        <UnlocatedList candidates={unlocated} open={unlocatedOpen} onToggle={toggleUnlocated} />
       )}
     </>
   )

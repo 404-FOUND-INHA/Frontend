@@ -44,9 +44,3 @@
 .review-book span { font-size: 12px; color: #64748b; overflow-wrap: anywhere; }
 .review-book .review-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
 .review-badges em { padding: 0 8px; border: 1px solid var(--app-status-attention-border); border-radius: 999px; background: var(--app-status-attention-bg); font-size: 11px; font-style: normal; font-weight: 700; line-height: 1.8; color: var(--app-status-attention-text); }
-
-/* 식별 불가·제외 목록. 서가 아래 소재불명 영역(shelf-unlocated)과 같은 모양을 쓴다. */
-.review-unshown-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.review-unshown-head h3 { margin: 0; font-size: 15px; font-weight: 700; line-height: 1.4; letter-spacing: 0; color: #0f172a; }
-.shelf-unlocated.review-unshown li { border-color: var(--app-border); }
-.review-item-actions { margin-top: 10px; }

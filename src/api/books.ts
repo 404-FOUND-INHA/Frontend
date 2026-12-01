@@ -1,25 +1,16 @@
 import { apiMode } from '@/config/env'
 import { getScanStore } from '@/mocks/scan/store'
-import type { BookResponse, BookSearchParams, BookSummaryResponse } from '@/types/book'
+import type { BookDetail, BookSummary } from '@/types/book'
 import type { PageResponse } from '@/types/scan/api'
 import { request } from './client'
-import { simulateLatency } from './scanSessions'
 
-// 도서 조회 데이터 접근 계층. scanSessions.ts와 같은 규칙을 따른다: http 모드면 Backend를, mock 모드면 Mock 저장소를
-// 쓰고, 반환 타입은 실제 API의 data와 같으며, 실패해도 Mock으로 대체하지 않는다.
-
-/** GET /api/books */
-export async function searchBooks(params: BookSearchParams = {}): Promise<PageResponse<BookSummaryResponse>> {
-  if (apiMode() === 'http') {
-    return request<PageResponse<BookSummaryResponse>>({ method: 'GET', url: '/api/books', params })
-  }
-  await simulateLatency()
-  return getScanStore().searchBooks(params)
+export async function searchBooks(keyword: string, page: number, signal?: AbortSignal): Promise<PageResponse<BookSummary>> {
+  const params = { keyword: keyword.trim(), page, size: 20 }
+  if (apiMode() === 'http') return request({ url: '/api/books', params, signal })
+  return getScanStore().searchBooks(params.keyword, page, params.size)
 }
 
-/** GET /api/books/{bookId} */
-export async function getBook(bookId: number): Promise<BookResponse> {
-  if (apiMode() === 'http') return request<BookResponse>({ method: 'GET', url: `/api/books/${bookId}` })
-  await simulateLatency()
-  return getScanStore().getBook(bookId)
+export async function getBook(id: number, signal?: AbortSignal): Promise<BookDetail> {
+  if (apiMode() === 'http') return request({ url: `/api/books/${id}`, signal })
+  return getScanStore().getBook(id)
 }

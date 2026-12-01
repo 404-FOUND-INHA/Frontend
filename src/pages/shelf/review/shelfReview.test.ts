@@ -24,13 +24,13 @@ import type { ShelfBook, ShelfDetailModel } from '../detail/shelfDetailModel'
 import { useShelfDetail } from '../detail/useShelfDetail'
 import SessionShelfDetailPage from '../SessionShelfDetailPage'
 import {
-  getMisplacedAction,
-  MISPLACED_CHOICE,
+  getMisplacedActions,
+  NO_EXPECTED_SHELF_TEXT,
   resetMisplacedActions,
   saveMisplacedAction,
 } from '../actions/misplaced/misplacedActionApi'
 import MisplacedSheet, { MISPLACED_MOCK_TEXT, MISPLACED_UNSUPPORTED_TEXT } from '../actions/misplaced/MisplacedSheet'
-import { misplacedActionQueryOptions } from '../actions/misplaced/useMisplacedAction'
+import { misplacedActionsQueryOptions } from '../actions/misplaced/useMisplacedAction'
 import ReviewSheet, { type ReviewTarget } from './ReviewSheet'
 import {
   OUTCOME_UNKNOWN_TEXT,
@@ -115,7 +115,15 @@ async function booksOf(sessionId: number, code: string) {
 
 const state = (access: ReviewAccess): ReviewAccessState => ({ access, busy: false, retry: () => {} })
 const actions = (book: ShelfBook) =>
-  render(createElement(BookActions, { sessionId: 3, book, observedShelfCode: 'A-01', location: null }))
+  render(
+    createElement(BookActions, {
+      book,
+      observedShelfCode: 'A-01',
+      location: null,
+      access: state('closed'),
+      onReopenReview: () => {},
+    }),
+  )
 
 describe('검토할 수 있는 상태', () => {
   const base: ReviewAccessInput = {
@@ -188,28 +196,23 @@ describe('완료 회차 카드의 검토 기록', () => {
   it('저장한 검토를 읽기 전용으로 보여 주고, 결과를 모르면 확인하지 못했다고 한다', async () => {
     const reviewed = (await booksOf(3, 'C-03')).books!.find((b) => b.review)!
     const html = actions(reviewed)
-    expect(textOf(html)).toContain(`검토자 ${reviewed.review!.reviewerName}`)
+    expect(textOf(html)).toContain(`조치자 ${reviewed.review!.reviewerName}`)
     expect(buttonsOf(html)).toEqual([])
-    expect(textOf(actions({ ...reviewed, status: 'UNCONFIRMED', review: null }))).toContain('확인하지 못했습니다')
+    const unknown = { ...reviewed, status: 'UNCONFIRMED' as const, resolution: null, review: null }
+    expect(textOf(actions(unknown))).toContain('확인하지 못했습니다')
   })
 })
 
 describe('서가 화면', () => {
-  it('검토 중 회차는 위치 미반영을 알리고, 식별 불가·제외 목록에서 수정·취소할 수 있다', async () => {
-    const { shelf } = await load(2, 'B-03')
-    const html = page(2, shelf.id)
-    expect(textOf(html)).toContain(PENDING_LOCATION_TEXT)
-    expect(textOf(html)).toMatch(/식별 불가·제외 \d+건 목록 보기/)
-    expect(html).toContain('aria-expanded="false"')
-    expect(buttonsOf(html)).toEqual(expect.arrayContaining(['수정', '검토 취소']))
-  })
-
-  it('완료 회차의 목록은 읽기 전용이고 위치 미반영 안내가 없다', async () => {
-    const { shelf } = await load(5, 'A-02')
-    const html = page(5, shelf.id)
-    expect(textOf(html)).toContain('식별 불가·제외 1건')
-    expect(textOf(html)).toContain('검토자 김사서')
-    expect(textOf(html)).not.toContain(PENDING_LOCATION_TEXT)
+  it.each([
+    [2, 'B-03', true],
+    [5, 'A-02', false],
+  ])('회차 %i의 %s에는 식별 불가·제외 목록이 없고, 위치 미반영 안내는 검토 중(%s)에만 있다', async (sessionId, code, reviewing) => {
+    const { shelf } = await load(sessionId, code)
+    const html = page(sessionId, shelf.id)
+    expect(textOf(html)).not.toContain('식별 불가')
+    expect(textOf(html)).not.toContain('검토자')
+    expect(textOf(html).includes(PENDING_LOCATION_TEXT)).toBe(reviewing)
     expect(buttonsOf(html)).not.toContain('수정')
     expect(buttonsOf(html)).not.toContain('검토 취소')
   })
@@ -343,7 +346,7 @@ describe('검토 조치 시트', () => {
   })
 
   it('특수 상태 도서는 확인하기 전에는 저장할 수 없다', async () => {
-    const special = getScanStore().searchBooks({ keyword: '대출 중인' }).content[0]
+    const special = getScanStore().searchBooks('대출 중인', 0, 20).content[0]
     await client.fetchQuery(bookQueryOptions(special.id))
     const review = (await booksOf(3, 'C-03')).books!.find((b) => b.review)!.review!
     const { show } = await sheet({
@@ -386,16 +389,27 @@ describe('검토 조치 시트', () => {
 
 describe('오배치 조치 시트', () => {
   const noop = () => {}
-  async function misplaced(change: (book: ShelfBook) => ShelfBook = (b) => b) {
-    const book = change((await booksOf(2, 'B-01')).books!.find((b) => b.status === 'MISPLACED')!)
-    const target = { sessionId: 2, observationId: book.observationId, bookId: book.book!.bookId, reviewId: book.review?.reviewId ?? null }
+  async function misplaced(
+    change: (book: ShelfBook) => ShelfBook = (b) => b,
+    location: Parameters<typeof MisplacedSheet>[0]['location'] = { state: 'known', shelfCode: 'B-02' },
+  ) {
+    const model = await booksOf(2, 'B-01')
+    const book = change(model.books!.find((b) => b.status === 'MISPLACED')!)
+    const target = {
+      sessionId: 2,
+      shelfId: model.entry.shelfId,
+      observationId: book.observationId,
+      bookId: book.book!.bookId,
+      reviewId: book.review?.reviewId ?? null,
+    }
     const show = () =>
       render(
         createElement(MisplacedSheet, {
           sessionId: 2,
+          shelfId: target.shelfId,
           shelfCode: 'B-01',
           book,
-          location: { state: 'known' as const, shelfCode: 'B-02' },
+          location,
           access: state('editable'),
           onClose: noop,
           onEditReview: noop,
@@ -411,8 +425,8 @@ describe('오배치 조치 시트', () => {
   const radios = (html: string) => [...html.matchAll(/<input type="radio"[^>]*>/g)].map((m) => m[0])
 
   it('배치 정보 아래의 조치 결과를 고르기 전에는 완료할 수 없고, 고르지 않은 채가 미조치다', async () => {
-    const { book, target, show } = await misplaced()
-    await client.fetchQuery(misplacedActionQueryOptions(target))
+    const { book, show } = await misplaced()
+    await client.fetchQuery(misplacedActionsQueryOptions(2))
     const html = show()
     const text = textOf(html)
     expect(text).toContain(`도서 확인 및 조치 오배치 ${book.book!.title}`)
@@ -424,27 +438,47 @@ describe('오배치 조치 시트', () => {
     )
     expect(radios(html)).toHaveLength(1)
     expect(radios(html)[0]).not.toContain('checked')
-    for (const removed of ['검토 전', '조치 전', '찾지 못함', '조치 보류']) expect(text).not.toContain(removed)
+    for (const removed of ['조치 전', '찾지 못함', '조치 보류']) expect(text).not.toContain(removed)
     expect(text).toContain(MISPLACED_MOCK_TEXT)
+    expect(text).not.toContain(NO_EXPECTED_SHELF_TEXT)
     expect(saveDisabled(html)).toBe(true)
     // 화면을 보기만 해서는 기록이 생기지 않는다.
-    await expect(getMisplacedAction(target)).resolves.toBeNull()
+    await expect(getMisplacedActions(2)).resolves.toEqual([])
   })
 
-  it('저장한 선택과 메모를 이어 보이고, 분석 결과·도서 위치·확정 조건은 바꾸지 않는다', async () => {
-    const { target, show } = await misplaced()
+  it('저장한 기록에는 조치자와 정상 배치 서가가 있고, 분석 결과·도서 위치·확정 조건은 바꾸지 않는다', async () => {
+    const { target } = await misplaced()
     const before = JSON.stringify(getScanStore().snapshot())
     await saveMisplacedAction(target, { result: 'MOVED', memo: ' 옮김 ' })
     expect(JSON.stringify(getScanStore().snapshot())).toBe(before)
+    await expect(getMisplacedActions(2)).resolves.toEqual([
+      expect.objectContaining({
+        ...target,
+        result: 'MOVED',
+        memo: '옮김',
+        decidedByName: '김사서',
+        expectedShelfCode: getScanStore().getBook(target.bookId).expectedShelf!.shelfCode,
+      }),
+    ])
+    await expect(getMisplacedActions(3)).resolves.toEqual([])
+  })
 
-    await client.fetchQuery(misplacedActionQueryOptions(target))
-    const html = show()
-    expect(radios(html)[0]).toContain('checked=""')
-    expect(textOf(html)).toContain(`저장한 조치: ${MISPLACED_CHOICE.label}`)
-    expect(html).toMatch(/<textarea[^>]*>옮김<\/textarea>/)
-    expect(saveDisabled(html)).toBe(true)
-    // 다른 도서(관측)에는 이 선택과 메모가 없다.
-    await expect(getMisplacedAction({ ...target, observationId: target.observationId + 1 })).resolves.toBeNull()
+  it.each<[string, Parameters<typeof MisplacedSheet>[0]['location'], boolean]>([
+    ['미지정', { state: 'unset' }, true],
+    ['확인 실패', { state: 'failed', busy: false, retry: () => {} }, true],
+    ['확인 중', { state: 'loading' }, false],
+  ])('정상 배치 서가가 %s이면 완료할 수 없다', async (_label, location, explains) => {
+    const { show } = await misplaced(undefined, location)
+    await client.fetchQuery(misplacedActionsQueryOptions(2))
+    expect(textOf(show()).includes(NO_EXPECTED_SHELF_TEXT)).toBe(explains)
+    expect(saveDisabled(show())).toBe(true)
+  })
+
+  it('정상 배치 서가가 없는 도서의 이동 완료는 Mock도 저장하지 않는다', async () => {
+    const bookId = getScanStore().snapshot().books.find((b) => b.expectedShelfId === null)!.id
+    const target = { sessionId: 3, shelfId: 2, observationId: 183, bookId, reviewId: 1 }
+    await expect(saveMisplacedAction(target, { result: 'MOVED', memo: null })).rejects.toThrow(NO_EXPECTED_SHELF_TEXT)
+    await expect(getMisplacedActions(3)).resolves.toEqual([])
   })
 
   it('사서 확정으로 오배치가 된 도서에는 검토 기록과 수정·취소가 있다', async () => {
@@ -467,10 +501,9 @@ describe('오배치 조치 시트', () => {
     const html = show()
     expect(textOf(html)).toContain(MISPLACED_UNSUPPORTED_TEXT)
     expect(textOf(html)).not.toContain(MISPLACED_MOCK_TEXT)
-    expect(textOf(html)).not.toContain('저장한 조치')
     expect(saveDisabled(html)).toBe(true)
     await expect(saveMisplacedAction(target, { result: 'MOVED', memo: null })).rejects.toThrow('지원되지 않습니다')
-    await expect(getMisplacedAction(target)).resolves.toBeNull()
+    await expect(getMisplacedActions(2)).resolves.toEqual([])
     vi.unstubAllEnvs()
   })
 })

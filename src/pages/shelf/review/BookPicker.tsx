@@ -70,7 +70,7 @@ export default function BookPicker({
   onSelect,
 }: BookPickerProps) {
   const detail = useObservationDetail(sessionId, observation.observationId)
-  const search = useBookSearch({ keyword }, { enabled: keyword !== '' })
+  const search = useBookSearch(keyword, { enabled: keyword !== '' })
   const matched = observation.matchedBook
   const candidates = detail.data?.candidates.filter((candidate) => candidate.book.bookId !== matched?.bookId) ?? []
   const results = uniqueBy(search.data?.pages.flatMap((page) => page.content) ?? [], (book) => book.id)
@@ -166,7 +166,7 @@ export default function BookPicker({
                 title={book.title}
                 lines={[
                   [book.author, book.publisher].filter(Boolean).join(' · ') || '저자·출판사 정보 없음',
-                  `청구기호 ${book.callNumberRaw} · 등록번호 ${book.registrationNo}`,
+                  `청구기호 ${book.callNumberRaw ?? '미등록'} · 등록번호 ${book.registrationNo}`,
                   `현재 서가 ${book.currentShelf?.shelfCode ?? '미지정'}`,
                 ]}
                 states={specialStates(book)}

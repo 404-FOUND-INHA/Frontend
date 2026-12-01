@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ERROR_CODE, isApiError } from '@/api/ApiError'
+import { getMockEvaluationDetail } from '@/mocks/disposal/evaluationDetail'
 import type { ConditionReportCreateRequest } from '@/types/conditionReport'
 import { createSeedData, SEED_SESSION_IDS } from './seed'
 import { createScanStore, type ScanStore } from './store'
@@ -172,28 +173,27 @@ describe('오손 기록', () => {
 })
 
 describe('도서 검색·상세', () => {
-  it('서명·저자·출판사·ISBN·등록번호·청구기호를 대소문자 없이 찾고, 서명 순으로 나눈다', () => {
+  it('서명·등록번호·청구기호를 대소문자 없이 찾고 상태와 대출 상태를 함께 돌려준다', () => {
     const store = storeOf()
     const book = store.getBook(1)
-    for (const keyword of [book.title, book.author!, book.publisher!, book.isbn!, book.registrationNo.toLowerCase(), book.callNumberRaw]) {
-      const found = store.searchBooks({ keyword, size: 100 })
-      expect(found.totalElements, keyword).toBeGreaterThan(0)
+    for (const keyword of [book.title, book.registrationNo.toLowerCase(), book.callNumberRaw!]) {
+      expect(store.searchBooks(keyword, 0, 20).totalElements, keyword).toBeGreaterThan(0)
     }
-    expect(store.searchBooks({ keyword: book.registrationNo }).content.map((b) => b.id)).toEqual([1])
-    const page = store.searchBooks({ size: 500, page: -1 })
-    expect([page.page, page.size]).toEqual([0, 100])
-    const titles = page.content.map((b) => b.title)
-    expect(titles).toEqual([...titles].sort())
+    expect(store.searchBooks(book.registrationNo, 0, 20).content).toMatchObject([
+      { id: 1, lifecycleStatus: book.lifecycleStatus, loanStatus: book.loanStatus },
+    ])
+    const page = store.searchBooks('', 1, 20)
+    expect([page.page, page.size, page.content.length]).toEqual([1, 20, 20])
   })
 
-  it('상태·대출·현재 서가·분류 조건을 함께 적용한다', () => {
+  it('상세는 정상 배치 서가와 복본 정보를 담고, 없는 도서는 BOOK_001이다', () => {
     const store = storeOf()
-    const disposed = store.searchBooks({ lifecycleStatus: 'DISPOSED', size: 100 }).content
-    expect(disposed.length).toBeGreaterThan(0)
-    expect(disposed.every((b) => b.lifecycleStatus === 'DISPOSED')).toBe(true)
-    const shelfId = store.getBook(1).currentShelf!.id
-    expect(store.searchBooks({ shelfId, size: 100 }).content.every((b) => b.currentShelf?.id === shelfId)).toBe(true)
-    expect(store.searchBooks({ classificationNo: '없는분류' }).totalElements).toBe(0)
+    const stored = store.snapshot().books.find((b) => b.id === 1)!
+    expect(store.getBook(1)).toMatchObject({
+      copyNumber: stored.copyNumber,
+      bookWidthCm: stored.widthCm,
+      expectedShelf: { id: stored.expectedShelfId },
+    })
     expect(failure(() => store.getBook(999_999))).toEqual([404, ERROR_CODE.BOOK_NOT_FOUND])
   })
 })
@@ -205,7 +205,7 @@ describe('평가 근거 상세', () => {
   it('저장된 종합 점수·판정을 그대로 쓰고, 평가축 다섯 개를 주체별로 담는다', () => {
     const store = storeOf()
     const e = find(store, 'DISPOSAL_REVIEW')
-    const detail = store.getEvaluationDetail(COMPLETED_LATEST, e.bookId)
+    const detail = getMockEvaluationDetail(store.snapshot(), COMPLETED_LATEST, e.bookId)
 
     expect(detail.composite).toMatchObject({ evaluationId: e.id, finalScore: e.finalScore, candidateStatus: 'DISPOSAL_REVIEW' })
     expect(detail.axes.map((a) => [a.criterionType, a.evaluatorType])).toEqual([
@@ -223,12 +223,12 @@ describe('평가 근거 상세', () => {
 
   it('평가 불가: JEV가 없으면 JEV 축이 빠지고, 나중에 저장된 JEV는 종합 평가보다 늦다', () => {
     const store = storeOf()
-    const without = store.getEvaluationDetail(COMPLETED_LATEST, find(store, 'NOT_EVALUABLE', 222).bookId)
+    const without = getMockEvaluationDetail(store.snapshot(), COMPLETED_LATEST, find(store, 'NOT_EVALUABLE', 222).bookId)
     expect(without.jev).toBeNull()
     expect(without.composite.finalScore).toBeNull()
     expect(without.axes).toHaveLength(3)
 
-    const late = store.getEvaluationDetail(COMPLETED_LATEST, 293)
+    const late = getMockEvaluationDetail(store.snapshot(), COMPLETED_LATEST, 293)
     expect(late.composite.finalScore).toBeNull()
     expect(late.axes).toHaveLength(5)
     expect(late.jev!.evaluatedAt > late.composite.evaluatedAt).toBe(true)
@@ -236,7 +236,8 @@ describe('평가 근거 상세', () => {
 
   it('거절: 평가 결과 없음, 없는 회차', () => {
     const store = storeOf()
-    expect(failure(() => store.getEvaluationDetail(REVIEW_PARTIAL, 1))).toEqual([404, ERROR_CODE.EVALUATION_NOT_FOUND])
-    expect(failure(() => store.getEvaluationDetail(999, 1))).toEqual([404, ERROR_CODE.SCAN_SESSION_NOT_FOUND])
+    const data = store.snapshot()
+    expect(failure(() => getMockEvaluationDetail(data, REVIEW_PARTIAL, 1))).toEqual([404, ERROR_CODE.EVALUATION_NOT_FOUND])
+    expect(failure(() => getMockEvaluationDetail(data, 999, 1))).toEqual([404, ERROR_CODE.SCAN_SESSION_NOT_FOUND])
   })
 })

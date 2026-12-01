@@ -39,7 +39,7 @@ export function showsAnalysis(status: ScanSessionStatus): boolean {
   return status === 'REVIEW' || status === 'COMPLETED'
 }
 
-export const ANALYSIS_COUNT_UNIT = '건'
+export const ANALYSIS_COUNT_UNIT = '권'
 
 const CARDS: readonly { key: keyof AnalysisCounts; label: string }[] = [
   { key: 'total', label: '전체 관측' },

@@ -1,21 +1,15 @@
+import { ApiError, ERROR_CODE } from '@/api/ApiError'
+import type { MockData, MockEvaluation } from '@/mocks/scan/types'
+import type { EvaluationAxis, EvaluationDetailResponse } from '@/types/evaluation/detail'
 import { CRITERION_TYPES, type CriterionType } from '@/types/evaluation/settings'
-import type { EvaluationAxis, EvaluationDetailResponse } from '@/types/scan/evaluation'
-import { shelfInfo } from './evaluations'
-import type { MockBook, MockData, MockEvaluation } from './types'
+import { shelfInfo } from './decisionStore'
 
-// 평가 근거 상세의 고정 fixture. 평가를 실행하지 않는다. 저장된 종합 점수·판정은 그대로 쓰고, 평가축 점수와 근거 문장은
-// 화면 확인용으로 만든 값이다(실제 계산 결과가 아니다).
-// - 판정이 있는 도서: 종합 평가보다 먼저 저장된 JEV 결과가 있다.
-// - 평가 불가 도서: JEV 결과가 없어 JEV 축이 빠진다. LATE_JEV의 도서는 종합 평가 뒤에 JEV 결과가 저장됐다.
+// 도서 평가 상세(GET /api/scan-sessions/{sessionId}/books/{bookId}/evaluation)의 Mock.
+// 종합 결과는 시드에서 읽는다. 시드에는 평가축별 점수가 없어, axes와 jev는 화면 확인용으로 만든 시험 값이다(실제 계산
+// 결과가 아니다). 판정이 있는 도서는 종합 평가보다 먼저 저장된 JEV 결과가 있고, 평가 불가 도서는 JEV 축이 빠진다.
+// LATE_JEV의 도서는 종합 평가 뒤에 JEV 결과가 저장됐다.
 
 const JEV_AXES: readonly CriterionType[] = ['RARITY', 'CONTENT_VALIDITY']
-const AXIS_LABEL: Record<CriterionType, string> = {
-  DEMAND: '수요성',
-  RARITY: '희소성',
-  DUPLICATION: '중복성',
-  CONTENT_VALIDITY: '내용 유효성',
-  PHYSICAL_CONDITION: '물리적 상태',
-}
 /** 종합 점수에서의 차이. 기본 가중치로 합치면 0이라 종합 점수와 어긋나 보이지 않는다. */
 const OFFSET: Record<CriterionType, number> = {
   DEMAND: 4,
@@ -30,7 +24,6 @@ const LATE_JEV: readonly [number, number, string][] = [[5, 293, '2026-06-23T09:0
 const JEV_MODEL = 'jev-mock'
 
 const round2 = (value: number) => Math.round(value * 100) / 100
-const scoreOf = (type: CriterionType, base: number) => round2(Math.min(100, Math.max(0, base + OFFSET[type])))
 
 function jevOf(e: MockEvaluation): EvaluationDetailResponse['jev'] {
   const late = LATE_JEV.find(([sessionId, bookId]) => sessionId === e.sessionId && bookId === e.bookId)
@@ -40,7 +33,7 @@ function jevOf(e: MockEvaluation): EvaluationDetailResponse['jev'] {
 }
 
 function toAxis(type: CriterionType, e: MockEvaluation): EvaluationAxis {
-  const normalizedScore = scoreOf(type, e.finalScore ?? BASE_WITHOUT_SCORE)
+  const normalizedScore = round2(Math.min(100, Math.max(0, (e.finalScore ?? BASE_WITHOUT_SCORE) + OFFSET[type])))
   if (!JEV_AXES.includes(type)) {
     return {
       criterionType: type,
@@ -70,33 +63,34 @@ function toAxis(type: CriterionType, e: MockEvaluation): EvaluationAxis {
   }
 }
 
-function reasonOf(e: MockEvaluation): string {
-  if (e.finalScore === null) {
-    const missing = JEV_AXES.map((type) => AXIS_LABEL[type]).join(', ')
-    return `점수가 없는 평가축이 있어 종합 점수를 계산하지 않았습니다. 없는 평가축: ${missing} (평가 설정 ${e.profileVersion})`
-  }
-  const verdict = e.candidateStatus === 'DISPOSAL_REVIEW' ? '폐기 검토 후보입니다' : '보존합니다'
-  return [
-    `종합 점수 ${e.finalScore.toFixed(2)}점으로 ${verdict}. (평가 설정 ${e.profileVersion}, Mock 시험용 설명)`,
-    ...CRITERION_TYPES.map((type) => `- ${AXIS_LABEL[type]} ${scoreOf(type, e.finalScore as number).toFixed(2)}점`),
-  ].join('\n')
+function notFound(code: string, message: string): ApiError {
+  return new ApiError(404, { code, message, errors: [] })
 }
 
-/** 저장된 종합 평가 한 건의 상세. 도서 정보와 서가는 현재 원장의 값이다. */
-export function buildEvaluationDetail(
-  data: MockData,
-  evaluation: MockEvaluation,
-  book: MockBook,
-  author: string | null,
-): EvaluationDetailResponse {
+const plain = (score: number) => score.toFixed(2)
+
+function reasonOf(finalScore: number | null, candidate: boolean, profileVersion: string): string {
+  if (finalScore === null) return `점수가 없는 평가축이 있어 종합 점수를 계산하지 않았습니다. (평가 설정 ${profileVersion})`
+  return `종합 점수 ${plain(finalScore)}점으로 ${candidate ? '폐기 검토 후보입니다.' : '보존합니다.'} (평가 설정 ${profileVersion})`
+}
+
+export function getMockEvaluationDetail(data: MockData, sessionId: number, bookId: number): EvaluationDetailResponse {
+  if (!data.sessions.some((s) => s.id === sessionId)) {
+    throw notFound(ERROR_CODE.SCAN_SESSION_NOT_FOUND, '장서점검 회차를 찾을 수 없습니다.')
+  }
+  const evaluation = data.evaluations.find((e) => e.sessionId === sessionId && e.bookId === bookId)
+  const book = data.books.find((b) => b.id === bookId)
+  if (!evaluation || !book) {
+    throw notFound(ERROR_CODE.EVALUATION_NOT_FOUND, '종합 평가 결과를 찾을 수 없습니다. 종합 평가를 먼저 실행해 주세요.')
+  }
   const jev = jevOf(evaluation)
   return {
-    sessionId: evaluation.sessionId,
+    sessionId,
     book: {
       bookId: book.id,
       registrationNo: book.registrationNo,
       title: book.title,
-      author,
+      author: null,
       callNumber: book.callNumber,
       lifecycleStatus: book.lifecycleStatus,
       loanStatus: book.loanStatus,
@@ -107,7 +101,7 @@ export function buildEvaluationDetail(
       finalScore: evaluation.finalScore,
       candidateStatus: evaluation.candidateStatus,
       profileVersion: evaluation.profileVersion,
-      reason: reasonOf(evaluation),
+      reason: reasonOf(evaluation.finalScore, evaluation.candidateStatus === 'DISPOSAL_REVIEW', evaluation.profileVersion),
       evaluatedAt: evaluation.evaluatedAt,
     },
     jev,

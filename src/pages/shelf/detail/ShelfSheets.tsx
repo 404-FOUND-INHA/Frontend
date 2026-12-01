@@ -128,6 +128,7 @@ export function BookInfoCard({ book, context, onClose, children, ...step }: Book
       head={
         <>
           {view.statusLabel && <span className={`shelf-pill shelf-pill--${book.status}`}>{view.statusLabel}</span>}
+          {book.resolution && <span className="shelf-order">조치 완료</span>}
           {view.disposalCandidate && <span className="shelf-pill shelf-pill--disposal">{MARKER_LABEL.disposal}</span>}
         </>
       }

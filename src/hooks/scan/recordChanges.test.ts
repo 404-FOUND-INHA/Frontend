@@ -11,6 +11,7 @@ import {
   useCreateConditionReport,
 } from '@/hooks/book/useConditionReports'
 import { bookKeys } from '@/hooks/book/queryKeys'
+import { disposalKeys } from '@/hooks/disposal/useDisposalDecisions'
 import { queryClient as appQueryClient } from '@/lib/queryClient'
 import { fail, fakeAdapter, ok, type FakeReply, type RecordedRequest } from '@/test/fakeAdapter'
 import { memoryStorage } from '@/test/memoryStorage'
@@ -252,7 +253,7 @@ describe('캐시 갱신', () => {
     analysis: scanKeys.analysis(SESSION),
     missing: scanKeys.allMissingCandidates(SESSION),
     disposal: scanKeys.disposalCandidates(SESSION),
-    evaluation: scanKeys.evaluationDetail(SESSION, 3),
+    evaluation: disposalKeys.bookEvaluation(SESSION, 3),
     book: bookKeys.detail(3),
     reports: bookKeys.conditionReports(3),
     otherReports: bookKeys.conditionReports(8),

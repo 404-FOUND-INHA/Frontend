@@ -1,11 +1,14 @@
+import { Link } from 'react-router-dom'
+import { ChevronRightIcon } from '@/components/common/icons'
 import { useDisposalDecisions } from '@/hooks/disposal/useDisposalDecisions'
-import { toDisplayDate } from '@/pages/scan/scanListView'
+import DisposedBookItem from './DisposedBookItem'
+import { disposedListPath } from './disposedPaths'
 
 /** 홈에 보여 줄 최근 폐기 확정 도서 수 */
 export const DISPOSED_PREVIEW_SIZE = 5
 
 /** 자료실에서 사서가 "폐기 대상으로 선정"한 도서(폐기 확정)의 최근 목록과 전체 권수 */
-export default function DisposedBooksCard({ zone, roomName }: { zone: string; roomName: string }) {
+export default function DisposedBooksCard({ zone, roomName }: { zone: string; roomName?: string }) {
   const query = useDisposalDecisions({ decision: 'DISPOSE', zone, size: DISPOSED_PREVIEW_SIZE }, { staleTime: 0 })
   const total = query.data?.totalElements
 
@@ -17,7 +20,7 @@ export default function DisposedBooksCard({ zone, roomName }: { zone: string; ro
         </h3>
         <span className="home-card-meta">{total === undefined ? '' : `총 ${total}권`}</span>
       </div>
-      <p className="home-card-room">{roomName}</p>
+      {roomName && <p className="home-card-room">{roomName}</p>}
       <p className="home-card-sub">폐기 검토 후보 중 사서가 폐기 대상으로 선정한 도서</p>
 
       {query.isPending ? (
@@ -35,24 +38,7 @@ export default function DisposedBooksCard({ zone, roomName }: { zone: string; ro
         <>
           <ul className="home-disposed">
             {query.data.content.map((item) => (
-              <li key={item.decisionId} className="home-disposed-item">
-                <div className="home-disposed-main">
-                  <p className="home-disposed-title">{item.title}</p>
-                  <p className="home-disposed-meta">
-                    {item.callNumber}
-                    <span aria-hidden="true"> · </span>
-                    {item.shelf ? `${item.shelf.shelfCode} 서가` : '서가 미지정'}
-                  </p>
-                </div>
-                <div className="home-disposed-side">
-                  {item.finalScore !== null && (
-                    <span className="home-disposed-score" aria-label={`폐기 점수 ${item.finalScore}점`}>
-                      {item.finalScore}점
-                    </span>
-                  )}
-                  <span className="home-disposed-date">{toDisplayDate(item.decidedAt) ?? '-'} 확정</span>
-                </div>
-              </li>
+              <DisposedBookItem key={item.decisionId} item={item} />
             ))}
           </ul>
           {total !== undefined && total > query.data.content.length && (
@@ -60,6 +46,11 @@ export default function DisposedBooksCard({ zone, roomName }: { zone: string; ro
           )}
         </>
       )}
+      {/* 상세보기는 모든 자료실의 폐기 확정 도서를 보여 준다. 이 자료실에 없어도 다른 자료실을 볼 수 있게 항상 둔다. */}
+      <Link to={disposedListPath()} className="home-more">
+        상세보기
+        <ChevronRightIcon size={16} />
+      </Link>
     </section>
   )
 }

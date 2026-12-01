@@ -1,5 +1,5 @@
 import { useBook } from '@/hooks/book/useBooks'
-import type { BookResponse } from '@/types/book'
+import type { BookDetail } from '@/types/book'
 import type { MatchedBook } from '@/types/scan/analysis'
 import type { ShelfBook } from '../detail/shelfDetailModel'
 
@@ -12,11 +12,11 @@ export type ShelfLocation =
   | { state: 'loading' }
   | { state: 'failed'; busy: boolean; retry: () => void }
 
-const matchedBookOf = (book: BookResponse): MatchedBook => ({
+const matchedBookOf = (book: BookDetail): MatchedBook => ({
   bookId: book.id,
   registrationNo: book.registrationNo,
   title: book.title,
-  callNumber: book.callNumberRaw,
+  callNumber: book.callNumberRaw ?? '',
   copyNumber: book.copyNumber,
   lifecycleStatus: book.lifecycleStatus,
   expectedShelfId: book.expectedShelf?.id ?? null,

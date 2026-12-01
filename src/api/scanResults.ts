@@ -3,7 +3,6 @@ import { getScanStore } from '@/mocks/scan/store'
 import type { PageResponse } from '@/types/scan/api'
 import type {
   DisposalCandidateListParams,
-  EvaluationDetailResponse,
   EvaluationListResponse,
   ShelfCandidatesResponse,
 } from '@/types/scan/evaluation'
@@ -16,7 +15,7 @@ import { request } from './client'
 import { simulateLatency, type SendCheck } from './scanSessions'
 import { withSendCheck } from './sendCheck'
 
-// 최종 점검 결과(소재불명 후보와 확인 저장, 폐기 검토 후보, 평가 근거 상세) 데이터 접근 계층. scanSessions.ts와 같은 규칙을 따른다: http 모드면
+// 최종 점검 결과(소재불명 후보와 확인 저장, 폐기 검토 후보) 데이터 접근 계층. scanSessions.ts와 같은 규칙을 따른다: http 모드면
 // Backend를, mock 모드면 Mock 저장소를 쓰고, 반환 타입은 실제 API의 data와 같으며, 실패해도 Mock으로 대체하지 않는다.
 
 /** GET /api/scan-sessions/{sessionId}/missing-candidates */
@@ -53,16 +52,6 @@ export async function getDisposalCandidatesByShelf(sessionId: number): Promise<S
   }
   await simulateLatency()
   return getScanStore().getDisposalCandidatesByShelf(sessionId)
-}
-
-/** GET /api/scan-sessions/{sessionId}/books/{bookId}/evaluation */
-export async function getEvaluationDetail(sessionId: number, bookId: number): Promise<EvaluationDetailResponse> {
-  if (apiMode() === 'http') {
-    const url = `/api/scan-sessions/${sessionId}/books/${bookId}/evaluation`
-    return request<EvaluationDetailResponse>({ method: 'GET', url })
-  }
-  await simulateLatency()
-  return getScanStore().getEvaluationDetail(sessionId, bookId)
 }
 
 /** PUT /api/missing-candidates/{candidateId}/review. beforeSend는 http 모드에서만 쓴다. */

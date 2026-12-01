@@ -6,6 +6,7 @@ import { useDisposalCandidatesByShelf } from '@/hooks/scan/useDisposalCandidates
 import { useScanAnalysis } from '@/hooks/scan/useScanAnalysis'
 import { useShelves } from '@/hooks/scan/useShelves'
 import type { ScanSessionResponse } from '@/types/scan/api'
+import { useMisplacedActions } from './actions/misplaced/useMisplacedAction'
 import { NOT_PRODUCED, toSource, type ShelfMapEntry, type Source } from './shelfMapModel'
 
 // 한 자료실과 기준 회차의 서가 점검 현황 조회. 배치도와 서가 상세가 같은 조회와 같은 정책을 쓴다.
@@ -61,6 +62,7 @@ export function useShelfRoundData(zone: string, basis: MapBasis, problems: reado
   const shelvesQuery = useShelves({ zone, includeInactive: true })
   const analysisQuery = useScanAnalysis(session?.id ?? Number.NaN)
   const reviewsQuery = useAllScanReviews(session?.id ?? Number.NaN)
+  const moved = useMisplacedActions(session?.id ?? Number.NaN)
   const missingQuery = useAllMissingCandidates(completedId)
   const disposalQuery = useDisposalCandidatesByShelf(completedId)
   const evaluationQuery = useDisposalCandidates(completedId)
@@ -129,6 +131,7 @@ export function useShelfRoundData(zone: string, basis: MapBasis, problems: reado
     missing,
     disposal,
     evaluation,
+    moved,
     failures,
     retryFailed,
     refetchNormalSources,

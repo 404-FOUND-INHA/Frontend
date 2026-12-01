@@ -322,7 +322,7 @@ export default function ReviewSheet({
                   <div className="action-book">
                     <div className="action-book-head">
                       <h4>{book.data.title}</h4>
-                      <p>{book.data.callNumberRaw}</p>
+                      <p>{book.data.callNumberRaw ?? '청구기호 미등록'}</p>
                     </div>
                   </div>
                   <ActionRows

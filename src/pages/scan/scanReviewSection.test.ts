@@ -249,7 +249,7 @@ describe('확정 진행과 결과', () => {
     expect(confirmButton(html)).toBeUndefined()
     expect(button(html, '확정 중…')).toBeUndefined()
     expect(text).toContain('자동 분석 결과')
-    expect(text).toContain('전체 관측 96 건')
+    expect(text).toContain('전체 관측 96 권')
     expect(text).toContain('7 / 7건')
     expect(html).toContain('href="/scan/3/shelf-map"')
   })

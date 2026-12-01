@@ -1,30 +1,11 @@
-import type { BookSearchParams } from '@/types/book'
-
-export const BOOK_SEARCH_PAGE_SIZE = 20
-
-/** 검색 조건. 공백 문자열은 조건이 없는 것으로 보고 앞뒤 공백은 지운다. 페이지 번호는 무한 조회가 정해 키에 넣지 않는다. */
-export function normalizeBookSearchParams({
-  keyword,
-  lifecycleStatus,
-  loanStatus,
-  shelfId,
-  classificationNo,
-  size = BOOK_SEARCH_PAGE_SIZE,
-}: Omit<BookSearchParams, 'page'> = {}) {
-  return {
-    keyword: keyword?.trim() || undefined,
-    lifecycleStatus,
-    loanStatus,
-    shelfId,
-    classificationNo: classificationNo?.trim() || undefined,
-    size,
-  }
-}
-
 export const bookKeys = {
   /** 도서 원장에 딸린 모든 조회 (무효화용) */
   all: () => ['books'] as const,
-  search: (params?: Omit<BookSearchParams, 'page'>) => ['books', 'search', normalizeBookSearchParams(params)] as const,
+  /**
+   * 더보기로 이어 받는 검색. 검색 대화상자의 쪽 단위 조회(['books', 'search', 검색어, 쪽])와 받는 모양이 달라 쪽 자리를
+   * 'infinite'로 구분한다. 상세 키는 도서 상세 화면과 같다.
+   */
+  search: (keyword: string) => ['books', 'search', keyword.trim(), 'infinite'] as const,
   detail: (bookId: number) => ['books', 'detail', bookId] as const,
   allConditionReports: () => ['books', 'conditionReports'] as const,
   conditionReports: (bookId: number) => ['books', 'conditionReports', bookId] as const,

@@ -1,6 +1,6 @@
 import { ApiError, ERROR_CODE } from '@/api/ApiError'
 import { SCAN_SESSION_HAS_DEPENDENT_RESULTS_CODE, SCAN_SESSION_NOT_DELETABLE_CODE } from '@/api/scanSessionCodes'
-import type { BookResponse, BookSearchParams, BookSummaryResponse } from '@/types/book'
+import type { BookDetail, BookSummary } from '@/types/book'
 import type { ConditionReportCreateRequest, ConditionReportResponse } from '@/types/conditionReport'
 import type { ObservationDetailResponse, ScanAnalysisResponse, ShelfObservationsResponse } from '@/types/scan/analysis'
 import type {
@@ -15,7 +15,6 @@ import type {
 } from '@/types/scan/api'
 import type {
   DisposalCandidateListParams,
-  EvaluationDetailResponse,
   EvaluationListResponse,
   ShelfCandidatesResponse,
 } from '@/types/scan/evaluation'
@@ -33,12 +32,10 @@ import type {
   ReviewRequest,
   ReviewResult,
 } from '@/types/scan/review'
-import type { ShelfListParams, ShelfResponse } from '@/types/scan/shelf'
+import type { FloorChange, MapRoom, ShelfFloor, ShelfListParams, ShelfPlacement, ShelfResponse } from '@/types/scan/shelf'
 import { isValidIsoDate } from '@/utils/calendarDate'
 import { seoulDate, seoulDateTime, seoulDateTimeWithMillis } from '@/utils/seoulTime'
 import { buildAnalysis, buildObservationDetail, buildShelfObservations } from './analysis'
-import { bibliographyOf, buildBook, buildBookSearch } from './books'
-import { buildEvaluationDetail } from './evaluationDetail'
 import { buildDisposalCandidates, buildDisposalCandidatesByShelf } from './evaluations'
 import { applyFinalization, planFinalization } from './finalize'
 import { buildMissingCandidatePage, toResponse as missingResponse } from './missingCandidates'
@@ -46,7 +43,7 @@ import { buildReviewList, reviewResult, reviewSummaryOf } from './review'
 import { createSeedData } from './seed'
 import { SEED_LIBRARIAN } from './seedReview'
 import { buildShelf, buildShelves } from './shelves'
-import type { MockConditionReport, MockData, MockReview, MockSession } from './types'
+import type { MockBook, MockConditionReport, MockData, MockReview, MockSession } from './types'
 
 // 메모리 단일 원본. 목록·상세·자료실·서가·분석 결과·사서 검토·도서·평가 상세·오손 기록 응답은 모두 이 데이터에서 읽을 때 파생한다. 새로고침하면 시드로 초기화된다.
 // Backend ScanSessionService, ObservationQueryService, ReviewService(조회), ScanFinalizationService,
@@ -77,11 +74,11 @@ const MAX_REVIEW_COMMENT_LENGTH = 1000
 const MAX_MISSING_NOTE_LENGTH = 1000
 const MAX_CONDITION_NOTE_LENGTH = 2000
 const MAX_IMAGE_URL_LENGTH = 500
+/** Mock 도서의 등록·수정 시각. 도서 원장에는 시각이 없다. */
+const MOCK_BOOK_RECORDED_AT = '2025-01-01T00:00:00'
 const REVIEW_ACTIONS: readonly ReviewAction[] = ['IDENTIFY_BOOK', 'MARK_UNIDENTIFIED', 'EXCLUDE']
 const CONDITION_TYPES = ['STAIN', 'TORN', 'WATER_DAMAGE', 'BINDING_DAMAGE'] as const
 const CONDITION_SEVERITIES = ['LOW', 'MEDIUM', 'HIGH'] as const
-const LIFECYCLE_STATUSES = ['NORMAL', 'MISSING', 'DAMAGED', 'DISPOSED'] as const
-const LOAN_STATUSES = ['AVAILABLE', 'ON_LOAN', 'RESERVED', 'LOST'] as const
 
 // ErrorCode 기본 메시지 (Backend ErrorCode)
 const MESSAGE = {
@@ -120,6 +117,16 @@ export interface ScanStore {
   getDisposalCandidates(sessionId: number, params?: DisposalCandidateListParams): EvaluationListResponse
   /** 회차의 폐기 검토 후보를 조회 시점의 현재 서가로 묶은 전체 목록. */
   getDisposalCandidatesByShelf(sessionId: number): ShelfCandidatesResponse
+  searchBooks(keyword: string, page: number, size: number): PageResponse<BookSummary>
+  getBook(id: number): BookDetail
+  listFloors(): ShelfFloor[]
+  listMapRooms(): MapRoom[]
+  registerFloor(zone: string, floorNo: number, changes?: FloorChange[]): ShelfFloor
+  updateFloor(floor: ShelfFloor, zone: string, floorNo: number): ShelfFloor
+  deleteFloor(floor: ShelfFloor): void
+  saveFloor(floor: ShelfFloor, changes: FloorChange[], room?: Pick<ShelfFloor, 'zone' | 'floorNo'>): ShelfFloor
+  createShelf(code: string, placement: ShelfPlacement): ShelfResponse
+  placeShelf(id: number, placement: ShelfPlacement): ShelfResponse
   getShelves(params?: ShelfListParams): ShelfResponse[]
   getShelf(shelfId: number): ShelfResponse
   /** 검토를 마친 REVIEW 회차를 확정한다. 실패하면 아무것도 바뀌지 않는다. */
@@ -131,10 +138,6 @@ export interface ScanStore {
   deleteReview(sessionId: number, observationId: number): void
   /** 소재불명 후보의 확인 결과를 덮어쓴다. 회차 상태 제한은 없고 도서는 바꾸지 않는다. */
   recordMissingCandidate(candidateId: number, request: MissingCandidateReviewRequest): MissingCandidateResponse
-  searchBooks(params?: BookSearchParams): PageResponse<BookSummaryResponse>
-  getBook(bookId: number): BookResponse
-  /** 저장된 종합 평가의 상세(고정 fixture). 평가 결과가 없으면 EVAL_006 */
-  getEvaluationDetail(sessionId: number, bookId: number): EvaluationDetailResponse
   getConditionReports(bookId: number): ConditionReportResponse[]
   /** 같은 내용을 다시 보내면 기록이 하나 더 생긴다. 도서의 상태는 바꾸지 않는다. */
   createConditionReport(bookId: number, request: ConditionReportCreateRequest): ConditionReportResponse
@@ -189,6 +192,24 @@ function validateRequiredText(field: string, value: unknown, maxLength: number):
 export function createScanStore(initial: MockData, options: ScanStoreOptions = {}): ScanStore {
   const now = options.now ?? Date.now
   const data = structuredClone(initial)
+  const floors: ShelfFloor[] = []
+  let nextFloorId = 1
+  function requireFloor(floor: ShelfFloor) {
+    const stored = floors.find((f) => f.id === floor.id)
+    if (!stored) throw fail(404, 'FLOOR_002', '등록된 자료실을 찾을 수 없습니다.')
+    if (stored.revision !== floor.revision) throw fail(409, 'COMMON_006', '자료실 정보가 변경되었습니다.')
+    return stored
+  }
+  function ensureFloor(zone: string, floorNo: number) {
+    const existing = floors.find((f) => f.zone === zone && f.floorNo === floorNo)
+    if (existing) return existing
+    const floor = { id: nextFloorId++, zone, floorNo, revision: 0 }
+    floors.push(floor)
+    return floor
+  }
+  for (const shelf of data.shelves) {
+    if (shelf.zone && shelf.floorNo !== null) ensureFloor(shelf.zone, shelf.floorNo)
+  }
   let nextSessionId = data.sessions.reduce((max, s) => Math.max(max, s.id), 0) + 1
   let nextReviewId = data.reviews.reduce((max, r) => Math.max(max, r.id), 0) + 1
   let nextReportId = (data.conditionReports ?? []).reduce((max, r) => Math.max(max, r.id), 0) + 1
@@ -229,6 +250,19 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
       startedAt: session.startedAt,
       finalizedAt: session.finalizedAt,
       createdAt: session.createdAt,
+    }
+  }
+
+  function shelfRef(id: number | null) {
+    const shelf = data.shelves.find((s) => s.id === id)
+    return shelf ? { id: shelf.id, shelfCode: shelf.shelfCode } : null
+  }
+
+  function bookSummary(book: MockBook): BookSummary {
+    return {
+      id: book.id, title: book.title, registrationNo: book.registrationNo, callNumberRaw: book.callNumber,
+      currentShelf: shelfRef(book.currentShelfId), author: null, publisher: null, publishedYear: null, isbn: null,
+      lifecycleStatus: book.lifecycleStatus, loanStatus: book.loanStatus,
     }
   }
 
@@ -358,28 +392,6 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
       }
       data.missingCandidates = data.missingCandidates.map((c) => (c.id === candidateId ? recorded : c))
       return missingResponse(data, recorded)
-    },
-
-    searchBooks(params = {}) {
-      const { lifecycleStatus, loanStatus, shelfId } = params
-      const requested = requirePageParams(params)
-      if (lifecycleStatus !== undefined && !LIFECYCLE_STATUSES.includes(lifecycleStatus)) throw invalidInput()
-      if (loanStatus !== undefined && !LOAN_STATUSES.includes(loanStatus)) throw invalidInput()
-      if (shelfId !== undefined && !Number.isSafeInteger(shelfId)) throw invalidInput()
-      // 범위를 벗어난 page, size는 Backend처럼 보정한다.
-      return buildBookSearch(data, params, clampPage(requested))
-    },
-
-    getBook(bookId) {
-      return buildBook(data, requireBook(bookId))
-    },
-
-    getEvaluationDetail(sessionId, bookId) {
-      requireQueryTarget(sessionId, bookId)
-      const evaluation = data.evaluations.find((e) => e.sessionId === sessionId && e.bookId === bookId)
-      if (!evaluation) throw fail(404, ERROR_CODE.EVALUATION_NOT_FOUND, MESSAGE.EVALUATION_NOT_FOUND)
-      const book = requireBook(bookId)
-      return buildEvaluationDetail(data, evaluation, book, bibliographyOf(book).author)
     },
 
     getConditionReports(bookId) {
@@ -518,6 +530,133 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
       return buildDisposalCandidatesByShelf(data, sessionId)
     },
 
+    searchBooks(keyword, page, size) {
+      const term = keyword.trim().toLowerCase()
+      const matches = data.books
+        .filter((b) => [b.title, b.registrationNo, b.callNumber].some((v) => v.toLowerCase().includes(term)))
+        .sort((a, b) => a.title.localeCompare(b.title, 'ko') || a.id - b.id)
+      return {
+        content: matches.slice(page * size, (page + 1) * size).map(bookSummary),
+        page, size, totalElements: matches.length, totalPages: Math.ceil(matches.length / size),
+      }
+    },
+
+    getBook(id) {
+      const book = requireBook(id)
+      const [classificationNo, bookSymbol = ''] = book.callNumber.split(' ')
+      return {
+        ...bookSummary(book),
+        expectedShelf: shelfRef(book.expectedShelfId),
+        edition: null,
+        classificationNo,
+        bookSymbol,
+        copyNumber: book.copyNumber,
+        lastLoanDate: null,
+        totalLoanCount: 0,
+        bookWidthCm: book.widthCm,
+        importedAt: null,
+        createdAt: MOCK_BOOK_RECORDED_AT,
+        updatedAt: MOCK_BOOK_RECORDED_AT,
+      }
+    },
+
+    listFloors() {
+      return structuredClone(floors).sort((a, b) => a.zone.localeCompare(b.zone, 'ko') || a.floorNo - b.floorNo)
+    },
+    listMapRooms() {
+      const rooms = new Map<string, MapRoom>()
+      function add(zone: string, floorNo: number | null, id: number | null) {
+        const key = JSON.stringify([zone, floorNo])
+        if (!rooms.has(key)) rooms.set(key, { id, zone, floorNo, latestSessionId: null })
+        return rooms.get(key)!
+      }
+      for (const f of floors) add(f.zone, f.floorNo, f.id)
+      const byShelf = new Map(data.shelves.filter((s) => s.zone?.trim()).map((s) => [s.id, add(s.zone!, s.floorNo, null)]))
+      const sessions = new Map(data.sessions.filter((s) => s.status === 'COMPLETED').map((s) => [s.id, s]))
+      const compare = (a: number | null, b: number | null) =>
+        (sessions.get(b ?? -1)?.finalizedAt ?? '').localeCompare(sessions.get(a ?? -1)?.finalizedAt ?? '') || (b ?? -1) - (a ?? -1)
+      for (const { shelfId, sessionId } of data.sessionShelves) {
+        const room = byShelf.get(shelfId)
+        if (room && sessions.get(sessionId)?.zone === room.zone && compare(sessionId, room.latestSessionId) < 0) {
+          room.latestSessionId = sessionId
+        }
+      }
+      return [...rooms.values()].sort((a, b) => compare(a.latestSessionId, b.latestSessionId) ||
+        a.zone.localeCompare(b.zone, 'ko') || (a.floorNo ?? Infinity) - (b.floorNo ?? Infinity))
+    },
+    registerFloor(zone, floorNo, changes = []) {
+      if (floors.some((f) => f.zone === zone && f.floorNo === floorNo)) {
+        throw fail(409, 'FLOOR_001', '같은 층에 같은 이름의 자료실이 이미 있습니다.')
+      }
+      if (changes.some((change) => change.id !== null)) throw invalidInput()
+      const floor = ensureFloor(zone, floorNo)
+      try {
+        return changes.length ? this.saveFloor(floor, changes) : { ...floor }
+      } catch (error) {
+        floors.splice(floors.indexOf(floor), 1)
+        throw error
+      }
+    },
+    updateFloor(floor, zone, floorNo) {
+      const stored = requireFloor(floor)
+      if (floors.some((f) => f.id !== floor.id && f.zone === zone && f.floorNo === floorNo)) {
+        throw fail(409, 'FLOOR_001', '같은 층에 같은 이름의 자료실이 이미 있습니다.')
+      }
+      for (const shelf of data.shelves) {
+        if (shelf.zone === stored.zone && shelf.floorNo === stored.floorNo) Object.assign(shelf, { zone, floorNo })
+      }
+      Object.assign(stored, { zone, floorNo, revision: stored.revision + 1 })
+      return { ...stored }
+    },
+    deleteFloor(floor) {
+      const stored = requireFloor(floor)
+      for (const shelf of data.shelves) {
+        if (shelf.zone === stored.zone && shelf.floorNo === stored.floorNo) {
+          Object.assign(shelf, { zone: null, floorNo: null, mapX: null, mapY: null })
+        }
+      }
+      floors.splice(floors.indexOf(stored), 1)
+    },
+    saveFloor(floor, changes, room = floor) {
+      const stored = requireFloor(floor)
+      const codes = new Set<string>()
+      for (const change of changes) {
+        const code = change.shelfCode.trim()
+        const existing = data.shelves.find((s) => s.shelfCode === code)
+        if (!code || codes.has(code) || change.placement.zone !== room.zone || change.placement.floorNo !== room.floorNo) throw invalidInput()
+        codes.add(code)
+        if (change.id === null && existing) throw fail(409, 'SHELF_003', '이미 등록된 서가 코드입니다.')
+        if (change.id !== null && (!existing || existing.id !== change.id || existing.zone !== stored.zone || existing.floorNo !== stored.floorNo)) throw invalidInput()
+      }
+      if (room.zone !== stored.zone || room.floorNo !== stored.floorNo) {
+        this.updateFloor(floor, room.zone, room.floorNo)
+      } else {
+        stored.revision++
+      }
+      for (const change of changes) {
+        if (change.id === null) this.createShelf(change.shelfCode.trim(), change.placement)
+        else this.placeShelf(change.id, change.placement)
+      }
+      return { ...stored }
+    },
+    createShelf(code, placement) {
+      if (data.shelves.some((s) => s.shelfCode === code)) {
+        throw fail(409, 'SHELF_003', '이미 등록된 서가 코드입니다.')
+      }
+      const id = data.shelves.reduce((max, s) => Math.max(max, s.id), 0) + 1
+      ensureFloor(placement.zone, placement.floorNo)
+      data.shelves.push({ id, shelfCode: code, active: true, displayOrder: null, ...placement })
+      return buildShelf(data, id)!
+    },
+
+    placeShelf(id, placement) {
+      const shelf = data.shelves.find((s) => s.id === id)
+      if (!shelf) throw fail(404, ERROR_CODE.SHELF_NOT_FOUND, MESSAGE.SHELF_NOT_FOUND)
+      ensureFloor(placement.zone, placement.floorNo)
+      Object.assign(shelf, placement)
+      return buildShelf(data, id)!
+    },
+
     getShelves(params = {}) {
       if (params.includeInactive !== undefined && typeof params.includeInactive !== 'boolean') throw invalidInput()
       return buildShelves(data, params)
@@ -630,7 +769,7 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
 let current: ScanStore | null = null
 
 export function getScanStore(): ScanStore {
-  current ??= createScanStore(createSeedData())
+  current ??= createScanStore(createSeedData({ identifyAll: true }))
   return current
 }
 

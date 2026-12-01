@@ -117,3 +117,76 @@ describe('서가별 폐기 검토 후보', () => {
     expect(errorOf(() => store.getDisposalCandidatesByShelf(Number.NaN))).toEqual([400, ERROR_CODE.INVALID_INPUT])
   })
 })
+
+describe('서가 등록과 배치', () => {
+  const placement = { zone: '새 자료실', floorNo: 3, mapX: 60, mapY: 75, widthCm: 90, depthCm: 30, rotationDegree: 90 }
+
+  it('첫 서가 등록 후 자료실과 배치도에서 조회되며 동일 코드 재등록은 거부한다', () => {
+    const data = createSeedData()
+    const store = storeOf({ ...data, shelves: [], books: [] })
+    expect(store.getRooms()).toEqual([])
+    const shelf = store.createShelf('L-01', placement)
+    expect(store.getRooms()).toContainEqual({ zone: placement.zone, floorNo: 3, shelfCount: 1, hasOpenSession: false })
+    expect(store.getShelves({ zone: placement.zone })).toEqual([shelf])
+    expect(errorOf(() => store.createShelf('L-01', placement))).toEqual([409, 'SHELF_003'])
+    expect(store.getShelves()).toHaveLength(1)
+  })
+
+  it('자료실과 배치를 함께 저장하며 서가 코드 충돌 시 둘 다 원복한다', () => {
+    const store = storeOf()
+    const change = (shelfCode: string) => ({ id: null, shelfCode, placement })
+    expect(() => store.registerFloor(placement.zone, 3, [change('새-A'), change('A-01')])).toThrow()
+    expect(store.listFloors().some((r) => r.zone === placement.zone)).toBe(false)
+    const created = store.registerFloor(placement.zone, 3, [change('새-A'), change('새-B')])
+    const [a, b] = store.getShelves({ zone: placement.zone })
+    const room = { zone: '다른 이름', floorNo: 4 }
+    const moved = { ...placement, ...room, mapX: 100 }
+    expect(() => store.saveFloor(created, [{ ...change('A-01'), placement: moved }], room)).toThrow()
+    expect(store.listFloors()).toContainEqual(created)
+    const updated = store.saveFloor(created, [{ id: a.id, shelfCode: a.shelfCode, placement: moved }], room)
+    expect(updated).toEqual({ ...created, ...room, revision: created.revision + 1 })
+    expect(store.getShelf(a.id)).toMatchObject(moved)
+    expect(store.getShelf(b.id)).toMatchObject({ ...room, mapX: placement.mapX })
+    expect(store.listMapRooms()).toContainEqual({ id: created.id, ...room, latestSessionId: null })
+  })
+
+  it('위치 미등록 서가를 배치해도 기존 식별자와 도서 수는 유지된다', () => {
+    const store = storeOf()
+    const shelf = store.getShelves({ includeInactive: true }).find((s) => s.mapX === null)!
+    const moved = store.placeShelf(shelf.id, placement)
+    expect(moved).toEqual({ ...shelf, ...placement })
+    expect(store.getShelf(shelf.id)).toEqual(moved)
+  })
+})
+
+describe('층별 배치 저장', () => {
+  it('빈 층을 유지하고, 여러 서가의 변경을 함께 적용한다', () => {
+    const store = storeOf()
+    const floor = store.registerFloor('층 배치 테스트', 2)
+    expect(store.listFloors()).toContainEqual(floor)
+    expect(store.getShelves({ zone: floor.zone })).toEqual([])
+    const placement = { zone: floor.zone, floorNo: 2, mapX: 50, mapY: 50, widthCm: 90, depthCm: 30, rotationDegree: 0 }
+    const change = (shelfCode: string) => ({ id: null, shelfCode, placement })
+    expect(errorOf(() => store.saveFloor(floor, [change('NEW-A'), change('A-01')]))).toEqual([409, 'SHELF_003'])
+    expect(store.getShelves({ zone: floor.zone })).toEqual([])
+    const saved = store.saveFloor(floor, [change('NEW-A'), change('NEW-B')])
+    expect(saved.revision).toBe(floor.revision + 1)
+    expect(codes(store.getShelves({ zone: floor.zone }))).toEqual(['NEW-A', 'NEW-B'])
+    expect(errorOf(() => store.saveFloor(floor, [change('NEW-C')]))).toEqual([409, 'COMMON_006'])
+  })
+})
+
+describe('층 설정', () => {
+  it('층 정보를 바꿔도 서가와 도서 연결은 유지하고 삭제 시 배치만 해제한다', () => {
+    const store = storeOf()
+    const shelf = store.getShelves().find((s) => s.bookCount > 0 && s.floorNo !== null)!
+    const floor = store.listFloors().find((f) => f.zone === shelf.zone && f.floorNo === shelf.floorNo)!
+    const renamed = store.updateFloor(floor, '이전한 자료실', 5)
+    expect(store.getShelf(shelf.id)).toMatchObject({ zone: renamed.zone, floorNo: 5, mapX: shelf.mapX, bookCount: shelf.bookCount })
+    expect(errorOf(() => store.deleteFloor(floor))).toEqual([409, 'COMMON_006'])
+    store.deleteFloor(renamed)
+    expect(store.getShelf(shelf.id)).toMatchObject({ zone: null, floorNo: null, mapX: null, mapY: null, bookCount: shelf.bookCount })
+    expect(store.listFloors().some((f) => f.id === floor.id)).toBe(false)
+    expect(store.registerFloor('다른 자료실', 5).id).not.toBe(floor.id)
+  })
+})

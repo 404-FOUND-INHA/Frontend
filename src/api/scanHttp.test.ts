@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getScanStore } from '@/mocks/scan/store'
 import { fail, fakeAdapter, ok, type FakeReply } from '@/test/fakeAdapter'
 import { ApiError, ERROR_CODE } from './ApiError'
+import { getBook, searchBooks } from './books'
 import { apiClient } from './client'
 import { getObservationDetail, getScanAnalysis, getShelfObservations } from './scanAnalysis'
 import { getDisposalCandidates, getDisposalCandidatesByShelf, getMissingCandidates } from './scanResults'
@@ -71,6 +72,8 @@ const READS: [string, () => Promise<unknown>, string, string][] = [
     '/api/shelves',
     '?zone=A&includeInactive=true',
   ],
+  ['searchBooks', () => searchBooks('  A&B  ', 1), '/api/books', '?keyword=A%26B&page=1&size=20'],
+  ['getBook', () => getBook(42), '/api/books/42', ''],
   ['getShelf', () => getShelf(3), '/api/shelves/3', ''],
 ]
 

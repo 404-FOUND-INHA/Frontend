@@ -1,6 +1,5 @@
 import { useEffect, useId, useState, type ReactNode } from 'react'
 import { STATUS_REASON_LABEL } from '@/pages/scan/scanAnalysisView'
-import { reviewDateText } from '../../review/reviewView'
 import { ReviewAccessNotice, ReviewRecord } from '../../review/ReviewParts'
 import type { ReviewAccessState } from '../../review/useReviewAccess'
 import type { ShelfBook } from '../../detail/shelfDetailModel'
@@ -9,18 +8,19 @@ import ActionSheet, { ActionRows, MemoField } from '../ActionSheet'
 import type { ShelfLocation } from '../useExpectedShelf'
 import {
   MISPLACED_CHOICE,
+  NO_EXPECTED_SHELF_TEXT,
   type MisplacedActionInput,
-  type MisplacedActionRecord,
   type MisplacedActionResult,
 } from './misplacedActionApi'
 import { useMisplacedAction } from './useMisplacedAction'
 
 export const MISPLACED_MOCK_TEXT =
-  '임시 저장(Mock): 도서 위치·점검 결과·확정 조건은 바뀌지 않고, 새로고침하면 사라집니다.'
+  '임시 저장(Mock): 서가 화면에는 정상으로 표시하지만 실제 도서 위치·자동 분석 결과·확정 조건은 바뀌지 않고, 새로고침하면 사라집니다.'
 export const MISPLACED_UNSUPPORTED_TEXT = '오배치 조치 저장은 아직 지원되지 않습니다. Backend API 연동 후 사용할 수 있습니다.'
 
 interface MisplacedSheetProps extends StepProps {
   sessionId: number
+  shelfId: number
   shelfCode: string
   /** 오배치 상태의 관측 도서 */
   book: ShelfBook
@@ -46,6 +46,7 @@ const expectedText = (location: ShelfLocation | null) =>
 /** 오배치 도서의 확인과 조치. 자동 판정과 사서 확정의 오배치에 같은 화면을 쓴다. */
 export default function MisplacedSheet({
   sessionId,
+  shelfId,
   shelfCode,
   book,
   location,
@@ -60,6 +61,7 @@ export default function MisplacedSheet({
   const { observation, review } = book
   const action = useMisplacedAction({
     sessionId,
+    shelfId,
     observationId: observation.observationId,
     bookId: book.book?.bookId ?? observation.observationId,
     reviewId: review?.reviewId ?? null,
@@ -74,13 +76,11 @@ export default function MisplacedSheet({
 
   return (
     <MisplacedForm
-      // 저장한 기록을 받으면 그 값으로 입력을 채운다.
-      key={action.record?.savedAt ?? 'new'}
-      record={action.record ?? null}
       saving={action.saving}
       failed={action.failed}
       supported={action.supported}
-      ready={book.book !== null && (!action.supported || action.record !== undefined)}
+      ready={book.book !== null && location?.state === 'known' && action.record === null}
+      blockedText={location?.state === 'unset' || location?.state === 'failed' ? NO_EXPECTED_SHELF_TEXT : null}
       onEdit={action.reset}
       onSave={action.save}
       sheet={{ status: { text: '오배치', tone: 'misplaced' }, notice, onClose, ...step }}
@@ -141,24 +141,23 @@ export default function MisplacedSheet({
 }
 
 interface MisplacedFormProps {
-  record: MisplacedActionRecord | null
   saving: boolean
   failed: boolean
   supported: boolean
   ready: boolean
+  /** 정상 배치 서가를 확인하지 못해 완료할 수 없다는 안내 */
+  blockedText: string | null
   onEdit: () => void
   onSave: (input: MisplacedActionInput) => void
   sheet: Omit<Parameters<typeof ActionSheet>[0], 'children' | 'footer'>
   children: ReactNode
 }
 
-function MisplacedForm({ record, saving, failed, supported, ready, onEdit, onSave, sheet, children }: MisplacedFormProps) {
-  // 처음에는 아무것도 고르지 않는다. 저장한 기록이 있으면 그 선택과 메모로 시작한다.
-  const [result, setResult] = useState<MisplacedActionResult | null>(record?.result ?? null)
-  const [memo, setMemo] = useState(record?.memo ?? '')
+function MisplacedForm({ saving, failed, supported, ready, blockedText, onEdit, onSave, sheet, children }: MisplacedFormProps) {
+  // 처음에는 아무것도 고르지 않는다. 조치를 마치면 시트를 닫고 기록은 도서 카드에서 보여 준다.
+  const [result, setResult] = useState<MisplacedActionResult | null>(null)
+  const [memo, setMemo] = useState('')
   const descriptionId = useId()
-  // 저장한 뒤에는 고친 것이 있을 때만 다시 저장한다.
-  const dirty = result !== (record?.result ?? null) || (memo.trim() || null) !== (record?.memo ?? null)
 
   return (
     <ActionSheet
@@ -170,16 +169,16 @@ function MisplacedForm({ record, saving, failed, supported, ready, onEdit, onSav
               조치 결과를 저장하지 못했습니다. 다시 시도해 주세요.
             </p>
           )}
-          {!supported && (
+          {(!supported || blockedText) && (
             <p className="review-hint" role="status">
-              {MISPLACED_UNSUPPORTED_TEXT}
+              {supported ? blockedText : MISPLACED_UNSUPPORTED_TEXT}
             </p>
           )}
           <div className="action-buttons">
             <button
               type="button"
               className="scan-dialog-btn scan-dialog-btn--confirm action-save"
-              disabled={!supported || !ready || saving || result === null || !dirty}
+              disabled={!supported || !ready || saving || result === null}
               onClick={() => result && onSave({ result, memo: memo.trim() || null })}
             >
               {saving ? '저장 중…' : '조치 완료'}
@@ -189,11 +188,6 @@ function MisplacedForm({ record, saving, failed, supported, ready, onEdit, onSav
       }
     >
       {children}
-      {record && (
-        <p className="review-hint">
-          저장한 조치: {MISPLACED_CHOICE.label} · {reviewDateText(record.savedAt)}
-        </p>
-      )}
       <fieldset className="action-choices" disabled={saving}>
         <legend>조치 결과</legend>
         <label>

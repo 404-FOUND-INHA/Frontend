@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { useShelves } from '@/hooks/scan/useShelves'
+import RoomSelect from './RoomSelect'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import Page from '@/components/common/Page'
 import { useScanSession } from '@/hooks/scan/useScanSession'
@@ -33,6 +36,13 @@ export default function SessionShelfMapPage() {
     error: query.error,
   })
   const session = view.body === 'content' ? query.data : undefined
+
+  const shelves = useShelves({ zone: session?.zone ?? undefined, includeInactive: true }, !!session?.zone)
+  const [choice, setChoice] = useState<{ zone: string; floorNo: number | null }>()
+  const sessionRooms = session?.zone ? [...new Set([session.floorNo, ...(shelves.data ?? []).map((s) => s.floorNo)])]
+    .sort((a, b) => (a ?? Infinity) - (b ?? Infinity)).map((floorNo) => ({ zone: session.zone!, floorNo })) : []
+  const room = sessionRooms.find((r) => r.zone === choice?.zone && r.floorNo === choice.floorNo)
+    ?? sessionRooms.find((r) => r.floorNo === session?.floorNo)
 
   const handleBack = () => {
     if (isFromDetail(location.state)) navigate(-1)
@@ -70,11 +80,13 @@ export default function SessionShelfMapPage() {
           ) : (
             <>
               <ShelfMapToolbar
-                room={<p className="shelf-map-room shelf-map-room--fixed">{formatRoomName({ zone: session.zone, floorNo: session.floorNo })}</p>}
+                room={room && sessionRooms.length > 1 ? <RoomSelect selected={room} rooms={sessionRooms} onSelect={setChoice} />
+                  : <p className="shelf-map-room shelf-map-room--fixed">{formatRoomName({ zone: session.zone, floorNo: session.floorNo })}</p>}
                 dateText={sessionDateText(session)}
               />
               <ShelfMapView
-                key={session.id}
+                key={`${session.id}:${room?.floorNo}`}
+                floorNo={sessionRooms.length > 1 ? room?.floorNo : undefined}
                 zone={session.zone}
                 basis={{ status: 'ready', session }}
                 detailPath={(shelfId) => shelfPaths.sessionDetail(session.id, shelfId)}

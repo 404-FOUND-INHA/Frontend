@@ -100,6 +100,15 @@ function evaluatedStore(sessionId: number, candidates: number[]) {
   return seedStore(data)
 }
 
+/** 서가에 놓지 않는 검토 결과(식별 불가·제외) */
+const hiddenOf = (store: ScanStore, sessionId: number, shelfId: number) =>
+  store
+    .getReviews(sessionId, { size: 100 })
+    .items.content.filter((item) => item.shelfId === shelfId)
+    .flatMap((item) =>
+      item.review && ['UNIDENTIFIED', 'EXCLUDED'].includes(item.review.finalStatus) ? [item.review.finalStatus] : [],
+    )
+
 describe('시드 전체의 정합성', () => {
   it('모든 회차의 모든 서가에서 상세의 도서와 후보가 배치도의 서가별 집계와 같다', () => {
     const store = seedStore()
@@ -109,12 +118,13 @@ describe('시드 전체의 정합성', () => {
       const flagged = new Set<number>()
       for (const { shelfCode } of data.shelves.filter((s) => s.zone === session.zone && s.active)) {
         const { model, map, shelfId } = detailOf(store, session.id, shelfCode)
-        const { entry, books, unshown, scene, missing, disposal } = shelfModel(model)
+        const { entry, books, scene, missing, disposal } = shelfModel(model)
         expect(map.kind === 'map' && entry).toEqual(map.kind === 'map' && map.entries.find((e) => e.shelfId === shelfId))
 
         if (entry.counts) {
           const count = (status: string) => books!.filter((b) => b.status === status).length
-          const hidden = (status: string) => unshown!.filter((o) => o.review.finalStatus === status).length
+          const reviewed = hiddenOf(store, session.id, shelfId)
+          const hidden = (status: string) => reviewed.filter((value) => value === status).length
           expect({
             total: books!.length + hidden('UNIDENTIFIED'),
             normal: count('NORMAL'),
@@ -129,7 +139,7 @@ describe('시드 전체의 정합성', () => {
           // 요약의 정상 건수는 서가에 폐기 검토 표시 없이 놓인 정상 도서의 수다.
           expect(entry.normal).toBe(books!.filter((b) => b.status === 'NORMAL' && b.disposalCandidate !== true).length)
           checked += 1
-        } else expect([books, unshown]).toEqual([null, null])
+        } else expect(books).toBeNull()
 
         // 가운데 단은 놓는 관측 도서와 하나씩 대응한다.
         expect(scene.tiers[1].books.map((b) => 'observationId' in b && b.observationId)).toEqual(
@@ -168,11 +178,11 @@ describe('책의 표시', () => {
   })
 
   it('확정 회차의 서가는 정상, 오배치, 폐기 검토 도서와 소재불명 후보를 구분한다', () => {
-    const { books, unshown, missing, disposal } = shelfModel(detailOf(seedStore(), 5, 'A-02').model)
+    const { books, missing, disposal } = shelfModel(detailOf(seedStore(), 5, 'A-02').model)
 
     expect(new Set(books!.map((b) => b.appearance.fill))).toEqual(new Set(['plain', 'misplaced', 'disposal']))
-    // 식별 불가 관측은 내부 검토 결과로만 남는다.
-    expect(unshown!.map((o) => o.review.finalStatus)).toEqual(['UNIDENTIFIED'])
+    // 식별 불가 관측은 서가에 놓지 않는다.
+    expect(books!.some((b) => b.observationId === 271)).toBe(false)
     expect(missing).toHaveLength(1)
     expect(disposal!.assigned.every((b) => b.observedHere)).toBe(true)
     expect(disposal!.observedFromOtherShelves).toBe(0)
@@ -233,12 +243,12 @@ describe('사서 검토 결과를 반영한 상태', () => {
   it.each([
     [143, 'UNIDENTIFIED'],
     [188, 'EXCLUDED'],
-  ])('관측 %i(%s)은 서가에 놓지 않고 내부 검토 결과로만 남긴다', (observationId, finalStatus) => {
+  ])('관측 %i(%s)은 과거 기록이 있어도 서가에 놓지 않는다', (observationId, finalStatus) => {
     const store = seedStore()
     const model = shelfModel(detailOf(store, 3, shelfCodeOf(store, observationId)).model)
 
-    const hidden = model.unshown!.find((o) => o.observationId === observationId)!
-    expect([hidden.review.finalStatus, hidden.observation.analysisStatus]).toEqual([finalStatus, 'REVIEW_REQUIRED'])
+    const stored = store.getReviews(3, { size: 100 }).items.content.find((i) => i.observationId === observationId)!
+    expect(stored.review!.finalStatus).toBe(finalStatus)
     expect(bookOf(model.books, observationId)).toBeUndefined()
     expect(model.scene.tiers[1].books).toHaveLength(model.books!.length)
     // 숨긴 관측은 정상 건수에 넣지 않는다. 정상은 서가에 놓은 정상 도서만 센다.
@@ -295,7 +305,7 @@ describe('사서가 식별한 도서의 폐기 검토', () => {
     expect(bookOf(confirmed.books, 153).disposalCandidate).toBe(true)
 
     const excluded = shelfModel(detailOf(store, 3, shelfCodeOf(store, 188)).model)
-    expect(excluded.unshown!.find((o) => o.observationId === 188)!.observation.bookId).toBe(135)
+    expect(createSeedData().observations.find((o) => o.id === 188)!.bookId).toBe(135)
     expect(excluded.books!.filter((b) => b.disposalCandidate)).toEqual([])
     expect(excluded.disposal?.observedFromOtherShelves ?? 0).toBe(0)
   })
@@ -562,7 +572,8 @@ describe('소재불명 예상 위치', () => {
       model.books!.map((b) => b.observation.detectedOrder).toSorted((a, b) => a - b),
     )
     expect(model.books!.some((b) => b.book?.bookId === 330)).toBe(false)
-    expect(model.entry.counts!.total).toBe(model.books!.length + model.unshown!.length)
+    // 식별 불가 1건은 서가에 놓지 않고 점검 관측으로는 센다.
+    expect(model.entry.counts!.total).toBe(model.books!.length + 1)
     expect(model.missing).toHaveLength(1)
     expect(model.entry.missing).toEqual({ total: 1, closed: 0 })
   })
@@ -764,7 +775,7 @@ describe('서가의 탐색 순서', () => {
     expect(result.observed).toEqual(result.model.books!.map((b) => b.observationId))
     expect(result.length).toBe(result.model.books!.length + candidates.length)
     // 관측 건수는 탐색 대상과 별개다. 점선 자리를 더하지 않고, 서가에 없는 식별 불가 관측은 센다.
-    const unidentified = result.model.unshown!.filter((o) => o.review.finalStatus === 'UNIDENTIFIED')
+    const unidentified = hiddenOf(seedStore(), sessionId, result.model.entry.shelfId).filter((v) => v === 'UNIDENTIFIED')
     expect(result.model.entry.counts!.total).toBe(result.model.books!.length + unidentified.length)
   })
 })

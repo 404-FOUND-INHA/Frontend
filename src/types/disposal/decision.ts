@@ -41,3 +41,11 @@ export interface DisposalDecisionListParams {
 }
 
 export type DisposalDecisionPage = PageResponse<DisposalDecisionResponse>
+
+/** PUT /api/evaluations/{evaluationId}/disposal-decision 요청. memo는 선택(최대 500자)이며 공백이면 비운다. */
+export interface DisposalDecisionRequest {
+  decision: DisposalDecision
+  memo?: string | null
+}
+
+export const DISPOSAL_MEMO_MAX_LENGTH = 500

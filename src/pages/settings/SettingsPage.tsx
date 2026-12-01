@@ -1,5 +1,4 @@
 import { useId, useState, type CSSProperties, type ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
 import Page from '@/components/common/Page'
 import {
   AlertTriangleIcon,
@@ -17,7 +16,6 @@ import { useEvaluationPreview } from '@/hooks/evaluation/useEvaluationPreview'
 import { useEvaluationSettings } from '@/hooks/evaluation/useEvaluationSettings'
 import { useUpdateEvaluationSettings } from '@/hooks/evaluation/useUpdateEvaluationSettings'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
-import ProfileButton from '@/pages/me/ProfileButton'
 import { CRITERION_TYPES, type CriterionType, type EvaluationSettingsResponse } from '@/types/evaluation/settings'
 import SettingsSaveDialog from './SettingsSaveDialog'
 import {
@@ -43,18 +41,9 @@ import './settings.css'
 /** 채워진 비율을 CSS 변수로 넘겨 트랙 앞부분을 칠한다. */
 const fill = (value: number): CSSProperties => ({ '--fill': `${value}%` }) as CSSProperties
 
-// 폐기 검토 후보 기준 설정. 편집 중인 값(edits)이 없으면 서버 값을 그대로 보여 준다.
-/** 헤더(뒤로 가기, 내 정보)를 갖춘 설정 화면 틀 */
 function SettingsFrame({ footer, children }: { footer?: ReactNode; children: ReactNode }) {
-  const navigate = useNavigate()
   return (
-    <Page
-      title="설정"
-      tone="gray"
-      onBack={() => navigate('/')}
-      right={<ProfileButton />}
-      footer={footer}
-    >
+    <Page title="설정" tone="gray" footer={footer}>
       {children}
     </Page>
   )

@@ -10,9 +10,6 @@ import type { ReviewAction, ReviewFinalStatus, ReviewResult } from '@/types/scan
 
 // 서가 상세의 사서 검토 문구와 상태 판단(순수 함수). 판정은 Backend의 값을 보여 주고 여기서 계산하지 않는다.
 
-/** 목록에서 시작하는 검토 조치 */
-export type ReviewIntent = 'edit' | 'cancel'
-
 export const REVIEW_ACTION_LABEL: Record<ReviewAction, string> = {
   IDENTIFY_BOOK: '도서 확정',
   MARK_UNIDENTIFIED: '식별 불가',

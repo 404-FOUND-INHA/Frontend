@@ -2,6 +2,7 @@ import type { InfiniteData, Query, QueryClient, QueryKey } from '@tanstack/react
 import { ERROR_CODE, isApiError } from '@/api/ApiError'
 import { isOutcomeUnknown } from '@/api/outcome'
 import { bookKeys } from '@/hooks/book/queryKeys'
+import { disposalKeys } from '@/hooks/disposal/useDisposalDecisions'
 import {
   dropFromOpenSessions,
   homeCompletedSessionsTarget,
@@ -37,7 +38,7 @@ const finalizeTargets = (sessionId: number): Target[] => [
   { queryKey: scanKeys.allShelves() }, // 도서의 현재 서가가 바뀌어 서가별 도서 수가 달라진다
   // 도서 검색·상세와 평가 근거 상세도 도서의 현재 서가와 상태를 담는다.
   { queryKey: bookKeys.all() },
-  { queryKey: scanKeys.allEvaluationDetails() },
+  { queryKey: disposalKeys.allEvaluations() },
 ]
 
 const hasNoData = (query: Query) => query.state.data === undefined
@@ -175,7 +176,7 @@ export async function discardRemovedSession(queryClient: QueryClient, sessionId:
     reviewsTarget(sessionId),
     { queryKey: scanKeys.sessionMissingCandidates(sessionId) },
     { queryKey: scanKeys.sessionDisposalCandidates(sessionId) },
-    { queryKey: scanKeys.sessionEvaluationDetails(sessionId) },
+    { queryKey: disposalKeys.sessionEvaluations(sessionId) },
   ]
   for (const target of targets) queryClient.removeQueries(target)
   // 삭제한 회차의 오손 기록은 남고 회차 연결만 해제된다.

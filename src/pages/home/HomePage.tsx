@@ -14,7 +14,6 @@ import { useScanPermission } from '@/hooks/scan/useScanPermission'
 import { formatRoomName } from '@/pages/scan/scanCreateForm'
 import { SESSION_STATUS_LABEL } from '@/pages/scan/scanListView'
 import { scanPaths } from '@/pages/scan/scanPaths'
-import ProfileButton from '@/pages/me/ProfileButton'
 import DisposedBooksCard from './DisposedBooksCard'
 import TrendCard from './TrendCard'
 import {
@@ -42,7 +41,6 @@ function HomeFrame({ children }: { children: ReactNode }) {
     <Page
       title="홈"
       tone="gray"
-      right={<ProfileButton />}
     >
       {children}
     </Page>

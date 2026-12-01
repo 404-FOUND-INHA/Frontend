@@ -1,6 +1,7 @@
 import { createBrowserRouter, redirect } from 'react-router-dom'
 import MainLayout from '@/layouts/MainLayout'
 import HomePage from '@/pages/home/HomePage'
+import DisposedBooksPage from '@/pages/home/DisposedBooksPage'
 import NotFoundPage from '@/pages/NotFoundPage'
 import ScanCreatePage from '@/pages/scan/ScanCreatePage'
 import ScanDetailPage from '@/pages/scan/ScanDetailPage'
@@ -10,7 +11,9 @@ import MyPage from '@/pages/me/MyPage'
 import LibrarianRequestsPage from '@/pages/me/LibrarianRequestsPage'
 import SessionShelfDetailPage from '@/pages/shelf/SessionShelfDetailPage'
 import SessionShelfMapPage from '@/pages/shelf/SessionShelfMapPage'
+import BookDetailPage from '@/pages/shelf/BookDetailPage'
 import ShelfDetailPage from '@/pages/shelf/ShelfDetailPage'
+import ShelfLayoutPage from '@/pages/shelf/ShelfLayoutPage'
 import ShelfMapPage from '@/pages/shelf/ShelfMapPage'
 import SplashPage from '@/pages/onboarding/SplashPage'
 import OnboardingPage from '@/pages/onboarding/OnboardingPage'
@@ -34,12 +37,15 @@ export const router = createBrowserRouter([
     },
     children: [
       { index: true, element: <HomePage /> },
+      { path: 'disposed', element: <DisposedBooksPage /> },
       { path: 'scan', element: <ScanListPage /> },
       { path: 'scan/new', element: <ScanCreatePage /> },
       { path: 'scan/:sessionId', element: <ScanDetailPage /> },
       { path: 'scan/:sessionId/shelf-map', element: <SessionShelfMapPage /> },
       { path: 'scan/:sessionId/shelf-map/:shelfId', element: <SessionShelfDetailPage /> },
       { path: 'shelf', element: <ShelfMapPage /> },
+      { path: 'shelf/layout', element: <ShelfLayoutPage /> },
+      { path: 'shelf/books/:bookId', element: <BookDetailPage /> },
       { path: 'shelf/:shelfId', element: <ShelfDetailPage /> },
       { path: 'settings', element: <SettingsPage /> },
       { path: 'me', element: <MyPage /> },

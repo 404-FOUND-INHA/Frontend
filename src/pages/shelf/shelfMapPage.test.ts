@@ -8,15 +8,15 @@ import { allMissingCandidatesQueryOptions } from '@/hooks/scan/useAllMissingCand
 import { allScanReviewsQueryOptions } from '@/hooks/scan/useAllScanReviews'
 import { disposalCandidatesInfiniteQueryOptions } from '@/hooks/scan/useDisposalCandidates'
 import { disposalCandidatesByShelfQueryOptions } from '@/hooks/scan/useDisposalCandidatesByShelf'
-import { completedSessionsQueryOptions } from '@/hooks/scan/useLatestCompletedSession'
+import { floorListOptions, mapRoomsOptions } from '@/api/shelfFloors'
 import { scanAnalysisQueryOptions } from '@/hooks/scan/useScanAnalysis'
-import { scanRoomsQueryOptions } from '@/hooks/scan/useScanRooms'
 import { scanSessionQueryOptions } from '@/hooks/scan/useScanSession'
 import { loadMoreScanSessions } from '@/hooks/scan/useScanSessions'
 import { shelfObservationsQueryOptions } from '@/hooks/scan/useShelfObservations'
 import { shelvesQueryOptions } from '@/hooks/scan/useShelves'
 import { SEED_ZONES, createSeedData } from '@/mocks/scan/seed'
 import { getScanStore, resetScanStore } from '@/mocks/scan/store'
+import FloorSettingsDialog from './FloorSettingsDialog'
 import SessionShelfMapPage from './SessionShelfMapPage'
 import ShelfMapPage from './ShelfMapPage'
 import { shelfAccessibleName, shelfSummary, type ShelfMapStatus } from './shelfMapText'
@@ -53,8 +53,8 @@ const render = (path: string, route: string, element: ReactNode) =>
       ),
     ),
   )
-const renderTab = (zone?: string) =>
-  render(zone ? `/shelf?zone=${encodeURIComponent(zone)}` : '/shelf', '/shelf', createElement(ShelfMapPage))
+const renderTab = (zone?: string, floor?: number) =>
+  render(zone ? `/shelf?zone=${encodeURIComponent(zone)}${floor === undefined ? '' : `&floor=${floor}`}` : '/shelf', '/shelf', createElement(ShelfMapPage))
 const renderSession = (id: number) =>
   render(`/scan/${id}/shelf-map`, '/scan/:sessionId/shelf-map', createElement(SessionShelfMapPage))
 
@@ -84,8 +84,8 @@ function neededShelves(sessionId: number) {
   })
 }
 async function loadTab(zone: string, sessionId?: number) {
-  await client.fetchQuery(scanRoomsQueryOptions())
-  await client.fetchQuery(completedSessionsQueryOptions())
+  await client.fetchQuery(mapRoomsOptions)
+  if (sessionId !== undefined) await client.fetchQuery(scanSessionQueryOptions(sessionId))
   await loadMap(zone, sessionId)
 }
 async function loadSessionMap(id: number) {
@@ -117,11 +117,23 @@ const markersOf = (html: string) =>
   )
 
 describe('서가 탭', () => {
+  it('설정 팝업에서 현재 자료실을 기본 선택하고 동명의 다른 층도 선택지로 표시한다', () => {
+    client.setQueryData(floorListOptions.queryKey, [
+      { id: 1, zone: '공학자료실', floorNo: 3, revision: 0 },
+      { id: 2, zone: '공학자료실', floorNo: 4, revision: 0 },
+    ])
+    const html = render('/shelf', '/shelf', createElement(FloorSettingsDialog, {
+      currentId: 2, onClose: vi.fn(), onDeleted: vi.fn(),
+    }))
+    expect(html).toContain('<option value="1">공학자료실 (3층)</option>')
+    expect(html).toContain('<option value="2" selected="">공학자료실 (4층)</option>')
+  })
+
   it('자료실을 지정하지 않으면 가장 최근에 확정한 회차의 자료실을 보여 준다', async () => {
     await loadTab(SEED_ZONES.HUMANITIES, 5)
     const html = renderTab()
 
-    expect(html).toContain(`<option value="${SEED_ZONES.HUMANITIES}" selected="">`)
+    expect(html).toContain(`selected="">${SEED_ZONES.HUMANITIES} (3층)</option>`)
     expect(textOf(html)).toContain('최근 점검: 2026.06.20')
     // 회차명과 평가 설명은 쓰지 않고, 범례는 짧은 이름을 쓴다.
     expect(textOf(html)).not.toContain('정기 장서점검')
@@ -137,7 +149,7 @@ describe('서가 탭', () => {
 
   it('없는 자료실 주소는 기본 자료실로 보여 준다', async () => {
     await loadTab(SEED_ZONES.HUMANITIES, 5)
-    expect(renderTab('없는 자료실')).toContain(`<option value="${SEED_ZONES.HUMANITIES}" selected="">`)
+    expect(renderTab('없는 자료실')).toContain(`selected="">${SEED_ZONES.HUMANITIES} (3층)</option>`)
   })
 
   it('평가 시드가 있는 이력 회차에서 정상·폐기·위치 미등록 서가를 구분한다', async () => {
@@ -158,11 +170,11 @@ describe('서가 탭', () => {
   })
 
   it('최근 회차 조회에 실패하면 이력 없음이 아니라 실패로 알린다', async () => {
-    vi.spyOn(getScanStore(), 'getSessions').mockImplementation(() => {
+    vi.spyOn(getScanStore(), 'getSession').mockImplementation(() => {
       throw new Error('실패')
     })
-    await client.fetchQuery(scanRoomsQueryOptions())
-    await client.prefetchQuery(completedSessionsQueryOptions())
+    await client.fetchQuery(mapRoomsOptions)
+    await client.prefetchQuery({ ...scanSessionQueryOptions(5), retry: false })
     await loadMap(SEED_ZONES.HUMANITIES)
     const text = textOf(renderTab(SEED_ZONES.HUMANITIES))
 
@@ -186,8 +198,8 @@ describe('서가 탭', () => {
   })
 
   it('서가를 한 번도 받지 못하면 배치도 대신 오류와 재시도를 보여 준다', async () => {
-    await client.fetchQuery(scanRoomsQueryOptions())
-    await client.fetchQuery(completedSessionsQueryOptions())
+    await client.fetchQuery(mapRoomsOptions)
+    await client.fetchQuery(scanSessionQueryOptions(5))
     vi.spyOn(getScanStore(), 'getShelves').mockImplementation(() => {
       throw new Error('실패')
     })
@@ -198,14 +210,17 @@ describe('서가 탭', () => {
     expect(html).not.toContain('shelf-node')
   })
 
-  it('한 자료실에 층이 둘이면 층을 고르고 낮은 층부터 그린다', async () => {
+  it('동명 자료실은 드롭다운에서 층별로 선택하고 해당 서가만 그린다', async () => {
     const data = createSeedData()
     data.shelves.find((s) => s.shelfCode === 'A-03')!.floorNo = 4
     resetScanStore({ data })
     await loadTab(SEED_ZONES.HUMANITIES, 5)
     const html = renderTab(SEED_ZONES.HUMANITIES)
 
-    expect(textOf(/aria-label="층 선택">.*?<\/div>/.exec(html)![0])).toContain('3층 4층')
+    expect(html).not.toContain('aria-label="층 선택"')
+    expect(html).toContain(`${SEED_ZONES.HUMANITIES} (3층)</option>`)
+    expect(html).toContain(`${SEED_ZONES.HUMANITIES} (4층)</option>`)
+    expect(Object.keys(markersOf(renderTab(SEED_ZONES.HUMANITIES, 4)))).toEqual(['A-03'])
     expect(Object.keys(markersOf(html))).not.toContain('A-03')
   })
 })
@@ -404,16 +419,16 @@ describe('서가 요약', () => {
 
   it('0건이 아닌 분류만 색 표시, 건수와 함께 쓴다', () => {
     expect(shelfSummary(entry(), status())).toEqual([
-      { marker: 'normal', text: '정상 2건' },
-      { marker: 'misplaced', text: '오배치 2건' },
-      { marker: 'reviewRequired', text: '검토 필요 1건' },
+      { marker: 'normal', text: '정상 2권' },
+      { marker: 'misplaced', text: '오배치 2권' },
+      { marker: 'reviewRequired', text: '검토 필요 1권' },
       { marker: 'missing', text: '소재불명 3권' },
     ])
     expect(texts(entry({ disposal: 2 }), status())).toContain('폐기 검토 2권')
   })
 
   it('정상 건수는 판정 정상이 아니라 화면의 정상 건수이고, 0건이면 쓰지 않는다', () => {
-    expect(texts(clean({ normal: 3 }), status())).toEqual(['정상 3건'])
+    expect(texts(clean({ normal: 3 }), status())).toEqual(['정상 3권'])
     expect(texts(clean({ normal: 0, disposal: 5 }), status())).toEqual(['폐기 검토 5권'])
   })
 
@@ -432,7 +447,7 @@ describe('서가 요약', () => {
   })
 
   it('정상만 있는 서가는 정상 건수를 쓴다', () => {
-    expect(shelfSummary(clean({ markers: ['normal'] }), status())).toEqual([{ marker: 'normal', text: '정상 5건' }])
+    expect(shelfSummary(clean({ markers: ['normal'] }), status())).toEqual([{ marker: 'normal', text: '정상 5권' }])
   })
 
   it.each<[string, Partial<ShelfMapStatus>, Partial<ShelfMapEntry>, string]>([
@@ -447,7 +462,7 @@ describe('서가 요약', () => {
   ])('%s인 서가는 알 수 없는 분류를 0건으로 쓰지 않는다', (_label, statusOverrides, entryOverrides, text) => {
     // 확인한 정상 건수는 함께 보여 주고, 정상도 없으면 알 수 없다는 안내만 남는다.
     const known = text === '판정 보류' ? [] : [text]
-    expect(texts(clean(entryOverrides), status(statusOverrides))).toEqual(['정상 5건', ...known])
+    expect(texts(clean(entryOverrides), status(statusOverrides))).toEqual(['정상 5권', ...known])
     const noNormal = clean({ counts: countsOf({}), ...entryOverrides })
     expect(texts(noNormal, status(statusOverrides))).toEqual([text])
   })
@@ -467,7 +482,7 @@ describe('서가 요약', () => {
     ['loading', '불러오는 중'],
   ] as const)('검토 결과(%s)를 모르는 관측이 있으면 알린다', (reviews, text) => {
     const unknown = clean({ counts: countsOf({ normal: 3, unconfirmed: 1 }) })
-    expect(texts(unknown, status({ reviews }))).toEqual(['정상 3건', text])
+    expect(texts(unknown, status({ reviews }))).toEqual(['정상 3권', text])
     expect(shelfAccessibleName(unknown, status({ reviews }))).toBe(`A-01 서가, ${text}`)
   })
 

@@ -34,3 +34,33 @@ export interface ShelfListParams {
   zone?: string
   includeInactive?: boolean
 }
+
+export interface ShelfPlacement {
+  zone: string
+  floorNo: number
+  mapX: number
+  mapY: number
+  widthCm: number
+  depthCm: number
+  rotationDegree: number
+}
+
+export interface ShelfFloor {
+  id: number
+  zone: string
+  floorNo: number
+  revision: number
+}
+
+export interface MapRoom {
+  id: number | null
+  zone: string
+  floorNo: number | null
+  latestSessionId: number | null
+}
+
+export interface FloorChange {
+  id: number | null
+  shelfCode: string
+  placement: ShelfPlacement
+}
