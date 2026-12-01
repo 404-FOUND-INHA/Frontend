@@ -49,6 +49,35 @@ export function readAuthSession(): AuthSession | null {
 
 const sessionKey = () => readAuthSession()?.key ?? null
 
+// tokenStore의 저장 키와 확인 순서. tokenStore는 메모리 값을 빼고 읽는 함수를 내보내지 않아 여기서 읽기만 한다.
+const STORED_TOKEN_KEY = 'libsync:auth'
+const tokenStorages = [() => localStorage, () => sessionStorage]
+
+function storedAccessToken(raw: string | null): string | null {
+  try {
+    const value = JSON.parse(raw ?? 'null') as { accessToken?: unknown; refreshToken?: unknown } | null
+    return typeof value?.accessToken === 'string' && typeof value.refreshToken === 'string' ? value.accessToken : null
+  } catch {
+    return null // 깨진 값은 tokenStore처럼 없는 것으로 본다
+  }
+}
+
+/**
+ * 브라우저 저장소에 있는 토큰의 로그인 key. 저장에 실패해 메모리에만 남은 토큰은 보지 않는다.
+ * 저장된 토큰이 없거나 저장소를 읽지 못하면 확인할 수 없으므로 null
+ */
+export function readStoredSessionKey(): string | null {
+  try {
+    for (const storage of tokenStorages) {
+      const token = storedAccessToken(storage().getItem(STORED_TOKEN_KEY))
+      if (token) return authSessionOf(token).key
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
 /** Authorization 헤더를 붙여 보내는 요청의 인증 세션 key. 헤더가 없으면 null */
 export function sessionKeyOfHeader(authorization: string | undefined): string | null {
   const token = authorization?.replace(/^Bearer /, '')

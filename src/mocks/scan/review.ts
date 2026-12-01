@@ -18,7 +18,7 @@ export function bookBrief(data: MockData, bookId: number): BookBrief {
   return { bookId: book.id, registrationNo: book.registrationNo, title: book.title, callNumber: book.callNumber }
 }
 
-function reviewResult(data: MockData, review: MockReview): ReviewResult {
+export function reviewResult(data: MockData, review: MockReview): ReviewResult {
   return {
     reviewId: review.id,
     action: review.action,

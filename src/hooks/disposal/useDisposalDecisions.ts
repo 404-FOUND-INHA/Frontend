@@ -14,6 +14,9 @@ export const disposalKeys = {
   allDecisions: () => ['disposal', 'decisions'] as const,
   /** 종합 평가 하나의 현재 조치. 조치 목록의 접두사 아래에 두어 조치 목록과 함께 무효화된다. */
   decisionOf: (evaluationId: number) => ['disposal', 'decisions', 'of', evaluationId] as const,
+  /** 모든 회차의 도서 평가 상세를 가리키는 접두사 (무효화용) */
+  allEvaluations: () => ['disposal', 'evaluation'] as const,
+  sessionEvaluations: (sessionId: number) => ['disposal', 'evaluation', sessionId] as const,
   /** 회차의 도서 하나의 평가 상세 */
   bookEvaluation: (sessionId: number, bookId: number) => ['disposal', 'evaluation', sessionId, bookId] as const,
   saveDecision: () => ['disposal', 'saveDecision'] as const,

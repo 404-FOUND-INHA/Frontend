@@ -1,5 +1,7 @@
 import { mutationOptions, queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { findDisposalDecision, getBookEvaluation, saveDisposalDecision } from '@/api/disposalDecisions'
+import { isRejected } from '@/api/outcome'
+import { isRequestableId } from '@/hooks/scan/queryKeys'
 import type { DisposalDecisionRequest } from '@/types/disposal/decision'
 import { disposalKeys } from './useDisposalDecisions'
 
@@ -9,13 +11,15 @@ export const bookEvaluationQueryOptions = (sessionId: number, bookId: number) =>
   queryOptions({
     queryKey: disposalKeys.bookEvaluation(sessionId, bookId),
     queryFn: () => getBookEvaluation(sessionId, bookId),
+    // 거절(4xx: 평가 결과 없음 등)은 다시 시도하지 않는다.
+    retry: (failureCount, error) => !isRejected(error) && failureCount < 1,
   })
 
 /** 회차에서 도서 하나의 평가 상세. 회차나 도서가 없으면(NaN) 조회하지 않는다. */
 export function useBookEvaluation(sessionId: number, bookId: number) {
   return useQuery({
     ...bookEvaluationQueryOptions(sessionId, bookId),
-    enabled: Number.isFinite(sessionId) && Number.isFinite(bookId),
+    enabled: isRequestableId(sessionId) && isRequestableId(bookId),
   })
 }
 

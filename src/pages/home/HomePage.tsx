@@ -1,22 +1,30 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import Page from '@/components/common/Page'
-import { apiMode } from '@/config/env'
 import {
+  COMPLETED_SESSION_STATUSES,
+  OPEN_SESSION_STATUSES,
   useCompletedSessions,
   useHomeRooms,
   useOpenSessions,
-  useReviewSummary,
-  useSessionStatusQueries,
+  useSessionListInvalidated,
 } from '@/hooks/home/homeQueries'
 import { latestFinalizedSession } from '@/hooks/scan/useLatestCompletedSession'
+import { useScanPermission } from '@/hooks/scan/useScanPermission'
 import { formatRoomName } from '@/pages/scan/scanCreateForm'
 import { SESSION_STATUS_LABEL } from '@/pages/scan/scanListView'
-import { LEGEND_MARKERS, MARKER_LABEL } from '@/pages/shelf/shelfMapText'
-import type { ScanSessionResponse } from '@/types/scan/api'
+import { scanPaths } from '@/pages/scan/scanPaths'
 import DisposedBooksCard from './DisposedBooksCard'
 import TrendCard from './TrendCard'
-import { formatCount, heroAction, pickHeroSession, pickRoom, recentFinalizedSessions, statusCounts, type HeroAction } from './homeView'
+import {
+  createBlockedNote,
+  formatCount,
+  homeSummary,
+  pickRoom,
+  LIST_NOTE,
+  recentFinalizedSessions,
+  type HomeSummary,
+} from './homeView'
 import './home.css'
 
 /** 오른쪽 화살표. 공통 아이콘을 늘리지 않기 위해 이 화면에만 둔다. */
@@ -39,11 +47,13 @@ function HomeFrame({ children }: { children: ReactNode }) {
   )
 }
 
-/** 홈: 기준 자료실의 현재 회차 요약과 최근 확정 회차의 상태 추이 */
+/** 홈: 전체 자료실의 장서점검 진행 현황과 기준 자료실의 최근 확정 회차 상태 추이 */
 export default function HomePage() {
   const rooms = useHomeRooms()
   const completed = useCompletedSessions()
   const open = useOpenSessions()
+  const openInvalidated = useSessionListInvalidated(OPEN_SESSION_STATUSES)
+  const completedInvalidated = useSessionListInvalidated(COMPLETED_SESSION_STATUSES)
   const queries = [rooms, completed, open]
 
   if (!rooms.data || !completed.data || !open.data) {
@@ -79,115 +89,135 @@ export default function HomePage() {
     )
   }
 
-  const hero = pickHeroSession(room.zone, open.data, latestFinalizedSession(completed.data, room.zone))
   const trend = recentFinalizedSessions(completed.data, room.zone)
+  const roomName = formatRoomName(room)
+  const lists = [
+    { query: open, sessions: open.data, invalidated: openInvalidated },
+    { query: completed, sessions: completed.data, invalidated: completedInvalidated },
+  ]
+  const [openList, completedList] = lists.map(({ query, sessions, invalidated }) => ({
+    sessions,
+    invalidated,
+    refetchError: query.isRefetchError,
+    fetching: query.isFetching,
+    paused: query.isPaused,
+  }))
+  const summary = homeSummary(openList, completedList)
+  /** 최신으로 확인하지 못한 목록만 다시 받는다. 진행 중인 조회는 취소하거나 겹쳐 보내지 않는다. */
+  const retry = () =>
+    lists
+      .filter(({ query, invalidated }) => query.isRefetchError || invalidated)
+      .forEach(({ query }) => void query.refetch({ cancelRefetch: false }))
 
   return (
     <HomeFrame>
       <div className="home">
         <header className="home-head">
           <h2 className="home-title">장서점검 한눈에 보기</h2>
-          <p className="home-room">{formatRoomName(room)}</p>
         </header>
-        {hero ? <HeroCard key={hero.id} session={hero} /> : <EmptyHeroCard />}
-        <TrendCard sessions={trend} />
-        <DisposedBooksCard zone={room.zone} />
+        {summary.kind === 'progress' && (
+          <ProgressCard {...summary} busy={open.isFetching || completed.isFetching} retry={retry} />
+        )}
+        {summary.kind === 'empty' && <EmptyHeroCard />}
+        <TrendCard sessions={trend} roomName={roomName} />
+        <DisposedBooksCard zone={room.zone} roomName={roomName} />
       </div>
     </HomeFrame>
   )
 }
 
-/**
- * 회차 바로가기. 장서점검 화면(회차 생성·상세)은 아직 Mock만 읽으므로, http 모드에서는 Backend 회차를 Mock 화면으로
- * 잇지 않는다(없는 회차이거나 ID가 같은 다른 회차가 보인다). 장서점검 화면이 연동되면 이 분기를 없앤다.
- */
-function HeroLink({ action }: { action: HeroAction }) {
-  if (apiMode() === 'http') {
-    return (
-      <p className="home-cta home-cta--disabled" aria-disabled="true">
-        {action.label}
-        <span className="home-cta-note">장서점검 화면 연동 후 이용할 수 있어요</span>
-      </p>
-    )
-  }
+/** 장서점검 화면(회차 목록·생성) 바로가기 */
+function HeroLink({ to, label }: { to: string; label: string }) {
   return (
-    <Link to={action.to} className="home-cta">
-      {action.label}
+    <Link to={to} className="home-cta">
+      {label}
       <ArrowRight />
     </Link>
   )
 }
 
+const CREATE_LABEL = '새 점검 시작하기'
+
+/** 새 점검 시작하기. 회차는 사서만 만들 수 있어 사서로 확인되기 전에는 연결하지 않는다. mock 모드는 확인하지 않는다. */
+function CreateLink() {
+  const access = useScanPermission()
+  const note = createBlockedNote(access.permission)
+  if (note === null) return <HeroLink to={scanPaths.create} label={CREATE_LABEL} />
+
+  return (
+    <>
+      <p className="home-cta home-cta--disabled" aria-disabled="true">
+        {CREATE_LABEL}
+        <span className="home-cta-note">{note}</span>
+      </p>
+      {access.permission === 'failed' && (
+        <div className="home-notice" role="alert">
+          <span>권한을 확인하지 못했어요</span>
+          <button type="button" className="home-retry" disabled={access.busy} onClick={access.retry}>
+            {access.busy ? '확인 중…' : '다시 시도'}
+          </button>
+        </div>
+      )}
+    </>
+  )
+}
+
 function EmptyHeroCard() {
-  const action = heroAction(null)
   return (
     <section className="home-hero" aria-label="현재 점검">
       <p className="home-hero-name">아직 점검 이력이 없습니다</p>
       <p className="home-hero-sub">새 장서점검 회차를 만들어 점검을 시작해 보세요.</p>
-      <HeroLink action={action} />
+      <CreateLink />
     </section>
   )
 }
 
-function HeroCard({ session }: { session: ScanSessionResponse }) {
-  const finalized = session.status === 'COMPLETED'
-  const { analyses, missing, disposal } = useSessionStatusQueries([session.id], [finalized])
-  const reviews = useReviewSummary(session.status === 'REVIEW' ? session.id : Number.NaN)
-  const [analysis, missingQuery, disposalQuery] = [analyses[0], missing[0], disposal[0]]
+type ProgressCardProps = Extract<HomeSummary, { kind: 'progress' }> & { busy: boolean; retry: () => void }
 
-  const counts = statusCounts({ session, analysis: analysis.data, missing: missingQuery.data, disposal: disposalQuery.data })
-  const action = heroAction(session, reviews.data?.remaining)
-  const failed = [analysis, missingQuery, disposalQuery, reviews].filter((q) => q.isError)
-  const total = session.processingStage === 'ANALYSIS_DONE' ? analysis.data?.counts.total : undefined
-  const badge = session.status === 'IN_PROGRESS' ? 'in-progress' : session.status === 'REVIEW' ? 'review' : 'completed'
+/**
+ * 전체 자료실의 완료 전 회차 수. 목록을 확인하지 못한 동안에는 개수를 대시로 보인다.
+ * 회차 목록은 고정 주소라 이전 값에 기대지 않으므로 언제나 이동할 수 있고, 조회 전용이라 권한을 확인하지 않는다.
+ */
+function ProgressCard({ state, counts, busy, retry }: ProgressCardProps) {
+  const stats = [
+    { status: 'IN_PROGRESS', count: counts?.inProgress ?? null },
+    { status: 'REVIEW', count: counts?.review ?? null },
+  ] as const
 
   return (
-    <section className="home-hero" aria-labelledby="home-hero-name">
-      <div className="home-hero-top">
-        <span className={`home-badge home-badge--${badge}`}>{SESSION_STATUS_LABEL[session.status]}</span>
-        <span className="home-hero-total">
-          {session.processingStage !== 'ANALYSIS_DONE'
-            ? '촬영 결과 수신 전'
-            : total === undefined
-              ? '전체 관측 —'
-              : `전체 관측 ${total}권`}
-        </span>
-      </div>
-      <h3 id="home-hero-name" className="home-hero-name">
-        {session.sessionName}
+    <section className="home-hero" aria-labelledby="home-progress-title">
+      <h3 id="home-progress-title" className="home-card-title">
+        장서점검 진행 현황
       </h3>
+      <p className="home-hero-sub">전체 자료실 기준</p>
 
       <dl className="home-stats">
-        {LEGEND_MARKERS.map((marker) => (
-          <div key={marker} className="home-stat">
-            <dt>
-              <span className={`home-swatch home-swatch--${marker}`} aria-hidden="true" />
-              {MARKER_LABEL[marker]}
-            </dt>
+        {stats.map(({ status, count }) => (
+          <div key={status} className="home-stat">
+            <dt>{SESSION_STATUS_LABEL[status]}</dt>
             <dd>
-              <strong>{formatCount(counts[marker])}</strong>
-              {counts[marker] !== null && <span className="home-stat-unit">권</span>}
+              <strong>{formatCount(count)}</strong>
+              {count !== null && <span className="home-stat-unit">개</span>}
             </dd>
           </div>
         ))}
       </dl>
-      {!finalized && <p className="home-hero-note">소재불명·폐기 검토는 회차를 확정한 뒤에 산출됩니다.</p>}
 
-      {failed.length > 0 && (
+      {state === 'checking' && (
+        <p className="home-hero-note" role="status">
+          {LIST_NOTE.checking}
+        </p>
+      )}
+      {state === 'failed' && (
         <div className="home-notice" role="alert">
-          <span>일부 정보를 불러오지 못했습니다</span>
-          <button
-            type="button"
-            className="home-retry"
-            disabled={failed.some((q) => q.isFetching)}
-            onClick={() => failed.forEach((q) => void q.refetch())}
-          >
-            다시 시도
+          <span>{LIST_NOTE.failed}</span>
+          <button type="button" className="home-retry" disabled={busy} onClick={retry}>
+            {busy ? '불러오는 중…' : '다시 시도'}
           </button>
         </div>
       )}
 
-      <HeroLink action={action} />
+      <HeroLink to={scanPaths.list} label="회차 목록 보기" />
     </section>
   )
 }

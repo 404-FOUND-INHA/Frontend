@@ -13,7 +13,7 @@ export interface MissingCandidateQuery {
   size: number
 }
 
-function toResponse(data: MockData, c: MockMissingCandidate): MissingCandidateResponse {
+export function toResponse(data: MockData, c: MockMissingCandidate): MissingCandidateResponse {
   return {
     candidateId: c.id,
     book: bookBrief(data, c.bookId),

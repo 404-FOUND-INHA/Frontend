@@ -17,12 +17,11 @@ beforeEach(() => {
 afterEach(() => client.clear())
 
 describe('홈 쿼리 키', () => {
-  it('홈 키는 모두 home 아래에 있어 Mock을 쓰는 장서점검 화면의 캐시와 섞이지 않는다', () => {
+  it('홈 키는 모두 home 아래에 있어 장서점검 화면의 캐시와 섞이지 않는다', () => {
     const keys = [
       homeKeys.rooms(),
       homeKeys.sessions(['COMPLETED']),
       homeKeys.analysis(5),
-      homeKeys.reviewSummary(5),
       homeKeys.missingCount(5),
       homeKeys.disposalCount(5),
     ]

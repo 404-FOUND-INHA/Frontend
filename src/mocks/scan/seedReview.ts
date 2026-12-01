@@ -66,14 +66,23 @@ function findBookSeenOnlyIn(sessionId: number, observations: readonly MockObserv
   return found.bookId
 }
 
+export interface SeedOptions {
+  /**
+   * 앱에서 쓰는 시드. MVP 가정(사서가 모든 검토 대상 도서를 확인해 확정하고, 도서 1권은 관측 1건)에 맞춰 식별 불가·제외
+   * 대신 그 서가의 다른 도서로 확정한다. 끄면 그런 과거 기록도 담는다(그 기록의 처리를 확인하는 테스트용).
+   */
+  identifyAll?: boolean
+}
+
 export function buildSeedReviews(
   source: Pick<MockData, 'sessions' | 'books' | 'observations'>,
+  { identifyAll = false }: SeedOptions = {},
 ): Pick<MockData, 'users' | 'books' | 'reviews'> {
   const missingId = findBookSeenOnlyIn(2, source.observations)
   const books: MockBook[] = source.books.map((b) => (b.id === missingId ? { ...b, lifecycleStatus: 'MISSING' } : { ...b }))
   const reviews: MockReview[] = []
 
-  function addMissingBook(shelfId: number): number {
+  function addReviewBook(shelfId: number, lifecycleStatus: 'NORMAL' | 'MISSING' = 'MISSING'): number {
     const id = books.length + 1
     books.push({
       id,
@@ -81,7 +90,7 @@ export function buildSeedReviews(
       title: '검토에서 확인한 도서',
       callNumber: `813.7 검${id}`,
       copyNumber: null,
-      lifecycleStatus: 'MISSING',
+      lifecycleStatus,
       expectedShelfId: shelfId,
       currentShelfId: shelfId,
       loanStatus: 'AVAILABLE',
@@ -115,13 +124,17 @@ export function buildSeedReviews(
       const index = used.get(reason) ?? 0
       used.set(reason, index + 1)
       const decision = decisionFor(session, reason, index)
+      if (identifyAll && (decision.kind === 'unidentified' || decision.kind === 'exclude')) {
+        record(o, order, identified(addReviewBook(o.shelfId, 'NORMAL'), 'NORMAL'))
+        continue
+      }
       switch (decision.kind) {
         case 'identifyMatched':
           if (o.bookId === null) throw new Error(`관측 ${o.id}: 자동 매칭 도서가 없습니다`)
           record(o, order, identified(o.bookId, decision.finalStatus))
           break
         case 'identifyMissingBook':
-          record(o, order, identified(addMissingBook(o.shelfId), 'NORMAL'))
+          record(o, order, identified(addReviewBook(o.shelfId), 'NORMAL'))
           break
         case 'unidentified':
           record(o, order, { action: 'MARK_UNIDENTIFIED', finalStatus: 'UNIDENTIFIED', finalBookId: null, comment: null })

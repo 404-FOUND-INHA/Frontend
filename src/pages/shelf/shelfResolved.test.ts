@@ -1,0 +1,210 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { createElement, type ReactNode } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { allScanReviewsQueryOptions } from '@/hooks/scan/useAllScanReviews'
+import { completedSessionsQueryOptions } from '@/hooks/scan/useLatestCompletedSession'
+import { scanAnalysisQueryOptions } from '@/hooks/scan/useScanAnalysis'
+import { scanSessionQueryOptions } from '@/hooks/scan/useScanSession'
+import { shelfObservationsQueryOptions } from '@/hooks/scan/useShelfObservations'
+import { shelvesQueryOptions } from '@/hooks/scan/useShelves'
+import { findInvariantViolations, findJudgementViolations } from '@/mocks/scan/invariants'
+import { createSeedData } from '@/mocks/scan/seed'
+import { getScanStore, resetScanStore } from '@/mocks/scan/store'
+import { resetMisplacedActions, saveMisplacedAction } from './actions/misplaced/misplacedActionApi'
+import { misplacedActionsQueryOptions } from './actions/misplaced/useMisplacedAction'
+import BookActions from './actions/BookActions'
+import { useActionSheet } from './actions/useActionSheet'
+import type { ShelfBook, ShelfDetailModel } from './detail/shelfDetailModel'
+import { useShelfDetail } from './detail/useShelfDetail'
+import { buildShelfMapModel, type ShelfMapModel } from './shelfMapModel'
+import { useShelfRoundData } from './useShelfRoundData'
+
+// 이상 도서의 조치를 마친 뒤의 서가 표시(Mock). 배치도와 서가 상세가 같은 기준을 쓰는지 함께 확인한다.
+
+let client: QueryClient
+
+beforeEach(() => {
+  resetScanStore({ now: () => Date.parse('2026-11-26T03:00:00Z') })
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false, retryOnMount: false, refetchOnMount: false, staleTime: 60_000 } },
+  })
+})
+
+afterEach(() => {
+  client.clear()
+  resetMisplacedActions()
+})
+
+const render = (element: ReactNode) => renderToStaticMarkup(createElement(QueryClientProvider, { client }, element))
+const textOf = (html: string) => html.replaceAll('<!-- -->', '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+
+/** 지금의 저장 값으로 서가 상세와 배치도의 서가 모델을 만든다. */
+async function view(sessionId: number, code: string) {
+  const shelf = getScanStore().getShelves({ includeInactive: true }).find((s) => s.shelfCode === code)!
+  client.clear()
+  await client.fetchQuery(completedSessionsQueryOptions())
+  await client.fetchQuery(shelvesQueryOptions({ zone: shelf.zone!, includeInactive: true }))
+  const session = await client.fetchQuery(scanSessionQueryOptions(sessionId))
+  await client.fetchQuery(scanAnalysisQueryOptions(sessionId))
+  await client.fetchQuery(allScanReviewsQueryOptions(sessionId))
+  await client.fetchQuery(shelfObservationsQueryOptions(sessionId, shelf.id))
+  await client.fetchQuery(misplacedActionsQueryOptions(sessionId))
+  const basis = { status: 'ready' as const, session }
+  let detail!: ShelfDetailModel
+  let map!: ShelfMapModel
+  function Probe() {
+    detail = useShelfDetail({ shelfId: shelf.id, zone: shelf.zone!, basis }).model
+    const { shelves, ...round } = useShelfRoundData(shelf.zone!, basis, [])
+    if (shelves.status === 'ready') map = buildShelfMapModel({ shelves, ...round, observations: new Map() })
+    return null
+  }
+  render(createElement(Probe))
+  if (detail.kind !== 'shelf' || map.kind !== 'map') throw new Error('서가 모델이 필요합니다')
+  const onMap = map.entries.find((e) => e.shelfId === shelf.id)!
+  // 배치도와 상세의 건수와 마커가 같다.
+  expect([onMap.counts, onMap.markers]).toEqual([detail.entry.counts, detail.entry.markers])
+  const books = detail.books!
+  return {
+    shelfId: shelf.id,
+    counts: detail.entry.counts!,
+    markers: detail.entry.markers,
+    books,
+    book: (observationId: number) => books.find((b) => b.observationId === observationId)!,
+  }
+}
+
+const targetOf = (sessionId: number, shelfId: number, book: ShelfBook) => ({
+  sessionId,
+  shelfId,
+  observationId: book.observationId,
+  bookId: book.book!.bookId,
+  reviewId: book.review?.reviewId ?? null,
+})
+const shown = (book: ShelfBook) => [book.status, book.appearance.fill, book.appearance.markers, book.resolution !== null]
+const card = (book: ShelfBook, editable = true) =>
+  render(
+    createElement(BookActions, {
+      book,
+      observedShelfCode: 'B-01',
+      location: null,
+      access: { access: editable ? 'editable' : 'closed', busy: false, retry: () => {} },
+      onReopenReview: () => {},
+    }),
+  )
+function sheetActive(book: ShelfBook) {
+  let active!: boolean
+  function Probe() {
+    active = useActionSheet(book, true).active
+    return null
+  }
+  render(createElement(Probe))
+  return active
+}
+
+describe('자동 판정 오배치의 이동 완료', () => {
+  it('그 도서만 정상 색으로 바꾸고 미조치 건수에서 빼며, 카드에 조치 기록을 보여 준다', async () => {
+    const before = await view(2, 'B-01')
+    const [first, second] = before.books.filter((b) => b.status === 'MISPLACED')
+    expect(before.counts).toMatchObject({ misplaced: 2 })
+    expect(sheetActive(first)).toBe(true)
+
+    await saveMisplacedAction(targetOf(2, before.shelfId, first), { result: 'MOVED', memo: '제자리에 꽂음' })
+    const after = await view(2, 'B-01')
+
+    expect(shown(after.book(first.observationId))).toEqual(['NORMAL', 'plain', [], true])
+    expect(shown(after.book(second.observationId))).toEqual(['MISPLACED', 'misplaced', ['misplaced'], false])
+    expect(after.counts).toMatchObject({ misplaced: 1, normal: before.counts.normal + 1, total: before.counts.total })
+    // 자동 분석 결과는 그대로다.
+    expect(after.book(first.observationId).observation).toEqual(first.observation)
+    expect(sheetActive(after.book(first.observationId))).toBe(false)
+    const text = textOf(card(after.book(first.observationId)))
+    expect(text).toMatch(
+      /조치 기록 기존 상태 오배치 조치 결과 정상으로 처리하기 정상 배치 서가 \S+ 서가 조치자 김사서 조치 일시 [\d.]+ [\d:]+ 조치 메모 제자리에 꽂음/,
+    )
+    expect(text).not.toContain('검토 취소')
+
+    await saveMisplacedAction(targetOf(2, before.shelfId, second), { result: 'MOVED', memo: null })
+    const done = await view(2, 'B-01')
+    expect(done.counts.misplaced).toBe(0)
+    expect(done.markers).not.toContain('misplaced')
+  })
+})
+
+describe('사서 검토를 거치는 조치', () => {
+  const NORMAL_BOOK_SHELF = 'B-02'
+  async function pending() {
+    const before = await view(2, NORMAL_BOOK_SHELF)
+    const book = before.books.find((b) => b.status === 'REVIEW_REQUIRED')!
+    return { before, observationId: book.observationId }
+  }
+  /** 이 회차에서 아직 확정하지 않은 도서. here면 정상 배치 서가가 이 서가다. */
+  function bookFor(shelfId: number, here: boolean) {
+    const data = getScanStore().snapshot()
+    const observations = data.observations.filter((o) => o.sessionId === 2)
+    const ids = new Set(observations.map((o) => o.id))
+    const used = new Set([
+      ...observations.map((o) => o.bookId),
+      ...data.reviews.filter((r) => ids.has(r.observationId)).map((r) => r.finalBookId),
+    ])
+    return data.books.find(
+      (b) => !used.has(b.id) && b.lifecycleStatus === 'NORMAL' && b.expectedShelfId !== null && (b.expectedShelfId === shelfId) === here,
+    )!.id
+  }
+  /** 최종 판정은 저장소가 정상 배치 서가로 정한다. */
+  const identify = (observationId: number, finalBookId: number) =>
+    getScanStore().saveReview(2, observationId, { action: 'IDENTIFY_BOOK', finalBookId, comment: '확인함' })
+
+  it('정상으로 확정하면 조치 완료이고, 검토를 취소하면 다시 검토 필요다', async () => {
+    const { before, observationId } = await pending()
+    identify(observationId, bookFor(before.shelfId, true))
+    const after = await view(2, NORMAL_BOOK_SHELF)
+
+    expect(shown(after.book(observationId))).toEqual(['NORMAL', 'plain', [], true])
+    expect(after.counts.reviewRequired).toBe(before.counts.reviewRequired - 1)
+    const text = textOf(card(after.book(observationId)))
+    expect(text).toMatch(/기존 상태 검토 필요 조치 결과 도서 식별 확정 \(정상\) 조치자 김사서 조치 일시 .* 조치 메모 확인함/)
+    expect(text).toContain('검토 수정')
+    expect(text).toContain('검토 취소')
+    expect(textOf(card(after.book(observationId), false))).not.toContain('검토 취소')
+
+    getScanStore().deleteReview(2, observationId)
+    const cancelled = await view(2, NORMAL_BOOK_SHELF)
+    expect(shown(cancelled.book(observationId))).toEqual(['REVIEW_REQUIRED', 'reviewRequired', ['reviewRequired'], false])
+    expect(cancelled.counts).toEqual(before.counts)
+  })
+
+  it('오배치로 확정하면 식별만으로는 정상이 아니고, 이동 완료 뒤에 정상이다. 검토를 다시 만들면 이전 기록은 쓰지 않는다', async () => {
+    const { before, observationId } = await pending()
+    const bookId = bookFor(before.shelfId, false)
+    identify(observationId, bookId)
+    const identified = await view(2, NORMAL_BOOK_SHELF)
+    expect(shown(identified.book(observationId))).toEqual(['MISPLACED', 'misplaced', ['misplaced'], false])
+    expect(identified.counts.misplaced).toBe(before.counts.misplaced + 1)
+
+    await saveMisplacedAction(targetOf(2, before.shelfId, identified.book(observationId)), { result: 'MOVED', memo: null })
+    const moved = await view(2, NORMAL_BOOK_SHELF)
+    expect(shown(moved.book(observationId))).toEqual(['NORMAL', 'plain', [], true])
+    expect(moved.counts).toMatchObject({ misplaced: before.counts.misplaced, reviewRequired: 0 })
+    expect(textOf(card(moved.book(observationId)))).toContain('기존 상태 검토 필요 (식별 결과 오배치)')
+
+    getScanStore().deleteReview(2, observationId)
+    const cancelled = await view(2, NORMAL_BOOK_SHELF)
+    expect(cancelled.book(observationId).status).toBe('REVIEW_REQUIRED')
+    expect(cancelled.counts).toEqual(before.counts)
+
+    identify(observationId, bookId)
+    const again = await view(2, NORMAL_BOOK_SHELF)
+    expect(again.book(observationId).status).toBe('MISPLACED')
+    expect(again.counts.misplaced).toBe(before.counts.misplaced + 1)
+  })
+})
+
+describe('앱의 Mock 시드', () => {
+  it('식별 불가·제외 기록이 없고 저장 데이터 규칙을 지킨다', () => {
+    const data = createSeedData({ identifyAll: true })
+    expect(data.reviews.filter((r) => r.action !== 'IDENTIFY_BOOK')).toEqual([])
+    expect(findInvariantViolations(data)).toEqual([])
+    expect(findJudgementViolations(data)).toEqual([])
+  })
+})

@@ -74,6 +74,10 @@ export const scanKeys = {
   shelves: (params?: ShelfListParams) => ['scan', 'shelves', normalizeShelfParams(params)] as const,
   /** 서가 하나. 서가 조회 접두사에 포함된다. */
   shelf: (shelfId: number) => ['scan', 'shelves', 'detail', shelfId] as const,
+  /** 관측 1건의 검토 저장·취소 mutation. 두 작업이 같은 키를 써 겹쳐 보내지 않는다. */
+  reviewChange: (sessionId: number, observationId: number) => ['scan', 'reviewChange', sessionId, observationId] as const,
+  /** 소재불명 후보 1건의 확인 결과 저장 mutation */
+  missingReview: (candidateId: number) => ['scan', 'missingReview', candidateId] as const,
   /** 회차 확정 mutation */
   finalize: (sessionId: number) => ['scan', 'finalize', sessionId] as const,
   /** 회차 삭제 mutation */

@@ -89,6 +89,18 @@ export interface BookCardView {
   matched: { title: string; callNumber: string; registrationNo: string } | null
 }
 
+/** 관측에서 인식한 값. 받지 못한 항목은 빼고 돌려준다. */
+export function recognizedFields(observation: ShelfBook['observation']): Field[] {
+  const recognized: [string, string | null][] = [
+    ['인식 라벨', observation.detectedLabelRaw],
+    ['인식 제목', observation.detectedTitle],
+    ['분류기호', observation.detectedClassificationNo],
+    ['도서기호', observation.detectedBookSymbol],
+    ['복본기호', observation.detectedCopyNumber],
+  ]
+  return recognized.flatMap(([label, value]) => (value ? [{ label, value }] : []))
+}
+
 export function bookCardView(book: ShelfBook, context: CardContext): BookCardView {
   const { observation, status } = book
   const identified = status === 'NORMAL' || status === 'MISPLACED'
@@ -116,19 +128,12 @@ export function bookCardView(book: ShelfBook, context: CardContext): BookCardVie
     }
   }
 
-  const recognized: [string, string | null][] = [
-    ['인식 라벨', observation.detectedLabelRaw],
-    ['인식 제목', observation.detectedTitle],
-    ['분류기호', observation.detectedClassificationNo],
-    ['도서기호', observation.detectedBookSymbol],
-    ['복본기호', observation.detectedCopyNumber],
-  ]
   return {
     ...base,
     identified: null,
     vision: {
       reason: observation.statusReason && STATUS_REASON_LABEL[observation.statusReason],
-      fields: recognized.flatMap(([label, value]) => (value ? [{ label, value }] : [])),
+      fields: recognizedFields(observation),
     },
     matched: book.book,
   }

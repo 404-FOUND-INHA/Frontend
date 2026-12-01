@@ -4,11 +4,13 @@ import type { ScanRoomResponse, ScanSessionResponse } from '@/types/scan/api'
 import {
   barHeight,
   chartMax,
+  countOpenSessions,
+  createBlockedNote,
   formatCount,
-  heroAction,
-  pickHeroSession,
+  homeSummary,
   pickRoom,
   recentFinalizedSessions,
+  sessionListState,
   sessionShortLabel,
   statusCounts,
 } from './homeView'
@@ -54,16 +56,6 @@ describe('기준 자료실', () => {
 
   it('확정 회차의 자료실이 목록에 없으면 다음 규칙으로 넘어간다', () => {
     expect(pickRoom(ROOMS, session(1, { zone: '없는실' }), [])?.zone).toBe('A실')
-  })
-})
-
-describe('기준 회차', () => {
-  it('자료실의 진행 중 회차가 있으면 그 회차, 없으면 최근 확정 회차다', () => {
-    const open = [session(2, { zone: 'B실', status: 'REVIEW' }), session(3, { zone: 'A실', status: 'IN_PROGRESS' })]
-    const latest = session(1)
-    expect(pickHeroSession('A실', open, latest)?.id).toBe(3)
-    expect(pickHeroSession('C실', open, latest)?.id).toBe(1)
-    expect(pickHeroSession('C실', open, null)).toBeNull()
   })
 })
 
@@ -134,14 +126,74 @@ describe('상태별 권수', () => {
   })
 })
 
-describe('바로가기', () => {
-  it('회차 상태에 맞는 문구와 경로다', () => {
-    expect(heroAction(null)).toEqual({ label: '새 점검 시작하기', to: '/scan/new' })
-    expect(heroAction(session(7, { status: 'IN_PROGRESS' }))).toEqual({ label: '점검 진행 상황 보기', to: '/scan/7' })
-    expect(heroAction(session(7, { status: 'REVIEW' }), 3)).toEqual({ label: '검토 이어하기 · 미처리 3건', to: '/scan/7' })
-    expect(heroAction(session(7, { status: 'REVIEW' }), 0).label).toBe('검토 완료 · 회차 확정하기')
-    expect(heroAction(session(7, { status: 'REVIEW' })).label).toBe('검토 이어하기')
-    expect(heroAction(session(7))).toEqual({ label: '점검 결과 보기', to: '/scan/7' })
+describe('새 점검 권한 안내', () => {
+  it('새 점검은 사서로 확인했을 때만 연결하고, 확인 중·확인 실패·권한 없음을 다르게 알린다', () => {
+    expect(createBlockedNote('allowed')).toBeNull()
+    const notes = (['checking', 'failed', 'denied'] as const).map(createBlockedNote)
+    expect(notes).toEqual(['권한을 확인하는 중이에요', '권한을 확인한 뒤 이용할 수 있어요', '새 점검은 사서만 만들 수 있어요'])
+  })
+})
+
+describe('완료 전 회차의 개수', () => {
+  it('진행 중과 검토 중을 따로 세고, 없는 상태는 0이다', () => {
+    const statuses = (...list: ScanSessionResponse['status'][]) => list.map((status) => ({ status }))
+    expect(countOpenSessions(statuses('REVIEW', 'IN_PROGRESS', 'REVIEW'))).toEqual({ inProgress: 1, review: 2 })
+    expect(countOpenSessions(statuses('IN_PROGRESS'))).toEqual({ inProgress: 1, review: 0 })
+    expect(countOpenSessions(statuses('REVIEW'))).toEqual({ inProgress: 0, review: 1 })
+    expect(countOpenSessions([])).toEqual({ inProgress: 0, review: 0 })
+  })
+})
+
+describe('홈 상단에 보일 것', () => {
+  const CURRENT = { invalidated: false, refetchError: false, fetching: false, paused: false }
+  const REFETCHING = { ...CURRENT, fetching: true }
+  const CHANGED = { invalidated: true, refetchError: false, fetching: true, paused: false }
+  const FAILED = { invalidated: true, refetchError: true, fetching: false, paused: false }
+  const PAUSED = { ...CURRENT, paused: true }
+  const open = [{ status: 'REVIEW' as const }]
+  const done = [{ status: 'COMPLETED' as const }]
+  const counts = { kind: 'progress', state: 'current', counts: { inProgress: 0, review: 1 } }
+  const checking = { kind: 'progress', state: 'checking', counts: null }
+  const failed = { kind: 'progress', state: 'failed', counts: null }
+  const empty = { kind: 'empty' }
+  const none = { kind: 'none' }
+
+  type Query = typeof CURRENT
+  it.each<[string, typeof open | [], Query, typeof done | [], Query, object]>([
+    ['완료 전 회차가 있으면 개수', open, CURRENT, [], CURRENT, counts],
+    ['바뀐 것 없이 다시 받는 동안에는 받은 개수', open, REFETCHING, done, REFETCHING, counts],
+    ['완료 전 회차가 있으면 확정 목록의 실패와 무관하게 개수', open, CURRENT, done, FAILED, counts],
+    ['완료 회차만', [], CURRENT, done, CURRENT, none],
+    ['완료 회차가 있으면 확정 목록의 실패와 무관하게 숨김', [], CURRENT, done, FAILED, none],
+    ['회차가 하나도 없음', [], CURRENT, [], CURRENT, empty],
+    ['진행 중 목록을 새로 받는 중', open, CHANGED, done, CURRENT, checking],
+    ['진행 중 목록 실패(이전 개수 있음)', open, FAILED, done, CURRENT, failed],
+    ['진행 중 목록 실패(이전 값은 0건, 완료만)', [], FAILED, done, CURRENT, failed],
+    ['진행 중 목록 실패(이전 값은 회차 없음)', [], FAILED, [], CURRENT, failed],
+    ['0건이지만 확정 목록을 받는 중', [], CURRENT, [], REFETCHING, checking],
+    ['0건이지만 진행 중 목록을 받는 중', [], REFETCHING, [], CURRENT, checking],
+    ['0건이지만 확정 목록이 무효', [], CURRENT, [], CHANGED, checking],
+    ['0건이지만 확정 목록 실패', [], CURRENT, [], FAILED, failed],
+    ['0건이지만 진행 중 목록이 연결을 기다림', [], PAUSED, [], CURRENT, checking],
+    ['0건이지만 확정 목록이 연결을 기다림', [], CURRENT, [], PAUSED, checking],
+  ])('%s', (_label, openSessions, openQuery, completed, completedQuery, expected) => {
+    expect(
+      homeSummary({ sessions: openSessions, ...openQuery }, { sessions: completed, ...completedQuery }),
+    ).toEqual(expected)
+  })
+})
+
+describe('회차 목록의 상태', () => {
+  it.each<[string, boolean, boolean, boolean, string]>([
+    ['받은 목록', false, false, false, 'current'],
+    ['화면을 다시 열어 받는 중', false, false, true, 'current'],
+    ['바꾼 뒤 새 목록을 받는 중', true, false, true, 'checking'],
+    ['바꾼 뒤 조회가 멈춤(오프라인 등)', true, false, false, 'failed'],
+    ['재조회 실패', true, true, false, 'failed'],
+    ['실패 뒤 다시 시도하는 중', true, true, true, 'failed'],
+    ['무효 표시 없이 실패 상태', false, true, false, 'failed'],
+  ])('%s', (_label, invalidated, refetchError, fetching, expected) => {
+    expect(sessionListState({ invalidated, refetchError, fetching })).toBe(expected)
   })
 })
 

@@ -419,16 +419,16 @@ describe('서가 요약', () => {
 
   it('0건이 아닌 분류만 색 표시, 건수와 함께 쓴다', () => {
     expect(shelfSummary(entry(), status())).toEqual([
-      { marker: 'normal', text: '정상 2건' },
-      { marker: 'misplaced', text: '오배치 2건' },
-      { marker: 'reviewRequired', text: '검토 필요 1건' },
+      { marker: 'normal', text: '정상 2권' },
+      { marker: 'misplaced', text: '오배치 2권' },
+      { marker: 'reviewRequired', text: '검토 필요 1권' },
       { marker: 'missing', text: '소재불명 3권' },
     ])
     expect(texts(entry({ disposal: 2 }), status())).toContain('폐기 검토 2권')
   })
 
   it('정상 건수는 판정 정상이 아니라 화면의 정상 건수이고, 0건이면 쓰지 않는다', () => {
-    expect(texts(clean({ normal: 3 }), status())).toEqual(['정상 3건'])
+    expect(texts(clean({ normal: 3 }), status())).toEqual(['정상 3권'])
     expect(texts(clean({ normal: 0, disposal: 5 }), status())).toEqual(['폐기 검토 5권'])
   })
 
@@ -447,7 +447,7 @@ describe('서가 요약', () => {
   })
 
   it('정상만 있는 서가는 정상 건수를 쓴다', () => {
-    expect(shelfSummary(clean({ markers: ['normal'] }), status())).toEqual([{ marker: 'normal', text: '정상 5건' }])
+    expect(shelfSummary(clean({ markers: ['normal'] }), status())).toEqual([{ marker: 'normal', text: '정상 5권' }])
   })
 
   it.each<[string, Partial<ShelfMapStatus>, Partial<ShelfMapEntry>, string]>([
@@ -462,7 +462,7 @@ describe('서가 요약', () => {
   ])('%s인 서가는 알 수 없는 분류를 0건으로 쓰지 않는다', (_label, statusOverrides, entryOverrides, text) => {
     // 확인한 정상 건수는 함께 보여 주고, 정상도 없으면 알 수 없다는 안내만 남는다.
     const known = text === '판정 보류' ? [] : [text]
-    expect(texts(clean(entryOverrides), status(statusOverrides))).toEqual(['정상 5건', ...known])
+    expect(texts(clean(entryOverrides), status(statusOverrides))).toEqual(['정상 5권', ...known])
     const noNormal = clean({ counts: countsOf({}), ...entryOverrides })
     expect(texts(noNormal, status(statusOverrides))).toEqual([text])
   })
@@ -482,7 +482,7 @@ describe('서가 요약', () => {
     ['loading', '불러오는 중'],
   ] as const)('검토 결과(%s)를 모르는 관측이 있으면 알린다', (reviews, text) => {
     const unknown = clean({ counts: countsOf({ normal: 3, unconfirmed: 1 }) })
-    expect(texts(unknown, status({ reviews }))).toEqual(['정상 3건', text])
+    expect(texts(unknown, status({ reviews }))).toEqual(['정상 3권', text])
     expect(shelfAccessibleName(unknown, status({ reviews }))).toBe(`A-01 서가, ${text}`)
   })
 

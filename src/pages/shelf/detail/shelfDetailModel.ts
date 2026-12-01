@@ -2,6 +2,8 @@ import type { MatchedBook, ObservationItem, ShelfObservationsResponse } from '@/
 import type { ShelfCandidateBook, ShelfCandidatesResponse } from '@/types/scan/evaluation'
 import type { MissingCandidateResponse } from '@/types/scan/missingCandidate'
 import type { BookBrief, ReviewItem, ReviewResult } from '@/types/scan/review'
+import type { MisplacedActionRecord } from '../actions/misplaced/misplacedActionApi'
+import { findMovedRecord } from '../actions/misplaced/misplacedRecords'
 import { displayStatusOf, type DisplayStatus } from '../observationStatus'
 import {
   CLOSED_STATUSES,
@@ -18,6 +20,7 @@ import { buildShelfScene, type ShelfScene } from './shelfLayout'
 // 사서 검토 결과와 폐기 검토 후보를 연결한다. 서로 다른 기준을 섞지 않는다.
 //   - 서가의 도서: 그 회차에 이 서가에서 관측한 것. 도서 한 권이 아니라 관측 한 건이며 observationId로 구분한다.
 //     사서가 식별 불가나 제외로 마친 관측은 내부 검토 결과라 서가에 놓지 않는다.
+//   - 조치 완료: 이상 관측이 사서의 정상 확정이나 오배치 이동 조치로 끝난 것. 정상으로 표시하고 기록은 따로 남긴다.
 //   - 관측의 도서: 자동 분석이 정상·오배치로 판정했거나 사서가 확정한 도서. (Backend가 가치평가하는 대상)
 //   - 폐기 검토 권수: 도서의 현재 서가가 이 서가인 후보 (배치도와 같다)
 //   - 폐기 검토 표시: 이 서가에서 관측한 도서 가운데 그 회차의 후보 (현재 서가가 어디든)
@@ -62,12 +65,20 @@ export function bookAppearance(status: ShelfBookStatus, disposalCandidate: boole
   }
 }
 
+/** 이상 도서의 조치를 마친 근거. moved는 오배치 이동 조치 기록이고, 사서의 정상 확정으로 끝났으면 null이다. */
+export interface ShelfResolution {
+  moved: MisplacedActionRecord | null
+}
+
 /** 서가에 놓는 관측 도서 한 건 */
 export interface ShelfBook {
   observationId: number
   /** 자동 분석 원본 */
   observation: ObservationItem
+  /** 지금의 관리 상태. 이동 조치를 마친 오배치는 정상이다. */
   status: ShelfBookStatus
+  /** 이상 도서였고 조치를 마쳤으면 그 근거. 처음부터 정상이거나 조치 전이면 null */
+  resolution: ShelfResolution | null
   /** 사서 검토 결과. 검토 대상이 아니거나, 검토하지 않았거나, 결과를 모르면 null */
   review: ReviewResult | null
   /**
@@ -83,13 +94,6 @@ export interface ShelfBook {
    */
   disposalCandidate: boolean | null
   appearance: BookAppearance
-}
-
-/** 사서가 식별 불가나 제외로 마친 관측. 내부 검토 결과로만 두고 화면에 표시하지 않는다. */
-export interface UnshownObservation {
-  observationId: number
-  observation: ObservationItem
-  review: ReviewResult
 }
 
 export interface ShelfDisposal {
@@ -115,8 +119,6 @@ export type ShelfDetailModel =
       observationStatus: Exclude<Source<unknown>['status'], 'sessionMissing'>
       /** 인식 순서. 알 수 없으면 null이고, 빈 배열은 놓을 관측 0건이다. */
       books: ShelfBook[] | null
-      /** books에 넣지 않은 식별 불가·제외 관측. 관측 목록을 모르면 null */
-      unshown: UnshownObservation[] | null
       scene: ShelfScene
       /** 알 수 없으면 null (0건과 다르다) */
       missing: MissingCandidateResponse[] | null
@@ -139,6 +141,8 @@ export interface ShelfDetailSources {
   disposal: Source<ShelfCandidatesResponse>
   /** 분석 결과의 조회 상태. 서가를 찾지 못했을 때 없는 서가인지 아직 모르는지를 가른다. */
   analysisStatus: Source<unknown>['status']
+  /** 회차의 오배치 조치 기록 */
+  moved?: readonly MisplacedActionRecord[]
 }
 
 /** map은 서가 목록을 받기 전에는 null이고, 그때의 상태가 shelvesStatus다. */
@@ -146,7 +150,7 @@ export function buildShelfDetail(
   map: ShelfMapModel | null,
   shelvesStatus: 'loading' | 'error',
   shelfId: number,
-  { observations, reviews, finalized, missing, disposal, analysisStatus }: ShelfDetailSources,
+  { observations, reviews, finalized, missing, disposal, analysisStatus, moved = [] }: ShelfDetailSources,
 ): ShelfDetailModel {
   if (!map) return { kind: 'pending', status: shelvesStatus }
   if (map.kind === 'sessionMissing' || observations.status === 'sessionMissing') return { kind: 'sessionMissing' }
@@ -175,29 +179,33 @@ export function buildShelfDetail(
   }
 
   const books: ShelfBook[] | null = items && []
-  const unshown: UnshownObservation[] | null = items && []
   for (const observation of items ?? []) {
     const { observationId, matchedBook } = observation
     const item = reviewByObservation.get(observationId)
-    const status = displayStatusOf(observation.analysisStatus, item, finalized)
+    const judged = displayStatusOf(observation.analysisStatus, item, finalized)
     const review = observation.analysisStatus === 'REVIEW_REQUIRED' ? (item?.review ?? null) : null
-    if (status === 'UNIDENTIFIED' || status === 'EXCLUDED') {
-      unshown!.push({ observationId, observation, review: review! })
-      continue
-    }
+    if (judged === 'UNIDENTIFIED' || judged === 'EXCLUDED') continue
     // 사서가 확정한 도서가 있으면 자동 매칭 도서를 대신한다. 검토 전에는 자동 분석 결과를 보여 준다.
-    const shown = status === 'UNCONFIRMED' ? null : review ? review.finalBook : matchedBook
+    const shown = judged === 'UNCONFIRMED' ? null : review ? review.finalBook : matchedBook
     const book: BookBrief | null = shown && {
       bookId: shown.bookId,
       registrationNo: shown.registrationNo,
       title: shown.title,
       callNumber: shown.callNumber,
     }
+    const movedRecord =
+      judged === 'MISPLACED'
+        ? findMovedRecord(moved, { observationId, bookId: book?.bookId, reviewId: review?.reviewId ?? null })
+        : null
+    const status: ShelfBookStatus = movedRecord ? 'NORMAL' : judged
+    const resolution: ShelfResolution | null =
+      observation.analysisStatus !== 'NORMAL' && status === 'NORMAL' ? { moved: movedRecord } : null
     const disposalCandidate = book && isIdentified(status) ? candidacyOf(book.bookId) : null
     books!.push({
       observationId,
       observation,
       status,
+      resolution,
       review,
       book,
       bookDetail: book && matchedBook?.bookId === book.bookId ? matchedBook : null,
@@ -240,10 +248,11 @@ export function buildShelfDetail(
     missing.status === 'ready' && entry.missing !== null
       ? missing.data.filter((candidate) => candidate.expectedShelfId === shelfId)
       : null
+  // 이동 조치를 한 도서는 이 서가의 도서가 아니라서 위치 추정의 기준에서 뺀다.
   const expected = estimateExpectedPositions(
     missingHere ?? [],
     (books ?? []).flatMap((b) =>
-      b.status === 'NORMAL' && b.book ? [{ observationId: b.observationId, book: b.book }] : [],
+      b.status === 'NORMAL' && !b.resolution?.moved && b.book ? [{ observationId: b.observationId, book: b.book }] : [],
     ),
   )
 
@@ -260,7 +269,6 @@ export function buildShelfDetail(
     evaluation: map.evaluation,
     observationStatus: observations.status,
     books,
-    unshown,
     scene: buildShelfScene(
       shelfId,
       books && books.map((b) => b.observation),

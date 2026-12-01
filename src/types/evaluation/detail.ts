@@ -50,6 +50,12 @@ export interface EvaluationAxis {
   probabilityDistribution: Record<string, number> | null
 }
 
+/**
+ * 종합 평가가 없으면 404(EVAL_006)다. 가중치와 기준 점수는 구조화되어 오지 않고 composite.reason 문장에만 있다.
+ * JEV 결과는 종합 평가보다 나중에 저장될 수 있어, jev가 있어도 종합 점수에 반영되지 않았을 수 있다(각 evaluatedAt으로
+ * 구분한다). JEV 축의 rawScore는 0~4 단계 점수, normalizedScore는 0~100이고, 확률 분포의 키는 단계 번호, 값은 0~1이다.
+ * 결과가 없는 평가축은 axes에서 빠진다.
+ */
 export interface EvaluationDetailResponse {
   sessionId: number
   book: EvaluationDetailBook

@@ -6,11 +6,16 @@ import type {
   EvaluationListResponse,
   ShelfCandidatesResponse,
 } from '@/types/scan/evaluation'
-import type { MissingCandidateListParams, MissingCandidateResponse } from '@/types/scan/missingCandidate'
+import type {
+  MissingCandidateListParams,
+  MissingCandidateResponse,
+  MissingCandidateReviewRequest,
+} from '@/types/scan/missingCandidate'
 import { request } from './client'
-import { simulateLatency } from './scanSessions'
+import { simulateLatency, type SendCheck } from './scanSessions'
+import { withSendCheck } from './sendCheck'
 
-// 최종 점검 결과(소재불명 후보, 폐기 검토 후보) 데이터 접근 계층. scanSessions.ts와 같은 규칙을 따른다: http 모드면
+// 최종 점검 결과(소재불명 후보와 확인 저장, 폐기 검토 후보) 데이터 접근 계층. scanSessions.ts와 같은 규칙을 따른다: http 모드면
 // Backend를, mock 모드면 Mock 저장소를 쓰고, 반환 타입은 실제 API의 data와 같으며, 실패해도 Mock으로 대체하지 않는다.
 
 /** GET /api/scan-sessions/{sessionId}/missing-candidates */
@@ -47,4 +52,18 @@ export async function getDisposalCandidatesByShelf(sessionId: number): Promise<S
   }
   await simulateLatency()
   return getScanStore().getDisposalCandidatesByShelf(sessionId)
+}
+
+/** PUT /api/missing-candidates/{candidateId}/review. beforeSend는 http 모드에서만 쓴다. */
+export async function recordMissingCandidate(
+  candidateId: number,
+  body: MissingCandidateReviewRequest,
+  beforeSend?: SendCheck,
+): Promise<MissingCandidateResponse> {
+  if (apiMode() === 'http') {
+    const url = `/api/missing-candidates/${candidateId}/review`
+    return request<MissingCandidateResponse>({ method: 'PUT', url, data: body, ...withSendCheck(beforeSend) })
+  }
+  await simulateLatency()
+  return getScanStore().recordMissingCandidate(candidateId, body)
 }

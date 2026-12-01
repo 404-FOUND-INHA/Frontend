@@ -33,7 +33,7 @@ const PAD = 6
 
 const STATE_LABEL: Partial<Record<ShelfInspection, string>> = {
   waiting: '수신 대기',
-  noObservation: '관측 0건',
+  noObservation: '관측 0권',
 }
 
 interface ShelfMapCanvasProps {

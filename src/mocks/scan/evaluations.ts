@@ -18,7 +18,7 @@ export interface DisposalCandidateQuery {
 }
 
 /** 현재 서가. Mock 서가에 없는 값(서가·단 번호, mapZ)은 null이다. */
-function shelfInfo(data: MockData, shelfId: number | null): ShelfInfo | null {
+export function shelfInfo(data: MockData, shelfId: number | null): ShelfInfo | null {
   if (shelfId === null) return null
   const shelf = data.shelves.find((s) => s.id === shelfId)
   if (!shelf) throw new Error(`Mock 데이터에 없는 서가입니다: ${shelfId}`)

@@ -81,9 +81,9 @@ function pendingNormalText({ normal }: ShelfMapEntry): string | null {
  */
 export function shelfSummary(entry: ShelfMapEntry, status: ShelfMapStatus): SummaryItem[] {
   const counts = [
-    ['normal', typeof entry.normal === 'number' ? entry.normal : 0, '건'],
-    ['misplaced', entry.counts?.misplaced, '건'],
-    ['reviewRequired', entry.counts?.reviewRequired, '건'],
+    ['normal', typeof entry.normal === 'number' ? entry.normal : 0, '권'],
+    ['misplaced', entry.counts?.misplaced, '권'],
+    ['reviewRequired', entry.counts?.reviewRequired, '권'],
     ['missing', entry.missing?.total, '권'],
     ['disposal', entry.disposal, '권'],
   ] as const

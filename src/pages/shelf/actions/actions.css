@@ -1,0 +1,68 @@
+/* 도서 카드의 조치 영역과 조치 시트. 색과 버튼 모양은 서가·장서점검 화면의 값을 쓴다. */
+@import '../review/review.css';
+
+.shelf-location { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--app-status-misplaced-border); border-radius: 8px; background: var(--app-status-misplaced-bg); font-size: 13px; }
+.shelf-location p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin: 0; }
+.shelf-location span { color: var(--app-status-misplaced-text); }
+.shelf-location strong { color: #0f172a; }
+
+/* 조치 시트. 위의 서가가 보이는 높이까지 올라오며, 제목과 저장 버튼은 시트 안에 붙고 그 사이를 스크롤한다.
+   낮은 화면에서는 조치할 수 있도록 서가를 조금만 남긴다. */
+.shelf-sheet.action-sheet { max-height: max(70%, min(calc(100% - 40px), 400px)); padding: 0 20px; }
+.action-sheet .shelf-sheet-handle { position: sticky; top: 8px; z-index: 3; margin-top: 8px; }
+.action-sheet .shelf-sheet-head { position: sticky; top: 0; z-index: 2; margin: -12px -20px 0; padding: 16px 12px 8px 20px; border-bottom: 1px solid #f1f5f9; background: #fff; border-radius: 20px 20px 0 0; }
+.action-sheet .shelf-sheet-summary { flex-wrap: wrap; gap: 4px 6px; }
+.action-sheet .shelf-sheet-actions button { width: 30px; }
+.action-title { margin: 0 2px 0 0; font-size: 17px; font-weight: 700; line-height: 1.5; letter-spacing: 0; color: #0f172a; white-space: nowrap; }
+.action-badge { padding: 0 7px; border: 1px solid transparent; border-radius: 4px; font-size: 12px; font-weight: 700; line-height: 22px; white-space: nowrap; }
+.action-badge--review { background: #1f2020; color: #fff; }
+.action-badge--misplaced { background: var(--app-status-misplaced-bg); color: var(--app-status-misplaced-text); }
+.action-badge--normal { background: var(--app-status-success-bg); color: var(--app-status-success-text); }
+.action-badge--neutral { background: var(--app-status-neutral-bg); border-color: var(--app-status-neutral-border); color: var(--app-status-neutral-text); }
+
+.action-body { display: flex; flex-direction: column; gap: 10px; padding: 10px 0 12px; }
+.action-body > * { flex: none; }
+.action-body .review-hint, .action-footer .review-hint { margin: 0; }
+.action-notice { border: 1px solid var(--app-status-progress-border); border-radius: 8px; padding: 8px 12px; }
+.action-footer { position: sticky; bottom: 0; z-index: 2; display: flex; flex-direction: column; gap: 8px; margin: 0 -20px; padding: 8px 20px 10px; border-top: 1px solid #f1f5f9; background: #fff; }
+.action-footer .scan-detail-notice { margin: 0; }
+.action-buttons { display: flex; gap: 8px; }
+.action-buttons .scan-dialog-btn { flex: 1 1 0; min-height: 44px; border-radius: 6px; }
+.action-buttons .action-save { flex: 2 1 0; }
+.action-buttons .scan-dialog-btn:disabled.action-save { background: var(--app-status-neutral-border); color: #9ca3af; opacity: 1; }
+.action-sub { flex: none; }
+
+.action-box { padding: 10px 12px; border: 1px solid var(--app-border); border-radius: 6px; background: #f8fafc; }
+.action-box-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 8px; }
+.action-box-head h4, .action-heading { margin: 0; font-size: 14px; font-weight: 700; letter-spacing: 0; color: #0f172a; }
+.action-box-head p { margin: 0; font-size: 13px; color: #b91c1c; }
+.action-rows { display: flex; flex-direction: column; gap: 4px; margin: 6px 0 0; font-size: 13px; }
+.action-rows div { display: flex; justify-content: space-between; gap: 12px; }
+.action-rows dt { flex: none; color: #64748b; }
+.action-rows dd { margin: 0; min-width: 0; font-weight: 700; color: #0f172a; text-align: right; overflow-wrap: anywhere; }
+.action-rows dd.action-highlight { color: var(--app-primary); }
+.action-rows dd .scan-detail-btn { margin-left: 8px; padding: 2px 10px; }
+
+.action-book { margin: 0; }
+.action-book-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 10px; }
+.action-book-head h4 { margin: 0; min-width: 0; font-size: 17px; font-weight: 700; line-height: 1.4; letter-spacing: 0; color: #0f172a; overflow-wrap: anywhere; }
+.action-book-head p { margin: 0 0 0 auto; font-size: 15px; font-weight: 700; color: var(--app-primary); }
+.action-book > p { margin: 2px 0 0; font-size: 13px; color: #64748b; }
+
+/* 조치 결과의 라디오 선택. 안내 문구는 선택지의 글자에 맞춰 들여 쓴다. */
+.action-choices { min-width: 0; margin: 0; padding: 0; border: 0; }
+.action-choices legend { margin-bottom: 4px; padding: 0; font-size: 14px; font-weight: 700; color: #0f172a; }
+.action-choices label { display: flex; align-items: center; gap: 10px; min-height: 32px; font-size: 14px; color: #0f172a; cursor: pointer; }
+.action-choices input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--app-primary); }
+.action-choices p { margin: 0 0 0 28px; font-size: 13px; line-height: 1.5; color: #64748b; }
+.action-choices:disabled label { color: #94a3b8; cursor: default; }
+
+.action-memo { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #64748b; }
+/* font-size 16px: iOS Safari는 16px 미만 입력창에 포커스하면 화면을 확대한다. */
+.action-memo textarea { width: 100%; min-height: 40px; padding: 7px 12px; border: 1px solid var(--app-border); border-radius: 6px; background: #fff; font: inherit; font-size: 16px; line-height: 1.5; color: var(--app-text); resize: vertical; }
+.action-memo textarea:focus { outline: 2px solid var(--app-primary); outline-offset: -1px; }
+.action-memo textarea:disabled { background: #f8fafc; }
+
+/* 오배치 도서의 사서 검토 기록. 접어 둔다. */
+.action-details summary { min-height: 32px; font-size: 14px; font-weight: 700; color: #0f172a; cursor: pointer; }
+.action-details .action-buttons { margin-top: 10px; }

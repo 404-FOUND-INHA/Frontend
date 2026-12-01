@@ -1,7 +1,7 @@
 import type { ScanAnalysisResponse } from '@/types/scan/analysis'
 import type { ScanRoomResponse, ScanSessionResponse } from '@/types/scan/api'
+import type { ScanPermission } from '@/hooks/scan/useScanPermission'
 import type { ShelfMarker } from '@/pages/shelf/shelfMapModel'
-import { scanPaths } from '@/pages/scan/scanPaths'
 import { toDisplayDate } from '@/pages/scan/scanListView'
 import { timeKey } from '@/utils/localDateTime'
 
@@ -25,15 +25,6 @@ export function pickRoom(
     rooms[0] ??
     null
   )
-}
-
-/** 자료실의 기준 회차: 진행 중 회차가 있으면 그 회차, 없으면 최근 확정 회차. 둘 다 없으면 null */
-export function pickHeroSession(
-  zone: string,
-  openSessions: readonly ScanSessionResponse[],
-  latestFinalizedInRoom: ScanSessionResponse | null,
-): ScanSessionResponse | null {
-  return openSessions.find((session) => session.zone === zone) ?? latestFinalizedInRoom
 }
 
 /** 자료실의 확정 회차 중 최근 n개를 오래된 순으로. 확정 시각이 같으면 ID 순이다. */
@@ -85,24 +76,88 @@ export function statusCounts({
   }
 }
 
-export interface HeroAction {
-  label: string
-  to: string
+const CREATE_NOTE: Record<Exclude<ScanPermission, 'allowed'>, string> = {
+  checking: '권한을 확인하는 중이에요',
+  denied: '새 점검은 사서만 만들 수 있어요',
+  failed: '권한을 확인한 뒤 이용할 수 있어요',
 }
 
-/** 기준 회차에 맞는 바로가기. 회차가 없으면 새 점검을 시작한다. remaining은 미처리 검토 건수(모르면 undefined) */
-export function heroAction(session: Pick<ScanSessionResponse, 'id' | 'status'> | null, remaining?: number): HeroAction {
-  if (!session) return { label: '새 점검 시작하기', to: scanPaths.create }
-  const to = scanPaths.detail(session.id)
-  switch (session.status) {
-    case 'IN_PROGRESS':
-      return { label: '점검 진행 상황 보기', to }
-    case 'REVIEW':
-      if (remaining === undefined) return { label: '검토 이어하기', to }
-      return remaining > 0 ? { label: `검토 이어하기 · 미처리 ${remaining}건`, to } : { label: '검토 완료 · 회차 확정하기', to }
-    case 'COMPLETED':
-      return { label: '점검 결과 보기', to }
+/** "새 점검 시작하기"를 연결하지 않는 까닭. 사서로 확인했으면 null. 확인하지 못한 것은 권한 없음과 구분한다. */
+export function createBlockedNote(permission: ScanPermission): string | null {
+  return permission === 'allowed' ? null : CREATE_NOTE[permission]
+}
+
+/**
+ * 회차 목록이 최신인가.
+ * checking: 새 목록을 받는 중이다. failed: 새 목록을 받지 못했다(다시 시도하는 중에도 같다).
+ */
+export type SessionListState = 'current' | 'checking' | 'failed'
+
+/** 목록 하나의 조회 상태 */
+export interface SessionListQuery {
+  /** 바뀌었을 수 있는데 아직 새로 받지 못했다. */
+  invalidated: boolean
+  /** 받아 둔 값이 있는 상태에서 마지막 조회가 실패했다. */
+  refetchError: boolean
+  fetching: boolean
+}
+
+export function sessionListState({ invalidated, refetchError, fetching }: SessionListQuery): SessionListState {
+  if (refetchError) return 'failed'
+  if (!invalidated) return 'current'
+  return fetching ? 'checking' : 'failed'
+}
+
+export const LIST_NOTE: Record<Exclude<SessionListState, 'current'>, string> = {
+  checking: '최신 점검 목록을 확인하는 중이에요',
+  failed: '점검 목록을 새로 불러오지 못했어요',
+}
+
+/** 완료 전 회차의 상태별 개수 */
+export interface OpenSessionCounts {
+  inProgress: number
+  review: number
+}
+
+export function countOpenSessions(sessions: readonly Pick<ScanSessionResponse, 'status'>[]): OpenSessionCounts {
+  return {
+    inProgress: sessions.filter((session) => session.status === 'IN_PROGRESS').length,
+    review: sessions.filter((session) => session.status === 'REVIEW').length,
   }
+}
+
+/**
+ * 홈 상단에 보일 것.
+ * - progress: 진행 현황 카드. counts가 null이면 개수를 확인하지 못한 상태다(0이 아니다).
+ * - empty: 회차가 하나도 없다. 신규 점검 안내 카드
+ * - none: 완료 회차만 있다. 아무것도 보이지 않는다.
+ */
+export type HomeSummary =
+  | { kind: 'progress'; state: 'current'; counts: OpenSessionCounts }
+  | { kind: 'progress'; state: Exclude<SessionListState, 'current'>; counts: null }
+  | { kind: 'empty' }
+  | { kind: 'none' }
+
+type SessionList = SessionListQuery & {
+  sessions: readonly Pick<ScanSessionResponse, 'status'>[]
+  /** 새로 받으려 하지만 연결이 없어 멈춰 있다(fetchStatus 'paused'). 이때 fetching은 false다. */
+  paused: boolean
+}
+
+const unconfirmed = (state: Exclude<SessionListState, 'current'>): HomeSummary => ({ kind: 'progress', state, counts: null })
+
+/** open: 진행 중(IN_PROGRESS·REVIEW) 회차 목록, completed: 확정한 회차 목록. 둘 다 전체 자료실이다. */
+export function homeSummary(open: SessionList, completed: SessionList): HomeSummary {
+  const openState = sessionListState(open)
+  if (openState !== 'current') return unconfirmed(openState)
+  if (open.sessions.length > 0) return { kind: 'progress', state: 'current', counts: countOpenSessions(open.sessions) }
+  if (completed.sessions.length > 0) return { kind: 'none' }
+
+  // 회차가 하나도 없다는 것은 두 목록을 모두 새로 확인한 뒤에만 말한다. 응답이 오는 순서에 기대지 않는다.
+  const completedState = sessionListState(completed)
+  if (completedState !== 'current') return unconfirmed(completedState)
+  if (open.fetching || completed.fetching || open.paused || completed.paused) return unconfirmed('checking')
+  return { kind: 'empty' }
 }
 
 /** 이상 장서(정상이 아닌 상태)의 차트 표시 순서. 위에서 아래로 쌓는다. */

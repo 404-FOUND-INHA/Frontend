@@ -33,3 +33,10 @@ export interface MissingCandidateListParams {
   page?: number
   size?: number
 }
+
+/** PUT /api/missing-candidates/{candidateId}/review. PENDING은 기록할 수 없고, 다시 기록하면 덮어쓴다. */
+export interface MissingCandidateReviewRequest {
+  status: Exclude<MissingCandidateStatus, 'PENDING'>
+  /** 최대 1000자. 생략하거나 공백뿐이면 이전 메모도 지워진다. */
+  note?: string | null
+}

@@ -2,7 +2,7 @@ import { collectFindings, reflectFindings, replaceBooks } from './finalize'
 import { buildSeedAnalysis } from './seedAnalysis'
 import { buildSeedEvaluations } from './seedEvaluations'
 import { buildSeedMissingCandidates } from './seedMissingCandidates'
-import { SEED_LIBRARIAN, buildSeedReviews } from './seedReview'
+import { SEED_LIBRARIAN, buildSeedReviews, type SeedOptions } from './seedReview'
 import { shelfPositionOf } from './seedShelfPositions'
 import type { MockBook, MockData, MockScanShelfStatus, MockSession, MockSessionShelf, MockShelf } from './types'
 
@@ -179,12 +179,12 @@ function reflectCompletedSessions(data: MockData): MockBook[] {
     .reduce((books, session) => replaceBooks(books, reflectFindings(books, collectFindings(data, session.id)).books), data.books)
 }
 
-export function createSeedData(): MockData {
+export function createSeedData(options: SeedOptions = {}): MockData {
   const shelves = buildShelves()
   const sessions = [...scenarioSessions(), ...historySessions()]
   const sessionShelves = buildSessionShelves(sessions, shelves)
   const { books, observations } = buildSeedAnalysis({ shelves, sessions, sessionShelves })
-  const reviewed = buildSeedReviews({ sessions, books, observations })
+  const reviewed = buildSeedReviews({ sessions, books, observations }, options)
   const allBooks = [...reviewed.books, ...unobservedBooks(shelves, reviewed.books.length + 1)]
   const data: MockData = {
     shelves,

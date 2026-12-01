@@ -8,7 +8,6 @@ import {
   getHomeAnalysis,
   getHomeDisposalCount,
   getHomeMissingCount,
-  getHomeReviewSummary,
   getHomeRooms,
   getHomeSessions,
 } from './home'
@@ -22,7 +21,6 @@ let requests: RecordedRequest[]
 beforeEach(() => {
   vi.stubEnv('VITE_API_MODE', 'http')
   const fake = fakeAdapter((req) => {
-    if (req.url.endsWith('/reviews')) return ok({ summary: { totalRequired: 3, reviewed: 1, remaining: 2 }, items: {} })
     if (req.url.endsWith('/missing-candidates')) return ok({ content: [], page: 0, size: 1, totalElements: 4, totalPages: 4 })
     if (req.url.endsWith('/disposal-candidates')) return ok({ summary: { total: 9, disposalReview: 7, keep: 1, notEvaluable: 1 }, page: {} })
     return ok({ url: req.url })
@@ -82,8 +80,6 @@ describe('홈 API (http)', () => {
     expect(last().query).toBe('?status=IN_PROGRESS&status=REVIEW&page=0&size=100')
     await getHomeAnalysis(5)
     expect(last().url).toBe('/api/scan-sessions/5/analysis')
-    await expect(getHomeReviewSummary(5)).resolves.toEqual({ totalRequired: 3, reviewed: 1, remaining: 2 })
-    expect(last().query).toBe('?size=1')
     await expect(getHomeMissingCount(5)).resolves.toBe(4)
     await expect(getHomeDisposalCount(5)).resolves.toBe(7)
     expect(last().url).toBe('/api/scan-sessions/5/disposal-candidates')

@@ -18,7 +18,7 @@ button.shelf-chip:focus-visible { outline: 2px solid var(--app-primary); outline
 .shelf-chip--disposal { background: var(--app-status-disposal-bg); border-color: var(--app-status-disposal-border); color: var(--app-status-disposal-text); }
 .shelf-chip--reviewRequired { background: var(--app-status-review-bg); border-color: var(--app-status-review-border); color: var(--app-status-review-text); }
 
-.shelf-detail-notes { margin: 0; padding: 6px 16px; list-style: none; border-bottom: 1px solid var(--app-border); font-size: 12px; line-height: 1.6; color: #64748b; }
+.shelf-detail-notes { margin: 0; padding: 6px 16px; list-style: none; border-bottom: 1px solid var(--app-border); font-size: 12px; line-height: 1.6; color: #64748b; word-break: keep-all; }
 
 .shelf-stage { position: relative; flex: 1 0 300px; overflow: hidden; background: #f8fafc; }
 /* 예상 위치를 추정할 수 없는 소재불명 도서. 접었을 때는 제목과 안내만 차지하고, 안의 카드는 하단 카드와 같은 모양을 쓴다. */

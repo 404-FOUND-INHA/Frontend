@@ -74,10 +74,10 @@ const sessionMissing = new ApiError(404, { code: ERROR_CODE.SCAN_SESSION_NOT_FOU
 
 describe('분석 결과 영역', () => {
   it.each([
-    [2, ['전체 관측 128건', '정상 120건', '오배치 5건', '검토 필요 3건']],
-    [3, ['전체 관측 96건', '정상 83건', '오배치 6건', '검토 필요 7건']],
-    [5, ['전체 관측 112건', '정상 108건', '오배치 3건', '검토 필요 1건']],
-    [7, ['전체 관측 90건', '정상 90건', '오배치 0건', '검토 필요 0건']],
+    [2, ['전체 관측 128권', '정상 120권', '오배치 5권', '검토 필요 3권']],
+    [3, ['전체 관측 96권', '정상 83권', '오배치 6권', '검토 필요 7권']],
+    [5, ['전체 관측 112권', '정상 108권', '오배치 3권', '검토 필요 1권']],
+    [7, ['전체 관측 90권', '정상 90권', '오배치 0권', '검토 필요 0권']],
   ])('회차 %i: Mock 응답의 건수를 네 칸에 표시한다', async (id, expected) => {
     await loadAnalysis(id)
     const html = renderSection(id)
@@ -100,7 +100,7 @@ describe('분석 결과 영역', () => {
     await loadAnalysis(4)
     const html = renderSection(4)
 
-    expect(cardsOf(html)).toEqual(['전체 관측 0건', '정상 0건', '오배치 0건', '검토 필요 0건'])
+    expect(cardsOf(html)).toEqual(['전체 관측 0권', '정상 0권', '오배치 0권', '검토 필요 0권'])
     expect(html).toContain('자동 분석에서 관측된 도서가 없습니다.')
     expect(html).not.toContain('분석 결과가 아직 없습니다')
   })
@@ -130,7 +130,7 @@ describe('분석 결과 영역', () => {
 
     expect(html).toContain('분석 결과를 새로 불러오지 못했습니다.')
     expect(cardsOf(html)).toHaveLength(4)
-    expect(cardsOf(html)[0]).toBe('전체 관측 128건')
+    expect(cardsOf(html)[0]).toBe('전체 관측 128권')
     expect(buttonsOf(html)).toEqual([{ text: '다시 시도', disabled: false }])
   })
 
@@ -225,9 +225,9 @@ describe('회차 상세 화면 연결', () => {
       await loadSession(id)
       await loadAnalysis(id)
     }
-    expect(cardsOf(renderPage('/scan/2'))[0]).toBe('전체 관측 128건')
+    expect(cardsOf(renderPage('/scan/2'))[0]).toBe('전체 관측 128권')
     const html = renderPage('/scan/5')
-    expect(cardsOf(html)[0]).toBe('전체 관측 112건')
+    expect(cardsOf(html)[0]).toBe('전체 관측 112권')
     expect(html).not.toContain('128')
   })
 

@@ -3,7 +3,6 @@ import { LEGEND_MARKERS, MARKER_LABEL } from '@/pages/shelf/shelfMapText'
 import type { ScanSessionResponse } from '@/types/scan/api'
 import {
   ISSUE_MARKERS,
-  TREND_SESSION_COUNT,
   barHeight,
   chartMax,
   formatCount,
@@ -18,10 +17,12 @@ const PLOT_HEIGHT = 140
 interface TrendCardProps {
   /** 오래된 순의 확정 회차(최대 3개) */
   sessions: ScanSessionResponse[]
+  /** 기준 자료실의 표시 이름 */
+  roomName: string
 }
 
 /** 최근 확정 회차의 상태 추이. 주요 막대는 정상, 보조 막대는 이상 장서(오배치·소재불명·검토 필요·폐기 검토)를 쌓는다. */
-export default function TrendCard({ sessions }: TrendCardProps) {
+export default function TrendCard({ sessions, roomName }: TrendCardProps) {
   const ids = sessions.map((s) => s.id)
   const { analyses, missing, disposal } = useSessionStatusQueries(
     ids,
@@ -40,8 +41,9 @@ export default function TrendCard({ sessions }: TrendCardProps) {
         <h3 id="home-trend-title" className="home-card-title">
           회차별 상태 추이
         </h3>
-        <span className="home-card-meta">최근 {TREND_SESSION_COUNT}개 회차</span>
+        {sessions.length > 0 && <span className="home-card-meta">최근 {sessions.length}개 회차</span>}
       </div>
+      <p className="home-card-room">{roomName}</p>
       <p className="home-card-sub">정기 점검의 정상 배가 권수와 이상 장서 추이</p>
 
       {sessions.length === 0 ? (

@@ -179,13 +179,14 @@ describe('진입 경로와 기준 회차', () => {
 })
 
 describe('서가와 도서의 표시', () => {
-  it('완료 회차는 정상·오배치·폐기 검토 도서와 소재불명 현황을 보여 주고 식별 불가는 보이지 않는다', async () => {
+  it('완료 회차는 정상·오배치·폐기 검토 도서와 소재불명 현황을 보여 주고 식별 불가는 서가에 놓지 않는다', async () => {
     const shelf = await load('A-02', 5)
     const html = renderSession(5, shelf.id)
 
     expect(fillsOf(html)).toEqual(new Set(['plain', 'misplaced', 'disposal']))
     expect([...markerSets(html)].join(' ')).not.toContain('reviewRequired')
-    expect(chipsOf(html)).toMatch(/오배치 \d+건.*소재불명 1권.*폐기 검토 \d+권/)
+    expect(chipsOf(html)).toMatch(/오배치 \d+권.*소재불명 1권.*폐기 검토 \d+권/)
+    // 식별 불가 관측은 서가에도 아래의 목록에도 없다.
     expect(textOf(html)).not.toContain('식별 불가')
     expect(textOf(html)).not.toContain('2단')
     const hidden = getScanStore()
@@ -202,7 +203,7 @@ describe('서가와 도서의 표시', () => {
     expect(plain.length).toBeGreaterThan(0)
     expect(new Set(plain)).toEqual(new Set(['']))
     expect(html).not.toContain('s3d-marker shelf-swatch--normal')
-    expect(chipsOf(html)).toMatch(/^정상 \d+건 오배치/)
+    expect(chipsOf(html)).toMatch(/^정상 \d+권 오배치/)
     expect(html).toMatch(/<span class="shelf-chip shelf-chip--normal">/)
     expect(html).not.toMatch(/<button [^>]*class="shelf-chip shelf-chip--normal"/)
   })
@@ -227,7 +228,7 @@ describe('서가와 도서의 표시', () => {
 
     expect(fillsOf(html)).toEqual(new Set(['plain', 'misplaced', 'reviewRequired']))
     expect([...markerSets(html)].join(' ')).not.toContain('disposal')
-    expect(chipsOf(html)).toContain('검토 필요 1건')
+    expect(chipsOf(html)).toContain('검토 필요 1권')
     expect(textOf(html)).toContain('소재불명·폐기 검토 후보는 확정 후 산출됩니다.')
   })
 
@@ -534,7 +535,7 @@ describe('상태별 화면', () => {
     expect(chipsOf(html)).toContain('검토 결과 확인 불가')
     // 검토 대상의 결과를 모르면 자동 정상만으로 정상 건수를 쓰지 않는다.
     expect(chipsOf(html)).toContain('정상 확인 불가')
-    expect(chipsOf(html)).not.toMatch(/정상 \d+건/)
+    expect(chipsOf(html)).not.toMatch(/정상 \d+권/)
     expect(fillsOf(html)).toContain('unconfirmed')
     expect(fillsOf(html)).not.toContain('reviewRequired')
   })
@@ -689,6 +690,7 @@ describe('도서 정보 카드', () => {
         observationId: observation.observationId,
         observation,
         status: 'REVIEW_REQUIRED',
+        resolution: null,
         review: null,
         book: observation.matchedBook,
         bookDetail: observation.matchedBook,
