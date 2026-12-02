@@ -5,7 +5,8 @@ import { useEvaluationStatus } from '@/hooks/scan/useEvaluationStatus'
 import { useMissingCandidates } from '@/hooks/scan/useMissingCandidates'
 import { isActiveRun, type EvaluationRunStatus } from '@/types/scan/evaluationRun'
 import type { EvaluationSummary } from '@/types/scan/evaluation'
-import { DisposalCandidateItem, MissingCandidateItem } from './CandidateItems'
+import { useLocation } from 'react-router-dom'
+import { DisposalCandidateItem, MissingCandidateItem, REOPEN_DISPOSAL_LIST } from './CandidateItems'
 import CandidateSheet from './CandidateSheet'
 import {
   getEvaluationOutcome,
@@ -81,7 +82,9 @@ function DisposalResult({ sessionId }: { sessionId: number }) {
   const run = useEvaluationStatus(sessionId)
   const runStatus = run.data?.status ?? null
   const view = getResultViewState(query)
-  const [open, setOpen] = useState(false)
+  // 세부 근거 화면에서 돌아왔으면 후보 목록을 열어 둔다.
+  const reopen = (useLocation().state as Record<string, unknown> | null)?.[REOPEN_DISPOSAL_LIST] === true
+  const [open, setOpen] = useState(reopen)
   if (open && view.body !== 'result') setOpen(false)
   const retry = () => void query.refetch({ cancelRefetch: false })
 
@@ -110,7 +113,7 @@ function DisposalResult({ sessionId }: { sessionId: number }) {
               onClose={() => setOpen(false)}
             >
               {data.candidates.map((item) => (
-                <DisposalCandidateItem key={item.evaluationId} item={item} />
+                <DisposalCandidateItem key={item.evaluationId} item={item} sessionId={sessionId} />
               ))}
             </CandidateSheet>
           )}
