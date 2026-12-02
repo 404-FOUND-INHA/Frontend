@@ -57,6 +57,7 @@ export interface MapRoom {
   zone: string
   floorNo: number | null
   latestSessionId: number | null
+  shelfSessions?: Record<number, number>
 }
 
 export interface FloorChange {

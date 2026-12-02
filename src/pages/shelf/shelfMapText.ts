@@ -120,6 +120,11 @@ export function shelfAccessibleName(entry: ShelfMapEntry, status: ShelfMapStatus
 export const BASIS_DATE_TEXT = { none: '점검 이력 없음', loading: '점검 이력 확인 중', error: '점검 이력 확인 실패' } as const
 
 /** 회차의 확정일 또는 진행 상태 */
+export function latestInspectionText(session: ScanSessionResponse): string {
+  if (session.status === 'COMPLETED') return `최근 점검: ${toDisplayDate(session.finalizedAt) ?? '날짜 없음'}`
+  return session.status === 'REVIEW' ? '결과 수신 · 검토 중' : '결과 수신 · 점검 진행 중'
+}
+
 export function sessionDateText({ status, startedAt, finalizedAt }: ScanSessionResponse): string {
   if (status === 'COMPLETED') return `확정일: ${toDisplayDate(finalizedAt) ?? '날짜 없음'}`
   const label = status === 'REVIEW' ? '검토 중' : '결과 대기'

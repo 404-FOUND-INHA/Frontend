@@ -282,7 +282,9 @@ function ScanCreateForm({
             <div>
               <p className="scan-infobox-title">점검 대상 서가</p>
               <p className="scan-infobox-text">
-                선택한 자료실의 모든 서가({selectedRoom.shelfCount}개)가 포함됩니다.
+                {selectedRoom.captureShelfCode
+                  ? `${selectedRoom.captureShelfCode} 서가를 자동 촬영합니다.`
+                  : `선택한 자료실의 모든 서가(${selectedRoom.shelfCount}개)가 포함됩니다.`}
               </p>
             </div>
           </div>

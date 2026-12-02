@@ -75,6 +75,18 @@ afterEach(() => {
 })
 
 describe('자동 조회', () => {
+  it('점검 목록을 열어 둔 동안 촬영 결과가 도착하면 검토 중으로 갱신하고 조회를 멈춘다', async () => {
+    const list = new InfiniteQueryObserver(client, scanSessionsInfiniteQueryOptions())
+    watch(list)
+    await advance(0)
+    expect(list.getCurrentResult().data?.pages[0].content[0].status).toBe('IN_PROGRESS')
+    status = 'REVIEW'
+    await advance(SESSION_POLL_INTERVAL)
+    expect(list.getCurrentResult().data?.pages[0].content[0].status).toBe('REVIEW')
+    await advance(60_000)
+    expect(count(LIST)).toBe(2)
+  })
+
   it('IN_PROGRESS: 5초마다 상세만 다시 조회한다', async () => {
     watchDetail()
     await advance(0)
@@ -183,7 +195,8 @@ describe('결과 대기가 끝난 뒤의 갱신', () => {
     async (next) => {
       watchDetail()
       watch(new QueryObserver(client, scanAnalysisQueryOptions(ID)))
-      watch(new InfiniteQueryObserver(client, scanSessionsInfiniteQueryOptions()))
+      // 상세 화면이 목록을 무효화한 횟수만 측정한다.
+      watch(new InfiniteQueryObserver(client, { ...scanSessionsInfiniteQueryOptions(), refetchInterval: false }))
       watch(new QueryObserver(client, scanRoomsQueryOptions()))
       await advance(SESSION_POLL_INTERVAL)
       expect([count(ANALYSIS), count(LIST), count(ROOMS)]).toEqual([1, 1, 1]) // 대기 중에는 상세만 조회한다

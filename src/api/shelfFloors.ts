@@ -1,6 +1,9 @@
 import { apiMode } from '@/config/env'
 import { getScanStore } from '@/mocks/scan/store'
 import type { FloorChange, MapRoom, ShelfFloor, ShelfResponse } from '@/types/scan/shelf'
+import { SESSION_POLL_INTERVAL } from '@/hooks/scan/useScanSession'
+import { queryOptions } from '@tanstack/react-query'
+import { isRejected } from './outcome'
 import { scanKeys } from '@/hooks/scan/queryKeys'
 import { request } from './client'
 
@@ -10,11 +13,13 @@ export const floorListOptions = {
     ? request({ url: '/api/shelf-floors' }) : getScanStore().listFloors(),
 }
 
-export const mapRoomsOptions = {
+export const mapRoomsOptions = queryOptions({
   queryKey: [...scanKeys.rooms(), 'map'] as const,
+  staleTime: 0,
+  refetchInterval: (query) => apiMode() === 'http' && !isRejected(query.state.error) ? SESSION_POLL_INTERVAL : false,
   queryFn: async (): Promise<MapRoom[]> => apiMode() === 'http'
     ? request({ url: '/api/shelf-floors/rooms' }) : getScanStore().listMapRooms(),
-}
+})
 
 export function floorLayoutOptions(id: number) {
   return {

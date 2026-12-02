@@ -13,6 +13,7 @@ import { scanAnalysisQueryOptions } from '@/hooks/scan/useScanAnalysis'
 import { scanSessionQueryOptions } from '@/hooks/scan/useScanSession'
 import { loadMoreScanSessions } from '@/hooks/scan/useScanSessions'
 import { shelfObservationsQueryOptions } from '@/hooks/scan/useShelfObservations'
+import { shelfQueryOptions } from '@/hooks/scan/useShelf'
 import { shelvesQueryOptions } from '@/hooks/scan/useShelves'
 import { SEED_ZONES, createSeedData } from '@/mocks/scan/seed'
 import { getScanStore, resetScanStore } from '@/mocks/scan/store'
@@ -129,9 +130,9 @@ describe('서가 탭', () => {
     expect(html).toContain('<option value="2" selected="">공학자료실 (4층)</option>')
   })
 
-  it('자료실을 지정하지 않으면 가장 최근에 확정한 회차의 자료실을 보여 준다', async () => {
+  it('확정 회차의 자료실은 기존 후보와 집계를 표시한다', async () => {
     await loadTab(SEED_ZONES.HUMANITIES, 5)
-    const html = renderTab()
+    const html = renderTab(SEED_ZONES.HUMANITIES)
 
     expect(html).toContain(`selected="">${SEED_ZONES.HUMANITIES} (3층)</option>`)
     expect(textOf(html)).toContain('최근 점검: 2026.06.20')
@@ -148,11 +149,35 @@ describe('서가 탭', () => {
   })
 
   it('없는 자료실 주소는 기본 자료실로 보여 준다', async () => {
+    await loadTab(SEED_ZONES.PERIODICALS, 4)
+    for (const html of [renderTab(), renderTab('없는 자료실')]) {
+      expect(html).toContain(`selected="">${SEED_ZONES.PERIODICALS} (2층)</option>`)
+      expect(textOf(html)).toContain('결과 수신 · 검토 중')
+    }
+  })
+
+  it('같은 자료실에서 한 서가만 수신하면 선택한 서가의 최근 결과로 연결한다', async () => {
+    const data = createSeedData()
+    const captured = data.shelves.find((s) => s.shelfCode === 'A-01')!
+    const waiting = data.shelves.find((s) => s.shelfCode === 'A-02')!
+    data.sessionShelves.find((s) => s.sessionId === 1 && s.shelfId === captured.id)!.scanStatus = 'RESULT_RECEIVED'
+    resetScanStore({ data })
+    await loadTab(SEED_ZONES.HUMANITIES, 1)
     await loadTab(SEED_ZONES.HUMANITIES, 5)
-    expect(renderTab('없는 자료실')).toContain(`selected="">${SEED_ZONES.HUMANITIES} (3층)</option>`)
+    for (const [shelf, session] of [[captured, 1], [waiting, 5]] as const) {
+      await client.fetchQuery(shelfQueryOptions(shelf.id))
+      const html = render(`/shelf?shelfId=${shelf.id}`, '/shelf', createElement(ShelfMapPage))
+      expect(html).toContain(`href="/shelf/${shelf.id}?session=${session}"`)
+    }
+    const html = renderTab(SEED_ZONES.HUMANITIES)
+    expect(textOf(html)).toContain('결과 수신 · 점검 진행 중')
+    expect(html).toContain('A-02 서가, 수신 대기')
   })
 
   it('평가 시드가 있는 이력 회차에서 정상·폐기·위치 미등록 서가를 구분한다', async () => {
+    const data = createSeedData()
+    data.sessionShelves = data.sessionShelves.filter((s) => s.sessionId !== 2)
+    resetScanStore({ data })
     await loadTab(SEED_ZONES.SOCIAL, 120)
     const html = renderTab(SEED_ZONES.SOCIAL)
 
@@ -185,6 +210,9 @@ describe('서가 탭', () => {
   })
 
   it('서가를 새로 불러오지 못하면 배치와 정상을 포함한 표시를 유지하고 실패를 알린다', async () => {
+    const data = createSeedData()
+    data.sessionShelves = data.sessionShelves.filter((s) => s.sessionId !== 2)
+    resetScanStore({ data })
     await loadTab(SEED_ZONES.SOCIAL, 120)
     const observer = new QueryObserver(client, shelvesQueryOptions({ zone: SEED_ZONES.SOCIAL, includeInactive: true }))
     vi.spyOn(getScanStore(), 'getShelves').mockImplementation(() => {

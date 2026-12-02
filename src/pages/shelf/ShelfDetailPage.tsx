@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query'
-import { useEffect } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ERROR_CODE, isApiError } from '@/api/ApiError'
 import { completedSessionsQueryOptions } from '@/hooks/scan/useLatestCompletedSession'
@@ -7,11 +6,10 @@ import { useScanSession } from '@/hooks/scan/useScanSession'
 import { mapRoomsOptions } from '@/api/shelfFloors'
 import { useShelf } from '@/hooks/scan/useShelf'
 import { getDetailViewState, parseSessionId } from '@/pages/scan/scanDetailView'
-import { toDisplayDate } from '@/pages/scan/scanListView'
 import { scanPaths } from '@/pages/scan/scanPaths'
 import ShelfDetailLayout from './ShelfDetailLayout'
 import ShelfDetailView from './detail/ShelfDetailView'
-import { BASIS_DATE_TEXT, sessionDateText } from './shelfMapText'
+import { BASIS_DATE_TEXT, latestInspectionText, sessionDateText } from './shelfMapText'
 import { focusFrom, isFromMap, roomParams, shelfPaths } from './shelfPaths'
 import type { MapBasis, MapProblem } from './useShelfRoundData'
 
@@ -23,13 +21,12 @@ const SESSION_MESSAGE = {
 } as const
 
 /**
- * 서가 탭의 서가 상세. 주소의 session이 기준 회차다. 없으면 서가가 속한 자료실의 최근 확정 회차를 정해
- * 주소에 남긴다.
+ * 서가 탭의 서가 상세. 주소의 session이 기준 회차다. 없으면 선택한 서가의 최근 수신 결과를 따라간다.
  */
 export default function ShelfDetailPage() {
   const navigate = useNavigate()
   const location = useLocation()
-  const [params, setParams] = useSearchParams()
+  const [params] = useSearchParams()
   const shelfId = parseSessionId(useParams().shelfId)
   const raw = params.get('session')
   const requested = raw === null ? null : parseSessionId(raw)
@@ -37,19 +34,14 @@ export default function ShelfDetailPage() {
   const shelfQuery = useShelf(shelfId ?? Number.NaN)
   const rooms = useQuery(mapRoomsOptions)
   const shelf = shelfQuery.data
-  const latestId = rooms.data?.find((r) => r.zone === shelf?.zone && r.floorNo === shelf.floorNo)?.latestSessionId
+  const room = rooms.data?.find((r) => r.zone === shelf?.zone && r.floorNo === shelf.floorNo)
+  const latestId = (shelfId === null ? null : room?.shelfSessions?.[shelfId]) ?? room?.latestSessionId
   const sessionQuery = useScanSession(requested ?? (raw === null ? latestId : null) ?? Number.NaN)
   // 배치도가 받아 둔 확정 회차 목록에 있으면 다시 기다리지 않고 쓴다.
   const completed = useQuery(completedSessionsQueryOptions())
   const requestedSession =
     requested === null ? undefined : (sessionQuery.data ?? completed.data?.find((s) => s.id === requested))
   const zone = raw === null ? (shelfQuery.data?.zone ?? undefined) : (requestedSession?.zone ?? undefined)
-
-  const resolvedId = raw === null && shelfId !== null && zone !== undefined ? latestId ?? undefined : undefined
-  const { state } = location
-  useEffect(() => {
-    if (resolvedId !== undefined) setParams({ session: String(resolvedId) }, { replace: true, state })
-  }, [resolvedId, state, setParams])
 
   // 앱 안의 배치도에서 왔으면 그 기록으로, 주소로 들어왔으면 서가 자료실의 배치도로 간다.
   const handleBack = () => {
@@ -137,7 +129,7 @@ export default function ShelfDetailPage() {
     basis.status !== 'ready'
       ? BASIS_DATE_TEXT[basis.status]
       : isLatest
-        ? `최근 점검: ${toDisplayDate(session!.finalizedAt) ?? '날짜 없음'}`
+        ? latestInspectionText(session!)
         : sessionDateText(session!)
 
   return (

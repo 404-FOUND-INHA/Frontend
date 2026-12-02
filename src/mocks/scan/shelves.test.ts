@@ -147,7 +147,7 @@ describe('서가 등록과 배치', () => {
     expect(updated).toEqual({ ...created, ...room, revision: created.revision + 1 })
     expect(store.getShelf(a.id)).toMatchObject(moved)
     expect(store.getShelf(b.id)).toMatchObject({ ...room, mapX: placement.mapX })
-    expect(store.listMapRooms()).toContainEqual({ id: created.id, ...room, latestSessionId: null })
+    expect(store.listMapRooms()).toContainEqual({ id: created.id, ...room, latestSessionId: null, shelfSessions: {} })
   })
 
   it('위치 미등록 서가를 배치해도 기존 식별자와 도서 수는 유지된다', () => {

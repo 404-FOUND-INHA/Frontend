@@ -16,7 +16,7 @@ export type { MapBasis, MapProblem }
 
 interface ShelfMapViewProps {
   floorNo?: number | null
-  initialShelfId?: number | null
+  selection?: { id: number | null; onSelect: (id: number | null) => void }
   zone: string
   basis: MapBasis
   problems: MapProblem[]
@@ -28,7 +28,7 @@ interface ShelfMapViewProps {
  * 한 자료실의 서가 배치도. 기준 회차의 분석 결과와 후보를 조회해 서가별로 표시한다.
  * 자료실이나 기준 회차가 바뀌면 key로 새로 마운트해 선택과 확대 상태를 이어받지 않는다.
  */
-export default function ShelfMapView({ floorNo, initialShelfId = null, zone, basis, problems, detailPath }: ShelfMapViewProps) {
+export default function ShelfMapView({ floorNo, selection, zone, basis, problems, detailPath }: ShelfMapViewProps) {
   const { shelvesQuery, failures, retryFailed, refetchNormalSources, shelves, ...results } = useShelfRoundData(
     zone,
     basis,
@@ -105,7 +105,7 @@ export default function ShelfMapView({ floorNo, initialShelfId = null, zone, bas
       )}
       <RoundNotes basis={basis} model={model} />
       <ShelfMapBoard
-        initialShelfId={initialShelfId}
+        selection={selection}
         model={model}
         status={status}
         detailPath={detailPath}
@@ -182,20 +182,22 @@ function RoundNotes({ basis, model }: { basis: MapBasis; model: Extract<ShelfMap
 
 /** 범례, 위치 미등록 서가, 지도와 선택한 서가의 요약 */
 function ShelfMapBoard({
-  initialShelfId,
+  selection,
   model,
   status,
   detailPath,
   statusList,
 }: {
-  initialShelfId: number | null
+  selection?: ShelfMapViewProps['selection']
   model: Extract<ShelfMapModel, { kind: 'map' }>
   status: ShelfMapStatus
   detailPath: (shelfId: number) => string
   /** 범례에서 고른 상태의 도서 목록 */
   statusList: (marker: ShelfMarker, onClose: () => void) => ReactNode
 }) {
-  const [selectedId, setSelectedId] = useState<number | null>(initialShelfId)
+  const [localId, setLocalId] = useState<number | null>(null)
+  const selectedId = selection ? selection.id : localId
+  const setSelectedId = selection?.onSelect ?? setLocalId
   const [listMarker, setListMarker] = useState<ShelfMarker | null>(null)
 
   const placed: PlacedShelf[] = []
