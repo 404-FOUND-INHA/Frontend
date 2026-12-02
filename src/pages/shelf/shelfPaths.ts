@@ -11,6 +11,8 @@ export const shelfPaths = {
   /** 서가 탭의 상세. 기준 회차가 없으면 sessionId를 생략하고, 상세가 자료실의 최근 확정 회차를 정한다. */
   detail: (shelfId: number, sessionId: number | null = null) =>
     sessionId === null ? `/shelf/${shelfId}` : `/shelf/${shelfId}?session=${sessionId}`,
+  /** 폐기 후보 세부 근거. 회차에서 평가한 도서의 점수와 근거를 본다. */
+  disposalEvidence: (sessionId: number, bookId: number) => `/shelf/evidence/${sessionId}/${bookId}`,
   /** 회차 배치도의 상세 */
   sessionDetail: (sessionId: number, shelfId: number) => `${scanPaths.shelfMap(sessionId)}/${shelfId}`,
 }

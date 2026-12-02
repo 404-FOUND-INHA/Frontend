@@ -5,6 +5,7 @@ import {
   CheckIcon,
   EqualsIcon,
   LockIcon,
+  PlusIcon,
   RotateCcwIcon,
   TrendingDownIcon,
   TrendingUpIcon,
@@ -16,19 +17,26 @@ import { useUpdateEvaluationSettings } from '@/hooks/evaluation/useUpdateEvaluat
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { CRITERION_TYPES, type CriterionType, type EvaluationSettingsResponse } from '@/types/evaluation/settings'
 import SettingsSaveDialog from './SettingsSaveDialog'
+import BookRegistrationDialog from './BookRegistrationDialog'
 import {
+  BOOK_CATEGORIES,
   CRITERION_LABEL,
   DEFAULT_DRAFT,
   STRENGTH_PER_POINT,
+  categoryName,
+  changedCategories,
   diffScores,
   formatConfiguredDate,
   formatNumber,
+  parseCategoryStrengths,
   previewDeltaText,
   saveErrorText,
   toDraft,
   toRequest,
   strengthsFromWeights,
   weightsFromStrengths,
+  type CategoryCode,
+  type CategoryStrengths,
   type ScoreControls,
 } from './settingsView'
 import './settings.css'
@@ -87,16 +95,33 @@ function readSavedScores(): SavedScores | null {
   return null
 }
 
+// 분류별 세부 가중치. Backend에 아직 없어 이 브라우저에만 보관하고, 종합 평가에는 전체 공통 가중치가 쓰인다.
+const CATEGORY_KEY = 'libsync:category-weight-scores'
+
+function readCategoryStrengths(): CategoryStrengths {
+  try {
+    return parseCategoryStrengths(JSON.parse(localStorage.getItem(CATEGORY_KEY) ?? 'null'))
+  } catch {
+    return {}
+  }
+}
+
 function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) {
   const saved = toDraft(settings)
   const [savedScores, setSavedScores] = useState(readSavedScores)
   const [edits, setEdits] = useState<ScoreControls | null>(null)
+  const [savedCategories, setSavedCategories] = useState(readCategoryStrengths)
+  const [categoryEdits, setCategoryEdits] = useState<CategoryStrengths | null>(null)
+  /** 편집 중인 분류. null 이면 전체 공통 */
+  const [category, setCategory] = useState<CategoryCode | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [registerOpen, setRegisterOpen] = useState(false)
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
   const mutation = useUpdateEvaluationSettings()
   // 근로생은 기준을 볼 수만 있다(저장은 사서 전용). 역할을 모르면(조회 중·실패) 편집을 막지 않고 저장 시 Backend가 판단한다.
   // 역할 확인이 늦게 끝나 읽기 전용이 되면, 그 전에 바꾼 값과 열린 저장 모달은 쓰지 않는다.
-  const readOnly = useMe().data?.role === 'STUDENT_WORKER'
+  const role = useMe().data?.role
+  const readOnly = role === 'STUDENT_WORKER'
 
   const cachedWeights = savedScores && weightsFromStrengths(savedScores.strengths)
   const savedControls = {
@@ -108,9 +133,17 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
   const controls = !readOnly && edits ? edits : savedControls
   const draft = { threshold: controls.threshold, weights: weightsFromStrengths(controls.strengths) }
   const changes = diffScores(savedControls, controls)
-  const dirty = changes.threshold !== null || changes.weights.length > 0
-  const allMinimum = CRITERION_TYPES.every((type) => controls.strengths[type] === 0)
+  const categories = !readOnly && categoryEdits ? categoryEdits : savedCategories
+  const categoryChanges = changedCategories(savedCategories, categories)
+  const commonDirty = changes.threshold !== null || changes.weights.length > 0
+  const dirty = commonDirty || categoryChanges.length > 0
+  /** 지금 화면의 가중치: 분류를 골랐고 그 분류를 따로 정했으면 분류 값, 아니면 전체 공통 값 */
+  const override = category ? categories[category] : undefined
+  const shownStrengths = override ?? controls.strengths
+  const weightsLocked = readOnly || (category !== null && !override)
+  const allMinimum = CRITERION_TYPES.every((type) => shownStrengths[type] === 0)
   const atDefault = controls.threshold === DEFAULT_DRAFT.threshold && CRITERION_TYPES.every((type) => controls.strengths[type] === 50)
+    && Object.keys(categories).length === 0
   const draftRequest = toRequest(draft)
   const debounced = useDebouncedValue(draftRequest, JSON.stringify(draftRequest), PREVIEW_DEBOUNCE_MS)
   const previewQuery = useEvaluationPreview(debounced.value, settings.profileVersion)
@@ -127,9 +160,30 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
     setSavedNotice(null)
   }
   const setThreshold = (threshold: number) => update(threshold, controls.strengths)
-  const setStrength = (type: CriterionType, value: number) =>
-    update(controls.threshold, { ...controls.strengths, [type]: value })
-  const resetToDefault = () => update(DEFAULT_DRAFT.threshold, strengthsFromWeights(DEFAULT_DRAFT.weights))
+  const setCategories = (next: CategoryStrengths) => {
+    setCategoryEdits(next)
+    setSavedNotice(null)
+  }
+  const setStrength = (type: CriterionType, value: number) => {
+    if (category && override) setCategories({ ...categories, [category]: { ...override, [type]: value } })
+    else update(controls.threshold, { ...controls.strengths, [type]: value })
+  }
+  /** 분류를 따로 정하기 시작하면 지금의 공통 값에서 출발하고, 공통으로 되돌리면 분류 값을 지운다. */
+  const setUseCommon = (code: CategoryCode, useCommon: boolean) => {
+    const next = { ...categories }
+    if (useCommon) delete next[code]
+    else next[code] = { ...controls.strengths }
+    setCategories(next)
+  }
+  const resetToDefault = () => {
+    update(DEFAULT_DRAFT.threshold, strengthsFromWeights(DEFAULT_DRAFT.weights))
+    setCategoryEdits({})
+  }
+  const persistCategories = () => {
+    setSavedCategories(categories)
+    setCategoryEdits(null)
+    try { localStorage.setItem(CATEGORY_KEY, JSON.stringify(categories)) } catch { /* 현재 화면에서는 값을 유지한다. */ }
+  }
 
   const openDialog = () => {
     mutation.reset()
@@ -137,12 +191,20 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
   }
   const confirmSave = () => {
     if (mutation.isPending || readOnly) return
+    // 분류별 가중치만 바꿨으면 Backend에 보낼 것이 없다.
+    if (!commonDirty) {
+      persistCategories()
+      setDialogOpen(false)
+      setSavedNotice('분류별 가중치를 저장했습니다.')
+      return
+    }
     mutation.mutate(draftRequest, {
       onSuccess: (response) => {
         const scores = { version: response.profileVersion, configuredAt: response.configuredAt, strengths: controls.strengths }
         setSavedScores(scores)
         try { localStorage.setItem(SCORE_KEY, JSON.stringify(scores)) } catch { /* 현재 화면에서는 점수를 유지한다. */ }
         setEdits(null)
+        persistCategories()
         setDialogOpen(false)
         setSavedNotice(`기준을 저장했습니다 (${response.profileVersion}). 이후 실행하는 종합 평가부터 적용됩니다.`)
       },
@@ -221,12 +283,45 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
               세부 가중치
             </h2>
           </div>
+          <div className="st-categories" role="group" aria-label="도서 분류">
+            {[null, ...BOOK_CATEGORIES.map((c) => c.code)].map((code) => (
+              <button
+                key={code ?? 'all'}
+                type="button"
+                className={code === category ? 'st-category st-category--on' : 'st-category'}
+                aria-pressed={code === category}
+                onClick={() => setCategory(code)}
+              >
+                {code ? categoryName(code) : '전체 공통'}
+                {code && categories[code] && <span className="st-category-dot" aria-label="따로 설정함" />}
+              </button>
+            ))}
+          </div>
+          {category ? (
+            <label className="st-common-toggle">
+              <input
+                type="checkbox"
+                checked={!override}
+                disabled={readOnly}
+                onChange={(e) => setUseCommon(category, e.target.checked)}
+              />
+              <span>
+                <strong>전체 공통 가중치 사용</strong>
+                <small>{override ? `${categoryName(category)} 분류에만 아래 가중치를 적용합니다.` : '끄면 이 분류만 따로 정할 수 있어요.'}</small>
+              </span>
+            </label>
+          ) : (
+            <p className="st-help">
+              분류를 따로 정하지 않은 도서에 적용합니다.
+              {Object.keys(categories).length > 0 && ` 따로 정한 분류 ${Object.keys(categories).length}개는 제외됩니다.`}
+            </p>
+          )}
           {allMinimum && <p className="st-help" role="status">모든 축이 0점이면 같은 가중치를 적용합니다.</p>}
           <ul className="st-weights">
             {CRITERION_TYPES.map((type) => {
               const { name, hint } = CRITERION_LABEL[type]
               const id = `st-weight-${type}`
-              const strength = controls.strengths[type]
+              const strength = shownStrengths[type]
               const points = strength / STRENGTH_PER_POINT
               return (
                 <li key={type} className="st-weight">
@@ -248,7 +343,7 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
                     value={points}
                     style={fill(strength)}
                     aria-valuetext={`${formatNumber(points)}점`}
-                    disabled={readOnly}
+                    disabled={weightsLocked}
                     onChange={(e) => setStrength(type, Number(e.target.value) * STRENGTH_PER_POINT)}
                   />
                   <div className="st-scale st-weight-scale" aria-hidden="true">
@@ -269,9 +364,19 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
           onRetry={() => void previewQuery.refetch()}
         />
 
+        {role === 'LIBRARIAN' && (
+          <>
+            <button type="button" className="st-btn st-btn--ghost" onClick={() => setRegisterOpen(true)}>
+              <PlusIcon size={18} />새 도서 추가
+            </button>
+            {registerOpen && <BookRegistrationDialog onClose={() => setRegisterOpen(false)} />}
+          </>
+        )}
+
         {dialogOpen && !readOnly && (
           <SettingsSaveDialog
             changes={changes}
+            categoryChanges={categoryChanges.map(categoryName)}
             preview={preview}
             previewUnavailable={
               previewSettled && previewQuery.data.sessionId === null

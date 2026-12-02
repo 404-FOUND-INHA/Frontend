@@ -2,7 +2,7 @@ import { ERROR_CODE, isApiError } from '@/api/ApiError'
 import { DISPOSAL_STALE_CODE } from '@/hooks/disposal/useDisposalReview'
 import { describeBlocked } from '@/hooks/scan/mutationGuard'
 import type { DisposalDecision, DisposalDecisionResponse } from '@/types/disposal/decision'
-import type { EvaluationComposite } from '@/types/evaluation/detail'
+import type { EvaluationComposite, EvaluationDetailResponse } from '@/types/evaluation/detail'
 import type { EvaluationSettingsResponse } from '@/types/evaluation/settings'
 
 // 서가 상세의 폐기 검토 후보 조치 표시 문구(순수 함수).
@@ -36,10 +36,12 @@ export function scoreText(score: number): string {
 }
 
 /**
- * 이 평가를 계산한 기준 점수. 지금 설정이 평가에 쓴 설정과 같을 때만 안다(기준을 바꾼 뒤의 평가와 섞지 않는다).
+ * 이 평가를 계산한 기준 점수. Backend가 평가에 쓴 값(composite.threshold)을 주면 그것을 쓴다. 없으면(점수를 계산하지 않았거나
+ * 값을 읽지 못함) 지금 설정이 평가에 쓴 설정과 같을 때만 안다(기준을 바꾼 뒤의 평가와 섞지 않는다).
  * Backend는 저장된 설정이 없으면 "default" 버전으로 계산한다.
  */
 export function thresholdOf(composite: EvaluationComposite, settings: EvaluationSettingsResponse | undefined): number | null {
+  if (composite.threshold !== null) return composite.threshold
   if (!settings) return null
   const version = settings.profileVersion ?? 'default'
   return version === composite.profileVersion ? settings.disposalThreshold : null
@@ -56,6 +58,23 @@ export function reasonSummary(reason: string | null): string | null {
   const top = lines.find((line) => line.startsWith(TOP_CONTRIBUTION))
   if (top) return `가장 큰 영향: ${top.slice(TOP_CONTRIBUTION.length).trim()}`
   return lines[0] ?? null
+}
+
+/**
+ * 점수 카드 아래 한 줄: 최근 대출, 복본 수, 발행 연도. 알 수 없는 항목은 빼고, 하나도 없으면 null이다.
+ * 도서 정보를 읽을 수 없어 facts가 없으면 선정 근거 요약(reasonSummary)을 대신 쓴다.
+ */
+export function scoreFactsText(detail: {
+  facts: EvaluationDetailResponse['facts']
+  book: Pick<EvaluationDetailResponse['book'], 'publishedYear'>
+}): string | null {
+  const { facts, book } = detail
+  const parts = [
+    facts ? `최근 ${facts.recentLoanYears}년 대출 ${facts.recentLoanCount}회` : null,
+    facts ? `복본 ${facts.copyCount}권` : null,
+    book.publishedYear ? `${book.publishedYear}년 발행` : null,
+  ].filter((part): part is string => part !== null)
+  return parts.length > 0 ? parts.join(' · ') : null
 }
 
 /** 서가 안의 위치. 점검 결과는 가운데 단에만 놓이므로 단은 쓰지 않는다. */

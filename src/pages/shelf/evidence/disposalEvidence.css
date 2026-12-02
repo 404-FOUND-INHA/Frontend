@@ -1,0 +1,56 @@
+/* 폐기 후보 세부 근거 화면. 클래스는 ev- 접두어를 쓴다. */
+
+.ev { display: flex; flex-direction: column; gap: 14px; padding: 14px 0 20px; }
+.ev-state { margin: 48px 0 0; text-align: center; font-size: 14px; color: #64748b; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.ev-state p { margin: 0; }
+.ev-state button { min-height: 36px; padding: 0 14px; border: 1px solid var(--app-primary); border-radius: 8px; background: #fff; font-size: 13px; font-weight: 700; color: var(--app-primary); cursor: pointer; }
+.ev-state button:disabled { opacity: 0.5; cursor: default; }
+
+.ev-card { padding: 18px 18px 16px; border: 1px solid var(--app-border); border-radius: 16px; background: #fff; box-shadow: 0 1px 3px rgb(15 23 42 / 0.04); }
+
+/* 도서 정보와 종합 점수 */
+.ev-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ev-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border: 1px solid var(--app-status-disposal-border); border-radius: 999px; background: var(--app-status-disposal-bg); font-size: 13px; font-weight: 700; color: var(--app-status-disposal-text); }
+.ev-badge i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.ev-badge--plain { border-color: var(--app-border); background: #f1f5f9; color: #475569; }
+.ev-place { font-size: 13px; color: #64748b; text-align: right; }
+.ev .ev-title { margin: 14px 0 0; font-size: 24px; font-weight: 800; line-height: 1.3; letter-spacing: 0; color: #0f172a; overflow-wrap: anywhere; }
+.ev-meta { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 8px 0 0; font-size: 13px; color: #64748b; }
+.ev-meta strong { color: #1e293b; }
+.ev-meta .ev-copy { color: var(--app-primary); }
+.ev-total { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 14px; border-top: 1px solid #eef2f7; }
+.ev-total p { margin: 0; }
+.ev-total-label { font-size: 14px; color: #64748b; }
+.ev-margin { margin-top: 4px !important; font-size: 13px; font-weight: 600; color: #64748b; }
+.ev-margin--over { color: #ea580c; }
+.ev-total-score { flex: none; font-size: 17px; font-weight: 600; color: #64748b; }
+.ev-total-score strong { font-size: 38px; font-weight: 800; line-height: 1.1; color: #ea580c; }
+.ev-total-score .ev-total-none { font-size: 22px; color: #64748b; }
+
+/* 평가 지표별 점수 */
+.ev-chart-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ev .ev-chart-head h2 { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: 0; color: #0f172a; }
+.ev-chip { padding: 5px 10px; border-radius: 8px; background: #f1f5f9; font-size: 12px; font-weight: 700; color: #475569; }
+.ev-sub { margin: 6px 0 0; font-size: 13px; color: #64748b; }
+.ev-empty { margin: 16px 0 4px; font-size: 13px; color: #64748b; }
+
+.ev-chart { margin: 14px 0 0; }
+.ev-legend { display: flex; gap: 22px; padding-left: 4px; font-size: 13px; color: #475569; }
+.ev-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.ev-swatch { width: 12px; height: 12px; border-radius: 3px; }
+.ev-swatch--base, .ev-bar--base { fill: #c3cbd6; background: #c3cbd6; }
+.ev-swatch--over, .ev-bar--over { fill: #e8943f; background: #e8943f; }
+.ev-chart svg { display: block; width: 100%; height: auto; margin-top: 6px; }
+.ev-band { fill: #fdf3e3; }
+.ev-grid { stroke: #f1d9b5; stroke-width: 1; }
+.ev-axis { stroke: #e2e8f0; stroke-width: 1; }
+.ev-tick { font-size: 11px; fill: #64748b; }
+.ev-value { font-size: 12px; font-weight: 800; fill: #9a5b1a; }
+.ev-name { font-size: 13px; font-weight: 700; fill: #1e293b; }
+
+.ev .ev-table-title { margin: 18px 0 8px; font-size: 14px; font-weight: 800; letter-spacing: 0; color: #475569; }
+.ev-table { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ev-table li { display: grid; grid-template-columns: 82px 74px 1fr; align-items: baseline; gap: 6px; padding: 9px 12px; border-radius: 8px; background: #f8fafc; font-size: 13px; color: #334155; }
+.ev-table strong { font-weight: 800; color: #0f172a; }
+.ev-table span { color: #64748b; }
+.ev-table .ev-basis { color: #334155; overflow-wrap: anywhere; }

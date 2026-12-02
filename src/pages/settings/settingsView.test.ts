@@ -3,11 +3,15 @@ import { ApiError, ERROR_CODE } from '@/api/ApiError'
 import { DEFAULT_SETTINGS, SEED_PROFILE } from '@/mocks/evaluation/settingsStore'
 import type { EvaluationSettingsResponse } from '@/types/evaluation/settings'
 import {
+  BOOK_CATEGORIES,
   DEFAULT_DRAFT,
   SAVE_ERROR_TEXT,
   diffScores,
+  categoryName,
+  changedCategories,
   formatConfiguredDate,
   formatNumber,
+  parseCategoryStrengths,
   previewDeltaText,
   saveErrorText,
   signed,
@@ -172,5 +176,27 @@ describe('저장 시각 표시', () => {
   it('날짜만 점으로 구분해 보여 준다', () => {
     expect(formatConfiguredDate('2026-11-09T10:00:00')).toBe('2026.11.09')
     expect(formatConfiguredDate(null)).toBeNull()
+  })
+})
+
+describe('분류별 세부 가중치', () => {
+  const common = { DEMAND: 50, RARITY: 50, DUPLICATION: 50, CONTENT_VALIDITY: 50, PHYSICAL_CONDITION: 50 }
+
+  it('따로 정하기 시작한 분류, 값을 바꾼 분류, 공통으로 되돌린 분류를 분류 순서대로 찾는다', () => {
+    const saved = { '800': common, '900': common }
+    const draft = { '100': common, '800': { ...common, DEMAND: 80 } }
+    expect(changedCategories(saved, draft)).toEqual(['100', '800', '900'])
+    expect(changedCategories(saved, { '800': { ...common }, '900': common })).toEqual([])
+  })
+
+  it('저장소 값은 알려진 분류와 0~100 범위의 값만 받아들인다', () => {
+    expect(parseCategoryStrengths({ '800': common, '999': common, '100': { ...common, DEMAND: 120 } })).toEqual({ '800': common })
+    expect(parseCategoryStrengths(null)).toEqual({})
+    expect(parseCategoryStrengths({ '800': { DEMAND: 10 } })).toEqual({})
+  })
+
+  it('분류 이름', () => {
+    expect(BOOK_CATEGORIES).toHaveLength(10)
+    expect(categoryName('800')).toBe('문학')
   })
 })

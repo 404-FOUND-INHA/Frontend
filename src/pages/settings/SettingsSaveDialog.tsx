@@ -5,6 +5,8 @@ import { CRITERION_LABEL, formatNumber, previewDeltaText, signed, type DraftChan
 
 interface SettingsSaveDialogProps {
   changes: DraftChanges
+  /** 가중치를 바꾼 분류 이름(분류별 세부 가중치). 없으면 빈 배열 */
+  categoryChanges: string[]
   /** 예상 폐기 후보 수. 아직 계산 중이거나 산출할 수 없으면 null */
   preview: { current: number; next: number } | null
   /** 예상 폐기 후보를 산출할 수 없는 사유(회차 없음, 조회 실패). 계산 중이면 null */
@@ -17,7 +19,7 @@ interface SettingsSaveDialogProps {
 }
 
 /** 기준 변경 저장 확인 모달. 열려 있는 동안만 렌더링한다. 브라우저 기본 dialog가 포커스 가두기를 맡는다. */
-export default function SettingsSaveDialog({ changes, preview, previewUnavailable, pending, errorText, onCancel, onConfirm }: SettingsSaveDialogProps) {
+export default function SettingsSaveDialog({ changes, categoryChanges, preview, previewUnavailable, pending, errorText, onCancel, onConfirm }: SettingsSaveDialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   const descId = useId()
@@ -73,6 +75,12 @@ export default function SettingsSaveDialog({ changes, preview, previewUnavailabl
                 </span>
               ))}
             </dd>
+          </div>
+        )}
+        {categoryChanges.length > 0 && (
+          <div>
+            <dt>분류별 가중치</dt>
+            <dd>{categoryChanges.join(', ')}</dd>
           </div>
         )}
         <div>

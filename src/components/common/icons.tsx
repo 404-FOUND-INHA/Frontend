@@ -91,6 +91,16 @@ export function SearchIcon(props: IconProps) {
   )
 }
 
+export function InfoIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v5.5" />
+      <path d="M12 7.6v.1" />
+    </Svg>
+  )
+}
+
 export function ChevronRightIcon(props: IconProps) {
   return (
     <Svg {...props}>

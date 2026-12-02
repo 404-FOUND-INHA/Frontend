@@ -1,8 +1,10 @@
-import { ChevronRightIcon, MapPinIcon } from '@/components/common/icons'
+import { Link } from 'react-router-dom'
+import { ChevronRightIcon, InfoIcon, MapPinIcon } from '@/components/common/icons'
 import { useBookEvaluation, useDisposalDecisionOf } from '@/hooks/disposal/useDisposalReview'
 import { useEvaluationSettings } from '@/hooks/evaluation/useEvaluationSettings'
 import DisposalDecisionSection from '../actions/disposal/DisposalDecisionSection'
-import { locationText, reasonSummary, scoreText, thresholdOf } from './disposalReviewView'
+import { shelfPaths } from '../shelfPaths'
+import { locationText, reasonSummary, scoreFactsText, scoreText, thresholdOf } from './disposalReviewView'
 import './disposalReview.css'
 
 // 서가 상세에서 고른 폐기 검토 후보 도서의 평가 점수와 사서 조치(폐기 대상 선정·유지).
@@ -71,22 +73,21 @@ export default function DisposalReview({ sessionId, zone, bookId, shelfCode, det
               {composite.finalScore === null ? (
                 <strong>평가 불가</strong>
               ) : (
-                <>
-                  <strong>
-                    {scoreText(composite.finalScore)}
-                    <small>점</small>
-                  </strong>
-                  <span>점수가 높을수록 폐기 권장 대상입니다.</span>
-                </>
+                <strong>
+                  {scoreText(composite.finalScore)}
+                  <small>점</small>
+                </strong>
               )}
             </p>
             <div className="disposal-score-foot">
-              <p>{reasonSummary(composite.reason) ?? '선정 근거 없음'}</p>
-              {/* 평가축별 세부 근거 화면은 별도 작업(#28)에서 연결한다. */}
-              <button type="button" disabled aria-label="세부 근거 (준비 중)">
+              <p>
+                <InfoIcon size={16} />
+                <span>{(evaluation.data && scoreFactsText(evaluation.data)) ?? reasonSummary(composite.reason) ?? '선정 근거 없음'}</span>
+              </p>
+              <Link to={shelfPaths.disposalEvidence(sessionId, bookId)}>
                 세부 근거
                 <ChevronRightIcon size={14} />
-              </button>
+              </Link>
             </div>
           </section>
 
