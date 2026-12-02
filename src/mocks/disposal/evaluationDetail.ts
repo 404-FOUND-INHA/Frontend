@@ -1,6 +1,7 @@
 import { ApiError, ERROR_CODE } from '@/api/ApiError'
 import type { MockData, MockEvaluation } from '@/mocks/scan/types'
-import type { EvaluationAxis, EvaluationDetailResponse } from '@/types/evaluation/detail'
+import { SEED_PROFILE } from '@/mocks/evaluation/settingsStore'
+import type { EvaluationAxis, EvaluationContribution, EvaluationDetailResponse } from '@/types/evaluation/detail'
 import { CRITERION_TYPES, type CriterionType } from '@/types/evaluation/settings'
 import { shelfInfo } from './decisionStore'
 
@@ -63,6 +64,27 @@ function toAxis(type: CriterionType, e: MockEvaluation): EvaluationAxis {
   }
 }
 
+const BASIS: Record<CriterionType, (axis: EvaluationAxis) => string> = {
+  DEMAND: () => '최근 3년 대출 0건, 마지막 대출일 없음',
+  RARITY: (a) => `JEV 단계 ${a.selectedGrade ?? 0}, 신뢰도 ${(a.confidence ?? 0).toFixed(4)}`,
+  DUPLICATION: () => '같은 청구기호의 도서 3권',
+  CONTENT_VALIDITY: (a) => `JEV 단계 ${a.selectedGrade ?? 0}, 신뢰도 ${(a.confidence ?? 0).toFixed(4)}`,
+  PHYSICAL_CONDITION: () => '오손 기록 없음',
+}
+/** 시험 값: 모든 평가축을 같은 가중치로 본다(기본 설정과 같다). */
+const MOCK_WEIGHT = 1 / CRITERION_TYPES.length
+
+function contributionOf(axis: EvaluationAxis): EvaluationContribution {
+  const score = axis.normalizedScore
+  return {
+    criterionType: axis.criterionType,
+    score,
+    weight: MOCK_WEIGHT,
+    contribution: score === null ? null : round2(score * MOCK_WEIGHT),
+    basis: BASIS[axis.criterionType](axis),
+  }
+}
+
 function notFound(code: string, message: string): ApiError {
   return new ApiError(404, { code, message, errors: [] })
 }
@@ -84,6 +106,9 @@ export function getMockEvaluationDetail(data: MockData, sessionId: number, bookI
     throw notFound(ERROR_CODE.EVALUATION_NOT_FOUND, '종합 평가 결과를 찾을 수 없습니다. 종합 평가를 먼저 실행해 주세요.')
   }
   const jev = jevOf(evaluation)
+  const axes = CRITERION_TYPES.filter((type) => jev !== null || !JEV_AXES.includes(type)).map((type) =>
+    toAxis(type, evaluation),
+  )
   return {
     sessionId,
     book: {
@@ -94,6 +119,8 @@ export function getMockEvaluationDetail(data: MockData, sessionId: number, bookI
       callNumber: book.callNumber,
       lifecycleStatus: book.lifecycleStatus,
       loanStatus: book.loanStatus,
+      copyNumber: book.copyNumber,
+      publishedYear: 2000 + (book.id % 20),
     },
     shelf: shelfInfo(data, book.currentShelfId),
     composite: {
@@ -103,10 +130,12 @@ export function getMockEvaluationDetail(data: MockData, sessionId: number, bookI
       profileVersion: evaluation.profileVersion,
       reason: reasonOf(evaluation.finalScore, evaluation.candidateStatus === 'DISPOSAL_REVIEW', evaluation.profileVersion),
       evaluatedAt: evaluation.evaluatedAt,
+      threshold: evaluation.finalScore === null ? null : SEED_PROFILE.disposalThreshold,
     },
     jev,
-    axes: CRITERION_TYPES.filter((type) => jev !== null || !JEV_AXES.includes(type)).map((type) =>
-      toAxis(type, evaluation),
-    ),
+    axes,
+    // 점수가 있는 평가축만 종합 점수에 반영된 값으로 돌려준다(평가 불가 도서는 평가축이 비어 있다).
+    contributions: evaluation.finalScore === null ? [] : axes.map(contributionOf),
+    facts: { recentLoanYears: 3, recentLoanCount: 0, copyCount: 3 },
   }
 }

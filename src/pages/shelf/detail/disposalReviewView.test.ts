@@ -4,7 +4,7 @@ import { avatarInitial } from '@/components/common/avatar'
 import type { DisposalDecisionResponse } from '@/types/disposal/decision'
 import type { EvaluationComposite } from '@/types/evaluation/detail'
 import type { EvaluationSettingsResponse } from '@/types/evaluation/settings'
-import { decisionBadge, isDirty, locationText, reasonSummary, saveErrorText, scoreText, thresholdOf } from './disposalReviewView'
+import { decisionBadge, isDirty, locationText, reasonSummary, saveErrorText, scoreFactsText, scoreText, thresholdOf } from './disposalReviewView'
 
 const composite = (profileVersion: string): EvaluationComposite => ({
   evaluationId: 1,
@@ -13,6 +13,7 @@ const composite = (profileVersion: string): EvaluationComposite => ({
   profileVersion,
   reason: null,
   evaluatedAt: '2026-11-09T10:00:00',
+  threshold: null,
 })
 const settings = (profileVersion: string | null, disposalThreshold = 60) =>
   ({ profileVersion, disposalThreshold }) as EvaluationSettingsResponse
@@ -38,6 +39,20 @@ describe('폐기 검토 후보 조치 표시', () => {
     expect(thresholdOf(composite('default'), settings(null))).toBe(60)
     expect(thresholdOf(composite('v1'), settings('v2'))).toBeNull()
     expect(thresholdOf(composite('v1'), undefined)).toBeNull()
+  })
+
+  it('Backend가 알려 준 기준 점수가 있으면 지금 설정이 달라도 그 값을 쓴다', () => {
+    expect(thresholdOf({ ...composite('v1'), threshold: 55 }, settings('v2', 70))).toBe(55)
+    expect(thresholdOf({ ...composite('v1'), threshold: 55 }, undefined)).toBe(55)
+  })
+
+  it('점수 카드 한 줄: 최근 대출, 복본 수, 발행 연도. 모르는 항목은 뺀다', () => {
+    const book = { publishedYear: 2008 }
+    const facts = { recentLoanYears: 5, recentLoanCount: 0, copyCount: 3 }
+    expect(scoreFactsText({ facts, book })).toBe('최근 5년 대출 0회 · 복본 3권 · 2008년 발행')
+    expect(scoreFactsText({ facts, book: { publishedYear: null } })).toBe('최근 5년 대출 0회 · 복본 3권')
+    expect(scoreFactsText({ facts: null, book })).toBe('2008년 발행')
+    expect(scoreFactsText({ facts: null, book: { publishedYear: null } })).toBeNull()
   })
 
   it('선정 근거 요약: 기여도가 가장 큰 평가축 줄, 없으면 첫 줄', () => {
