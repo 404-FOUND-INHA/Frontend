@@ -138,12 +138,15 @@ export default function ShelfViewer({
         ? `[data-candidate-id="${selectedCandidateId}"]`
         : null
 
-  // 새 요청이 있을 때만 옮긴다. 화면에 그리기 전에 마치므로, 이후의 이동·회전·확대는 되돌리지 않는다.
-  const handledRequest = useRef(revealRequest)
+  const selectedIndex = selectedId === null ? -1 : books.findIndex((book) => book.observationId === selectedId)
+  const previous = useRef({ revealRequest, selectedId, selectedIndex })
   const attempts = useRef(0)
   useLayoutEffect(() => {
-    if (handledRequest.current !== revealRequest) {
-      handledRequest.current = revealRequest
+    const last = previous.current
+    previous.current = { revealRequest, selectedId, selectedIndex }
+    // 조치한 책이 화면 밖으로 옮겨져도 선택한 채로 새 자리를 보여 준다.
+    const bookMoved = last.selectedId === selectedId && last.selectedIndex !== selectedIndex
+    if (last.revealRequest !== revealRequest || bookMoved) {
       attempts.current = REVEAL_ATTEMPTS
     }
     if (attempts.current === 0) return
@@ -152,7 +155,7 @@ export default function ShelfViewer({
     const next = shift && panView(view, shift.dx, shift.dy, area)
     if (next && (next.x !== view.x || next.y !== view.y)) setView(next)
     else attempts.current = 0
-  }, [revealRequest, selector, view, area])
+  }, [revealRequest, selectedId, selectedIndex, selector, view, area])
 
   const switchTo = (next: Dimension) => {
     if (next === dimension) return

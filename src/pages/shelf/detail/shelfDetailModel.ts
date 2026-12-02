@@ -16,6 +16,7 @@ import {
   type Source,
 } from '../shelfMapModel'
 import { estimateExpectedPositions, type ExpectedPosition } from './missingPosition'
+import { placedShelfBooks } from './shelfBookOrder'
 import { buildShelfScene, type ShelfScene } from './shelfLayout'
 
 // 서가 상세의 표시 모델(순수 함수). 서가별 건수와 점검 상태는 배치도 모델의 값을 그대로 쓰고, 여기서는 관측 도서에
@@ -134,7 +135,7 @@ export type ShelfDetailModel =
       evaluation: ShelfMapEvaluation
       /** 관측 목록의 상태. notProduced: 관측이 있을 수 없는 서가(대상 아님, 수신 대기, 이력 없음) */
       observationStatus: Exclude<Source<unknown>['status'], 'sessionMissing'>
-      /** 인식 순서. 알 수 없으면 null이고, 빈 배열은 놓을 관측 0건이다. */
+      /** 이동 조치를 반영한 서가 표시 순서. 알 수 없으면 null이고, 빈 배열은 놓을 관측 0건이다. */
       books: ShelfBook[] | null
       scene: ShelfScene
       /** 알 수 없으면 null (0건과 다르다) */
@@ -215,7 +216,7 @@ export function buildShelfDetail(
 
   const relocations = relocationsOf(decisions)
   const actions = disposalDecisionsOf(disposalDecisions)
-  const books: ShelfBook[] | null = items && []
+  const observed: ShelfBook[] = []
   for (const observation of items ?? []) {
     const { observationId, matchedBook } = observation
     const item = reviewByObservation.get(observationId)
@@ -243,7 +244,7 @@ export function buildShelfDetail(
         : null
     const disposalCandidate = book && isIdentified(status) ? candidacyOf(book.bookId) : null
     const disposalState = disposalCandidate === true ? disposalStateOf(book!.bookId, actions) : null
-    books!.push({
+    observed.push({
       observationId,
       observation,
       status,
@@ -259,6 +260,7 @@ export function buildShelfDetail(
     })
   }
 
+  const books = items && placedShelfBooks(observed, shelfId)
   let shelfDisposal: ShelfDisposal | null = null
   if (disposal.status === 'ready' && entry.disposal !== null) {
     const assigned = disposal.data.shelves
@@ -297,12 +299,15 @@ export function buildShelfDetail(
     missing.status === 'ready' && entry.missing !== null
       ? missing.data.filter((candidate) => candidate.expectedShelfId === shelfId)
       : null
-  // 이동 조치를 한 도서는 이 서가의 도서가 아니라서 위치 추정의 기준에서 뺀다.
+  // 같은 서가에서 제자리로 옮긴 도서는 새 위치에서 기준이 된다.
   const expected = estimateExpectedPositions(
     missingHere ?? [],
-    (books ?? []).flatMap((b) =>
-      b.status === 'NORMAL' && !b.resolution?.moved && b.book ? [{ observationId: b.observationId, book: b.book }] : [],
-    ),
+    (books ?? []).flatMap((b) => {
+      const moved = b.resolution?.moved
+      return b.status === 'NORMAL' && b.book && (!moved || moved.expectedShelf?.shelfId === shelfId)
+        ? [{ observationId: b.observationId, book: b.book }]
+        : []
+    }),
   )
 
   const referencesKnown = books !== null && books.every((b) => b.status !== 'UNCONFIRMED')
@@ -320,7 +325,7 @@ export function buildShelfDetail(
     books,
     scene: buildShelfScene(
       shelfId,
-      books && books.map((b) => b.observation),
+      books && books.map(({ observation }, displayOrder) => ({ ...observation, displayOrder })),
       expected.map(({ candidate: { candidateId }, previous, next }) =>
         previous
           ? { candidateId, afterObservationId: previous.observationId }
