@@ -5,6 +5,7 @@ import {
   CheckIcon,
   EqualsIcon,
   LockIcon,
+  PlusIcon,
   RotateCcwIcon,
   TrendingDownIcon,
   TrendingUpIcon,
@@ -16,6 +17,7 @@ import { useUpdateEvaluationSettings } from '@/hooks/evaluation/useUpdateEvaluat
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { CRITERION_TYPES, type CriterionType, type EvaluationSettingsResponse } from '@/types/evaluation/settings'
 import SettingsSaveDialog from './SettingsSaveDialog'
+import BookRegistrationDialog from './BookRegistrationDialog'
 import {
   BOOK_CATEGORIES,
   CRITERION_LABEL,
@@ -113,11 +115,13 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
   /** 편집 중인 분류. null 이면 전체 공통 */
   const [category, setCategory] = useState<CategoryCode | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [registerOpen, setRegisterOpen] = useState(false)
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
   const mutation = useUpdateEvaluationSettings()
   // 근로생은 기준을 볼 수만 있다(저장은 사서 전용). 역할을 모르면(조회 중·실패) 편집을 막지 않고 저장 시 Backend가 판단한다.
   // 역할 확인이 늦게 끝나 읽기 전용이 되면, 그 전에 바꾼 값과 열린 저장 모달은 쓰지 않는다.
-  const readOnly = useMe().data?.role === 'STUDENT_WORKER'
+  const role = useMe().data?.role
+  const readOnly = role === 'STUDENT_WORKER'
 
   const cachedWeights = savedScores && weightsFromStrengths(savedScores.strengths)
   const savedControls = {
@@ -359,6 +363,15 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
           retrying={previewQuery.isFetching}
           onRetry={() => void previewQuery.refetch()}
         />
+
+        {role === 'LIBRARIAN' && (
+          <>
+            <button type="button" className="st-btn st-btn--ghost" onClick={() => setRegisterOpen(true)}>
+              <PlusIcon size={18} />새 도서 추가
+            </button>
+            {registerOpen && <BookRegistrationDialog onClose={() => setRegisterOpen(false)} />}
+          </>
+        )}
 
         {dialogOpen && !readOnly && (
           <SettingsSaveDialog

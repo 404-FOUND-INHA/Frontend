@@ -10,6 +10,20 @@ export interface BookShelf {
   shelfCode: string
 }
 
+export interface BookCreateRequest {
+  registrationNo: string
+  title: string
+  callNumberRaw: string
+  classificationNo: string
+  bookSymbol: string
+  author?: string
+  publisher?: string
+  isbn?: string
+  publishedYear?: number
+  expectedShelfId?: number
+  currentShelfId?: number
+}
+
 export interface BookSummary {
   id: number
   title: string
