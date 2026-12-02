@@ -39,11 +39,11 @@ afterEach(() => {
 
 const render = (element: ReactNode) => renderToStaticMarkup(createElement(QueryClientProvider, { client }, element))
 
-const renderPage = (id: number) =>
+const renderPage = (id: number, state?: object) =>
   render(
     createElement(
       MemoryRouter,
-      { initialEntries: [`/scan/${id}`] },
+      { initialEntries: [state ? { pathname: `/scan/${id}`, state } : `/scan/${id}`] },
       createElement(
         Routes,
         null,
@@ -325,7 +325,8 @@ describe('후보 목록 시트', () => {
 })
 
 describe('후보 항목', () => {
-  const list = (items: ReactNode[]) => render(createElement('ul', null, ...items))
+  const list = (items: ReactNode[]) =>
+    render(createElement(MemoryRouter, null, createElement('ul', null, ...items)))
 
   it.each<[MissingCandidateStatus, string]>([
     ['PENDING', '확인 전'],
@@ -342,14 +343,28 @@ describe('후보 항목', () => {
     expect(text).toContain(`예상 서가 ${candidate.expectedShelfCode} 연속 미발견 1회`)
   })
 
-  it('폐기 후보는 점수 두 자리와 현재 서가를 보이고, 평가 근거는 준비 중이다', () => {
+  it('폐기 후보는 점수 두 자리와 현재 서가를 보이고, 평가 근거 보기는 세부 근거 화면으로 가는 링크다', () => {
     const [item] = getScanStore().getDisposalCandidates(5).page.content
-    const html = list([createElement(DisposalCandidateItem, { item })])
+    const html = list([createElement(DisposalCandidateItem, { item, sessionId: 5 })])
 
     expect(textOf(html)).toContain(`도서명 ${item.title}`)
     expect(textOf(html)).toContain(`종합 평가 점수 94.00점 현재 서가 ${item.shelf?.shelfCode}`)
     expect(textOf(html)).not.toContain('예상 서가')
-    expect(buttonsOf(html)).toStrictEqual([{ text: '평가 근거 보기 준비 중', disabled: true }])
+    // 비활성 버튼이 아니라 활성 링크다. 회차와 도서(평가 ID가 아니다)를 넘긴다.
+    expect(buttonsOf(html)).toStrictEqual([])
+    expect(textOf(html)).not.toContain('준비 중')
+    expect(html).toContain(`href="/shelf/evidence/5/${item.bookId}"`)
+    expect(item.bookId).not.toBe(item.evaluationId)
+    expect(textOf(html)).toContain('평가 근거 보기')
+  })
+
+  it('세부 근거 화면에서 돌아온 표시가 있으면 폐기 후보 목록을 열어 두고, 없으면 닫혀 있다', async () => {
+    await loadSession(5)
+    await loadDisposal(5)
+    expect(renderPage(5)).not.toContain('scan-sheet--disposal')
+    const html = renderPage(5, { reopenDisposalList: true })
+    expect(html).toContain('scan-sheet--disposal')
+    expect(html).toContain('href="/shelf/evidence/5/')
   })
 
   it('서가가 없으면 "서가 미지정"이다', () => {
@@ -358,7 +373,7 @@ describe('후보 항목', () => {
     const text = textOf(
       list([
         createElement(MissingCandidateItem, { candidate: { ...candidate, expectedShelfCode: null } }),
-        createElement(DisposalCandidateItem, { item: { ...item, shelf: null } }),
+        createElement(DisposalCandidateItem, { item: { ...item, shelf: null }, sessionId: 5 }),
       ]),
     )
 
