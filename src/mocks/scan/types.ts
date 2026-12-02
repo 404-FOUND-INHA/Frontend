@@ -59,6 +59,13 @@ export type MockLoanStatus = 'AVAILABLE' | 'ON_LOAN' | 'RESERVED' | 'LOST'
 
 /** 도서 원장. currentShelfId와 loanStatus는 조회 응답에 담지 않는다. */
 export interface MockBook {
+  author?: string
+  isbn?: string
+  publisher?: string
+  publishedYear?: number
+  classificationNo?: string
+  bookSymbol?: string
+  createdAt?: string
   id: number
   registrationNo: string
   title: string

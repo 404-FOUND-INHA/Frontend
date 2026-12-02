@@ -1,6 +1,6 @@
 import { ApiError, ERROR_CODE } from '@/api/ApiError'
 import { SCAN_SESSION_HAS_DEPENDENT_RESULTS_CODE, SCAN_SESSION_NOT_DELETABLE_CODE } from '@/api/scanSessionCodes'
-import type { BookDetail, BookSummary } from '@/types/book'
+import type { BookCreateRequest, BookDetail, BookSummary } from '@/types/book'
 import type { ConditionReportCreateRequest, ConditionReportResponse } from '@/types/conditionReport'
 import type { ObservationDetailResponse, ScanAnalysisResponse, ShelfObservationsResponse } from '@/types/scan/analysis'
 import type {
@@ -119,6 +119,7 @@ export interface ScanStore {
   getDisposalCandidatesByShelf(sessionId: number): ShelfCandidatesResponse
   searchBooks(keyword: string, page: number, size: number): PageResponse<BookSummary>
   getBook(id: number): BookDetail
+  registerBooks(books: BookCreateRequest[]): number
   listFloors(): ShelfFloor[]
   listMapRooms(): MapRoom[]
   registerFloor(zone: string, floorNo: number, changes?: FloorChange[]): ShelfFloor
@@ -261,7 +262,8 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
   function bookSummary(book: MockBook): BookSummary {
     return {
       id: book.id, title: book.title, registrationNo: book.registrationNo, callNumberRaw: book.callNumber,
-      currentShelf: shelfRef(book.currentShelfId), author: null, publisher: null, publishedYear: null, isbn: null,
+      currentShelf: shelfRef(book.currentShelfId), author: book.author ?? null, publisher: book.publisher ?? null,
+      publishedYear: book.publishedYear ?? null, isbn: book.isbn ?? null,
       lifecycleStatus: book.lifecycleStatus, loanStatus: book.loanStatus,
     }
   }
@@ -533,7 +535,7 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
     searchBooks(keyword, page, size) {
       const term = keyword.trim().toLowerCase()
       const matches = data.books
-        .filter((b) => [b.title, b.registrationNo, b.callNumber].some((v) => v.toLowerCase().includes(term)))
+        .filter((b) => [b.title, b.registrationNo, b.callNumber, b.author, b.isbn].some((v) => v?.toLowerCase().includes(term)))
         .sort((a, b) => a.title.localeCompare(b.title, 'ko') || a.id - b.id)
       return {
         content: matches.slice(page * size, (page + 1) * size).map(bookSummary),
@@ -548,16 +550,36 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
         ...bookSummary(book),
         expectedShelf: shelfRef(book.expectedShelfId),
         edition: null,
-        classificationNo,
-        bookSymbol,
+        classificationNo: book.classificationNo ?? classificationNo,
+        bookSymbol: book.bookSymbol ?? bookSymbol,
         copyNumber: book.copyNumber,
         lastLoanDate: null,
         totalLoanCount: 0,
         bookWidthCm: book.widthCm,
         importedAt: null,
-        createdAt: MOCK_BOOK_RECORDED_AT,
-        updatedAt: MOCK_BOOK_RECORDED_AT,
+        createdAt: book.createdAt ?? MOCK_BOOK_RECORDED_AT,
+        updatedAt: book.createdAt ?? MOCK_BOOK_RECORDED_AT,
       }
+    },
+
+    registerBooks(books) {
+      if (!books.length) throw invalidInput()
+      const knownNumbers = new Set(data.books.map((book) => book.registrationNo))
+      let id = data.books.reduce((max, book) => Math.max(max, book.id), 0)
+      const additions = books.map((book): MockBook => {
+        if (knownNumbers.has(book.registrationNo)) throw fail(409, 'BOOK_002', `이미 등록된 등록번호입니다 (${book.registrationNo}).`)
+        knownNumbers.add(book.registrationNo)
+        for (const shelfId of [book.currentShelfId, book.expectedShelfId]) {
+          if (shelfId !== undefined && !shelfRef(shelfId)) throw fail(404, ERROR_CODE.SHELF_NOT_FOUND, MESSAGE.SHELF_NOT_FOUND)
+        }
+        return {
+          ...book, id: ++id, callNumber: book.callNumberRaw, copyNumber: null, widthCm: null,
+          currentShelfId: book.currentShelfId ?? null, expectedShelfId: book.expectedShelfId ?? null,
+          lifecycleStatus: 'NORMAL', loanStatus: 'AVAILABLE', createdAt: seoulDateTime(now()),
+        }
+      })
+      data.books = data.books.concat(additions)
+      return additions.length
     },
 
     listFloors() {

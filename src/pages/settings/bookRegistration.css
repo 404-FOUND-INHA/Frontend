@@ -1,0 +1,19 @@
+.book-register { box-sizing:border-box; width:min(440px, calc(100% - 24px)); max-height:85dvh; padding:20px; overflow-y:auto; overscroll-behavior:contain; border:1px solid var(--app-border); border-radius:16px; background:#fff; color:var(--app-text); text-align:left; }
+.book-register::backdrop { background:rgb(17 24 39 / .5); }
+.book-register header { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.book-register h2 { margin:0; font-family:inherit; font-size:20px; line-height:1.4; }
+.book-register header button, .book-register-modes button { padding:8px 12px; font:inherit; font-size:14px; border:0; border-radius:8px; cursor:pointer; }
+.book-register-modes { display:flex; padding:3px; border-radius:10px; margin:16px 0; background:#f1f5f9; }
+.book-register-modes button { flex:1; background:transparent; color:#475569; }
+.book-register-modes button[aria-pressed="true"] { background:#fff; color:var(--app-primary); font-weight:700; box-shadow:0 1px 4px #0001; }
+.book-register fieldset { min-width:0; margin:0; padding:0; border:0; }
+.book-register-fields:not([hidden]) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.book-register-fields label:nth-child(-n+3), .book-register-fields label:last-child { grid-column:1/-1; }
+.book-register label { display:block; font-size:14px; font-weight:600; }
+.book-register small { margin-left:5px; font-weight:400; color:#64748b; }
+.book-register input, .book-register select { box-sizing:border-box; width:100%; margin-top:5px; padding:9px; border:1px solid #cbd5e1; border-radius:7px; background:white; color:inherit; font:inherit; font-size:16px; }
+.book-register p { margin:10px 0; font-size:14px; line-height:1.5; }
+.book-register-template { display:inline-block; margin:0 0 14px; font-size:14px; color:var(--app-primary); text-decoration:underline; }
+.book-register-error { color:#b91c1c; }
+.book-register-success { color:#047857; }
+.book-register button[type="submit"] { margin-top:16px; width:100%; }
