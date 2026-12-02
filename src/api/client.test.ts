@@ -2,6 +2,7 @@ import { AxiosError } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearTokens, getTokens, saveTokens } from '@/auth/tokenStore'
 import { memoryStorage } from '@/test/memoryStorage'
+import { fakeAccessToken } from '@/test/scanAuth'
 import { fail, fakeAdapter, ok, type FakeReply, type RecordedRequest } from '@/test/fakeAdapter'
 import { ApiError } from './ApiError'
 import { apiClient, request, setAuthExpiredHandler } from './client'
@@ -165,5 +166,66 @@ describe('인증 토큰', () => {
     await expect(request({ method: 'GET', url: '/api/a' })).rejects.toMatchObject({ status: 401 })
     expect(requests.filter((r) => r.url === '/api/auth/refresh')).toHaveLength(1)
     expect(requests.filter((r) => r.url === '/api/a')).toHaveLength(2)
+  })
+})
+
+describe('다른 로그인의 요청 재전송 차단', () => {
+  const A = (issued = 0) => fakeAccessToken({ sub: '1', sid: 'sA' }, issued)
+  const B = (issued = 0) => fakeAccessToken({ sub: '2', sid: 'sB' }, issued)
+
+  it('요청을 보낸 뒤 다른 계정으로 로그인하면 401을 받아도 새 계정의 토큰으로 재발급·재전송하지 않는다', async () => {
+    saveTokens({ accessToken: A(), refreshToken: 'RA' }, true)
+    const requests = use(() => {
+      // A의 요청이 응답을 기다리는 사이 B가 로그인했다.
+      saveTokens({ accessToken: B(), refreshToken: 'RB' }, false)
+      return fail(401, 'COMMON_004')
+    })
+    await expect(request({ method: 'DELETE', url: '/api/scan-sessions/3' })).rejects.toMatchObject({ status: 401 })
+    expect(requests.map((r) => r.url)).toEqual(['/api/scan-sessions/3'])
+    expect(getTokens()).toEqual({ accessToken: B(), refreshToken: 'RB' })
+    expect(expired).not.toHaveBeenCalled()
+  })
+
+  it('로그아웃한 뒤의 401은 다시 보내지 않는다', async () => {
+    saveTokens({ accessToken: A(), refreshToken: 'RA' }, true)
+    const requests = use(() => {
+      clearTokens()
+      return fail(401, 'COMMON_004')
+    })
+    await expect(request({ method: 'POST', url: '/api/scan-sessions', data: {} })).rejects.toMatchObject({ status: 401 })
+    expect(requests).toHaveLength(1)
+  })
+
+  it('같은 로그인의 Access Token 갱신은 새 로그인으로 보지 않고 한 번 다시 보낸다', async () => {
+    saveTokens({ accessToken: A(1), refreshToken: 'RA' }, true)
+    const requests = use((req) => {
+      if (req.url === '/api/auth/refresh') return ok({ accessToken: A(2), refreshToken: 'RA2', tokenType: 'Bearer', expiresIn: 1800 })
+      return req.authorization === `Bearer ${A(2)}` ? ok('done') : fail(401, 'COMMON_004')
+    })
+    await expect(request({ method: 'POST', url: '/api/scan-sessions', data: {} })).resolves.toBe('done')
+    expect(requests.map((r) => r.url)).toEqual(['/api/scan-sessions', '/api/auth/refresh', '/api/scan-sessions'])
+    expect(getTokens()).toEqual({ accessToken: A(2), refreshToken: 'RA2' })
+  })
+
+  it('다른 요청이 먼저 토큰을 갱신해 둔 같은 로그인의 늦은 401도 정상적으로 이어서 처리한다', async () => {
+    saveTokens({ accessToken: A(1), refreshToken: 'RA' }, true)
+    const requests = use((req) => {
+      if (req.url === '/api/auth/refresh') return ok({ accessToken: A(3), refreshToken: 'RA3', tokenType: 'Bearer', expiresIn: 1800 })
+      if (req.authorization === `Bearer ${A(3)}`) return ok('done')
+      // 응답을 기다리는 사이 같은 로그인의 토큰이 갱신됐다.
+      saveTokens({ accessToken: A(2), refreshToken: 'RA2' }, true)
+      return fail(401, 'COMMON_004')
+    })
+    await expect(request({ method: 'GET', url: '/api/x' })).resolves.toBe('done')
+    expect(requests.some((r) => r.url === '/api/auth/refresh')).toBe(true)
+  })
+
+  it('사용자 정보를 읽을 수 없는 토큰은 기존처럼 갱신해 다시 보낸다', async () => {
+    saveTokens({ accessToken: 'OPAQUE1', refreshToken: 'R1' }, true)
+    use((req) => {
+      if (req.url === '/api/auth/refresh') return ok({ accessToken: 'OPAQUE2', refreshToken: 'R2', tokenType: 'Bearer', expiresIn: 1 })
+      return req.authorization === 'Bearer OPAQUE2' ? ok('done') : fail(401, 'COMMON_004')
+    })
+    await expect(request({ method: 'GET', url: '/api/x' })).resolves.toBe('done')
   })
 })

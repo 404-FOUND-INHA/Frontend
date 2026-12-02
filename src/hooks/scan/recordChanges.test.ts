@@ -161,8 +161,10 @@ describe.each(KINDS)('%s: 로그인 세션 보호', (kind) => {
       storeTokens({ sub: '2', sid: 'b' })
       return fail(401, 'COMMON_004')
     }
-    await expect(run(kind)).resolves.toMatchObject({ status: 0, code: PERMISSION_UNVERIFIED_CODE })
+    // 공통 클라이언트가 먼저 막는다: 새 계정의 토큰으로 재발급하지도, 다시 보내지도 않는다. 서버가 거절한 401이 그대로 나온다.
+    await expect(run(kind)).resolves.toMatchObject({ status: 401 })
     expect(changes()).toHaveLength(1)
+    expect(requests.filter((r) => r.url === REFRESH)).toHaveLength(0)
   })
 
   it('401 처리 사이에 로그아웃하면 다시 보내지 않는다', async () => {
@@ -402,8 +404,9 @@ describe.each(KINDS)('%s: 제출 당시의 로그인 고정', (kind) => {
       return fail(401, 'COMMON_004')
     }
 
-    await expect(target.run()).rejects.toMatchObject({ status: 0, code: PERMISSION_UNVERIFIED_CODE })
+    await expect(target.run()).rejects.toMatchObject({ status: 401 })
     expect(changes()).toHaveLength(1)
+    expect(requests.filter((r) => r.url === REFRESH)).toHaveLength(0)
   })
 
   const useRun = (formSession: string) => {

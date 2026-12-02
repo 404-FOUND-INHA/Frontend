@@ -1,4 +1,5 @@
 import axios, { AxiosError, type AxiosRequestConfig, type InternalAxiosRequestConfig } from 'axios'
+import { authSessionOf } from '@/auth/sessionKey'
 import { clearTokens, getTokens, saveTokens } from '@/auth/tokenStore'
 import { env } from '@/config/env'
 import type { TokenResponse } from '@/types/auth'
@@ -84,6 +85,16 @@ function refreshOnce(refreshToken: string): Promise<RefreshResult> {
 
 type RetriableConfig = InternalAxiosRequestConfig & { _retried?: boolean }
 
+/** 이 요청에 실제로 붙은 Access Token이 지금 저장된 Access Token과 다른 로그인의 것인가 */
+function sentByOtherSession(config: InternalAxiosRequestConfig, currentAccessToken: string): boolean {
+  const header = config.headers.get('Authorization')
+  const sentToken = typeof header === 'string' ? header.replace(/^Bearer /, '') : ''
+  if (!sentToken) return false
+  const sent = authSessionOf(sentToken)
+  const current = authSessionOf(currentAccessToken)
+  return sent.userId !== null && current.userId !== null && sent.key !== current.key
+}
+
 apiClient.interceptors.response.use(undefined, async (error: AxiosError) => {
   const config = error.config as RetriableConfig | undefined
   if (error.response?.status !== 401 || !config || config._retried || isPublic(config.url)) throw error
@@ -93,6 +104,9 @@ apiClient.interceptors.response.use(undefined, async (error: AxiosError) => {
     onAuthExpired()
     throw error
   }
+  // 요청을 보낸 로그인과 지금 로그인이 다르면(계정 전환) 지금 로그인의 토큰으로 다시 보내지 않는다.
+  // 토큰 재발급은 같은 로그인이라 key가 같다. 토큰의 사용자 정보를 읽을 수 없으면 비교하지 않는다.
+  if (sentByOtherSession(config, tokens.accessToken)) throw error
   const result = await refreshOnce(tokens.refreshToken)
   switch (result.kind) {
     case 'ok':
