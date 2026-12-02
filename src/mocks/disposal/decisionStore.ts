@@ -102,6 +102,8 @@ export interface DisposalDecisionStore {
    * 폐기 검토 후보(종합 평가)에 조치를 저장한다. 처음이면 만들고 있으면 바꾼다(Backend DisposalDecisionService.decide).
    * 평가가 없으면 404(EVAL_006), 후보가 아니면 409(DISPOSAL_001)이고 아무것도 바뀌지 않는다.
    */
+  /** 이 회차에 저장된 조치가 있는가. 있으면 평가를 다시 실행할 수 없다. */
+  hasDecisionFor(sessionId: number): boolean
   decide(
     data: MockData,
     evaluationId: number,
@@ -138,6 +140,9 @@ export function createDisposalDecisionStore(decisions: readonly StoredDecision[]
         totalPages: Math.ceil(filtered.length / size),
       }
     },
+    hasDecisionFor(sessionId) {
+      return records.some((d) => d.sessionId === sessionId)
+    },
     decide(data, evaluationId, request, userId, now) {
       const evaluation = data.evaluations.find((e) => e.id === evaluationId)
       if (!evaluation) {
@@ -148,6 +153,15 @@ export function createDisposalDecisionStore(decisions: readonly StoredDecision[]
         })
       }
       if (!DISPOSAL_DECISIONS.includes(request.decision)) throw invalidInput('decision', 'invalid value')
+      // 가치평가 실행 이력이 있는 회차는 평가가 완료돼야 한다. 실행 이력이 없는 회차(자동 평가 이전)는 그대로 허용한다.
+      const runStatus = data.evaluationRunStates?.[evaluation.sessionId]
+      if (runStatus !== undefined && runStatus !== 'COMPLETED') {
+        throw new ApiError(409, {
+          code: ERROR_CODE.DISPOSAL_EVALUATION_NOT_COMPLETED,
+          message: '가치평가가 완료된 회차에서만 폐기 조치를 저장할 수 있습니다.',
+          errors: [],
+        })
+      }
       if ((request.memo?.length ?? 0) > DISPOSAL_MEMO_MAX_LENGTH) throw invalidInput('memo', 'size must be at most 500')
       if (evaluation.candidateStatus !== 'DISPOSAL_REVIEW') {
         throw new ApiError(409, {

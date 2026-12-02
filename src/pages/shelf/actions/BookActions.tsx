@@ -2,6 +2,7 @@ import type { ShelfBook } from '../detail/shelfDetailModel'
 import ReviewActionSection from '../review/ReviewActionSection'
 import type { ReviewAccessState } from '../review/useReviewAccess'
 import LocationGuide from './LocationGuide'
+import InvalidDecisionNotice from './misplaced/InvalidDecisionNotice'
 import ResolvedSection from './ResolvedSection'
 import type { ShelfLocation } from './useExpectedShelf'
 import './actions.css'
@@ -27,7 +28,10 @@ export default function BookActions({ book, observedShelfCode, location, access,
       {resolution ? (
         <ResolvedSection book={{ ...book, resolution }} access={access} onReopenReview={onReopenReview} />
       ) : (
-        <ReviewActionSection book={book} />
+        <>
+          <ReviewActionSection book={book} />
+          {book.invalidDecision && <InvalidDecisionNotice decision={book.invalidDecision} />}
+        </>
       )}
     </>
   )

@@ -11,7 +11,8 @@ import type {
 } from '@/types/disposal/decision'
 import type { EvaluationDetailResponse } from '@/types/evaluation/detail'
 import { request } from './client'
-import { simulateLatency } from './scanSessions'
+import { simulateLatency, type SendCheck } from './scanSessions'
+import { withSendCheck } from './sendCheck'
 
 // 폐기 조치 데이터 접근 계층. http 모드면 Backend를, mock 모드면 Mock 저장소를 쓴다.
 
@@ -49,9 +50,12 @@ function localNow(): string {
 export async function saveDisposalDecision(
   evaluationId: number,
   body: DisposalDecisionRequest,
+  /** http 모드에서만 쓴다. */
+  beforeSend?: SendCheck,
 ): Promise<DisposalDecisionResponse> {
   if (apiMode() === 'http') {
-    return request({ method: 'PUT', url: `/api/evaluations/${evaluationId}/disposal-decision`, data: body })
+    const url = `/api/evaluations/${evaluationId}/disposal-decision`
+    return request({ method: 'PUT', url, data: body, ...withSendCheck(beforeSend) })
   }
   await simulateLatency()
   return getDisposalDecisionStore().decide(getScanStore().snapshot(), evaluationId, body, SEED_LIBRARIAN.id, localNow())

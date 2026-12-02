@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, ERROR_CODE } from '@/api/ApiError'
 import { allMissingCandidatesQueryOptions } from '@/hooks/scan/useAllMissingCandidates'
 import { allScanReviewsQueryOptions } from '@/hooks/scan/useAllScanReviews'
+import { misplacementsQueryOptions } from '@/hooks/scan/useMisplacements'
 import { disposalCandidatesInfiniteQueryOptions } from '@/hooks/scan/useDisposalCandidates'
 import { disposalCandidatesByShelfQueryOptions } from '@/hooks/scan/useDisposalCandidatesByShelf'
 import { floorListOptions, mapRoomsOptions } from '@/api/shelfFloors'
@@ -24,6 +25,8 @@ import { shelfAccessibleName, shelfSummary, type ShelfMapStatus } from './shelfM
 import type { ShelfStatusCounts } from './observationStatus'
 import { observationShelfIds, toSource, type ShelfMapEntry } from './shelfMapModel'
 import { useShelfObservationSources } from './useShelfObservationSources'
+import { allDisposalDecisionsQueryOptions } from '@/hooks/disposal/useDisposalDecisions'
+import { resetDisposalDecisionStore } from '@/mocks/disposal/decisionStore'
 
 // 배치도 화면을 정적 마크업으로 렌더링해 조회 상태에 따른 화면을 확인한다. 필요한 상태는 캐시에 먼저 만든다.
 // 이동·확대·선택 같은 조작은 브라우저에서 확인한다.
@@ -31,6 +34,7 @@ import { useShelfObservationSources } from './useShelfObservationSources'
 let client: QueryClient
 
 beforeEach(() => {
+  resetDisposalDecisionStore([])
   resetScanStore({ now: () => Date.parse('2026-11-26T03:00:00Z') })
   client = new QueryClient({
     defaultOptions: { queries: { retry: false, retryOnMount: false, refetchOnMount: false, staleTime: 60_000 } },
@@ -65,9 +69,13 @@ async function loadMap(zone: string, sessionId?: number) {
   if (sessionId === undefined) return
   await client.fetchQuery(scanAnalysisQueryOptions(sessionId))
   await client.fetchQuery(allScanReviewsQueryOptions(sessionId))
+  await client.fetchQuery(misplacementsQueryOptions(sessionId))
   if (getScanStore().getSession(sessionId).status !== 'COMPLETED') return
   await client.fetchQuery(allMissingCandidatesQueryOptions(sessionId))
   await client.fetchQuery(disposalCandidatesByShelfQueryOptions(sessionId))
+  await client.fetchQuery(
+    allDisposalDecisionsQueryOptions(undefined, getScanStore().getSession(sessionId).zone ?? undefined),
+  )
   await client.fetchInfiniteQuery(disposalCandidatesInfiniteQueryOptions(sessionId))
   for (const shelfId of neededShelves(sessionId)) {
     await client.fetchQuery(shelfObservationsQueryOptions(sessionId, shelfId))
@@ -290,6 +298,7 @@ describe('회차의 배치도', () => {
     await client.fetchQuery(shelvesQueryOptions({ zone: zone!, includeInactive: true }))
     await client.fetchQuery(scanAnalysisQueryOptions(2))
     await client.prefetchQuery(allScanReviewsQueryOptions(2))
+    await client.fetchQuery(misplacementsQueryOptions(2))
     const html = renderSession(2)
 
     expect(textOf(html)).toContain('불러오지 못한 정보: 사서 검토 결과')
@@ -362,8 +371,12 @@ describe('회차의 배치도', () => {
     await client.fetchQuery(shelvesQueryOptions({ zone: session.zone!, includeInactive: true }))
     await client.fetchQuery(scanAnalysisQueryOptions(sessionId))
     await client.fetchQuery(allScanReviewsQueryOptions(sessionId))
+    await client.fetchQuery(misplacementsQueryOptions(sessionId))
     await client.fetchQuery(allMissingCandidatesQueryOptions(sessionId))
     await client.fetchQuery(disposalCandidatesByShelfQueryOptions(sessionId))
+    await client.fetchQuery(
+      allDisposalDecisionsQueryOptions(undefined, getScanStore().getSession(sessionId).zone ?? undefined),
+    )
     await client.fetchInfiniteQuery(disposalCandidatesInfiniteQueryOptions(sessionId))
   }
 
@@ -419,6 +432,7 @@ describe('서가 요약', () => {
     counts: countsOf({ normal: 2, misplaced: 2, reviewRequired: 1 }),
     missing: { total: 3, closed: 1 },
     disposal: 0,
+    disposalSelected: 0,
     normal: overrides.counts === null ? null : 2,
     movedCandidates: 0,
     markers: ['misplaced', 'reviewRequired', 'missing'],
@@ -451,8 +465,10 @@ describe('서가 요약', () => {
       { marker: 'misplaced', text: '오배치 2권' },
       { marker: 'reviewRequired', text: '검토 필요 1권' },
       { marker: 'missing', text: '소재불명 3권' },
+      { text: '소재불명 조치 완료 1권', list: 'missing' },
     ])
     expect(texts(entry({ disposal: 2 }), status())).toContain('폐기 검토 2권')
+    expect(texts(entry({ disposalSelected: 1 }), status())).toContain('폐기 대상 1권')
   })
 
   it('정상 건수는 판정 정상이 아니라 화면의 정상 건수이고, 0건이면 쓰지 않는다', () => {

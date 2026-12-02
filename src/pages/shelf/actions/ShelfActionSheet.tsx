@@ -1,7 +1,7 @@
 import type { ReviewResult } from '@/types/scan/review'
 import type { ShelfBook } from '../detail/shelfDetailModel'
 import type { StepProps } from '../detail/ShelfSheets'
-import { BOOK_STATUS_LABEL } from '../detail/shelfDetailText'
+import { bookStatusLabel } from '../detail/shelfDetailText'
 import ReviewSheet from '../review/ReviewSheet'
 import { ReviewAccessNotice } from '../review/ReviewParts'
 import type { ReviewAccessState } from '../review/useReviewAccess'
@@ -25,11 +25,11 @@ interface ShelfActionSheetProps extends StepProps {
 }
 
 /** 고른 도서의 지금 상태 배지 */
-function statusBadge({ status }: ShelfBook): { text: string; tone: StatusTone } {
+function statusBadge(book: ShelfBook): { text: string; tone: StatusTone } {
   const tone = ({ REVIEW_REQUIRED: 'review', MISPLACED: 'misplaced', NORMAL: 'normal', UNCONFIRMED: 'neutral' } as const)[
-    status
+    book.status
   ]
-  return { text: BOOK_STATUS_LABEL[status], tone }
+  return { text: bookStatusLabel(book), tone }
 }
 
 /** 조치 대상 도서의 시트를 고른다: 사서 검토, 오배치 조치, 검토 결과를 확인하지 못한 상태. */
@@ -70,7 +70,8 @@ export default function ShelfActionSheet({
       />
     )
   }
-  if (form && misplaced) {
+  // 저장을 마치는 동안에는 도서가 이미 정상이 된 뒤에도 시트를 유지한다.
+  if (form && (misplaced || (form.mode === 'misplaced' && action.pending))) {
     return (
       <MisplacedSheet
         key={`${form.observation.observationId}:${form.formSession}:${form.generation}`}
@@ -79,9 +80,12 @@ export default function ShelfActionSheet({
         shelfCode={shelfCode}
         book={book}
         location={location}
+        formSession={form.formSession}
+        baseReview={form.baseReview}
         access={access}
         notice={action.notice}
         onClose={onClose}
+        onReload={() => action.restart('misplaced')}
         onEditReview={() => action.restart('review')}
         onCancelReview={() => action.restart('review', true)}
         onPendingChange={action.setPending}
@@ -92,7 +96,9 @@ export default function ShelfActionSheet({
   return (
     <ActionSheet status={status} notice={action.notice} onClose={onClose} {...step}>
       <VisionInfo sessionId={sessionId} shelfCode={shelfCode} observation={book.observation} />
-      <p className="review-hint">검토 결과를 확인하지 못해 조치할 수 없습니다.</p>
+      <p className="review-hint">
+        {book.actionUnknown ? '조치 결과' : '검토 결과'}를 확인하지 못해 조치할 수 없습니다.
+      </p>
       <ReviewAccessNotice state={access} />
     </ActionSheet>
   )

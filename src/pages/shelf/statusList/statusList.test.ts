@@ -6,7 +6,6 @@ import { allDisposalCandidatesQueryOptions } from '@/hooks/scan/useAllDisposalCa
 import { QueryClient } from '@tanstack/react-query'
 import { getScanStore, resetScanStore } from '@/mocks/scan/store'
 import type { EvaluationItem } from '@/types/scan/evaluation'
-import type { MisplacedActionRecord } from '../actions/misplaced/misplacedActionApi'
 import { resolveFocus } from '../detail/detailFocus'
 import { buildShelfDetail } from '../detail/shelfDetailModel'
 import { buildShelfMapModel, toSource, type ShelfMapSources, type ShelfMarker, type Source } from '../shelfMapModel'
@@ -27,7 +26,7 @@ const failed = { status: 'error' } as const
 const allSessions = () => getScanStore().getSessions({ size: 100 }).content
 
 /** 한 회차 자료실의 배치도 입력. 관측은 모든 대상 서가의 것을 담는다. */
-function load(sessionId: number, moved: MisplacedActionRecord[] = []) {
+function load(sessionId: number) {
   const store = getScanStore()
   const session = store.getSession(sessionId)
   const finalized = session.status === 'COMPLETED'
@@ -46,7 +45,7 @@ function load(sessionId: number, moved: MisplacedActionRecord[] = []) {
         .filter((shelf) => shelf.scanStatus !== 'WAITING')
         .map((shelf) => [shelf.shelfId, ready(store.getShelfObservations(sessionId, shelf.shelfId))]),
     ),
-    moved,
+    decisions: ready(store.getMisplacementDecisions(sessionId)),
   }
   const registrations: Source<readonly EvaluationItem[]> = finalized
     ? ready(store.getDisposalCandidates(sessionId, { size: 100 }).page.content)
@@ -120,26 +119,20 @@ describe('상태별 도서 목록', () => {
     const before = load(2)
     const target = listed(before.list('misplaced')).items[0]
     if (target.focus.kind !== 'observation') throw new Error('관측 항목이 필요합니다')
-    const { observationId } = target.focus
-    const observation = before.sources.observations.get(target.shelfId)!
-    if (observation.status !== 'ready') throw new Error('관측이 필요합니다')
-    const bookId = observation.data.observations.find((o) => o.observationId === observationId)!.matchedBook!.bookId
-    const after = load(2, [
-      {
-        sessionId: 2,
-        shelfId: target.shelfId,
-        observationId,
-        bookId,
-        reviewId: null,
-        result: 'MOVED',
-        memo: null,
-        expectedShelfCode: 'A-01',
-        decidedByName: '김사서',
-        savedAt: '2026-11-26T12:00:00',
-      },
-    ])
+    getScanStore().saveMisplacementDecision(2, target.focus.observationId, { decision: 'RELOCATED' })
+    const after = load(2)
     expect(listed(after.list('misplaced')).items.map((item) => item.key)).not.toContain(target.key)
-    expect(listed(after.list('normal')).items.map((item) => item.key)).toContain(target.key)
+    expect(listed(after.list('normal')).items.find((item) => item.key === target.key)?.note).toMatch(/서가로 이동 완료$/)
+  })
+
+  it('조치 기록을 받지 못하면 오배치를 0권이나 정상으로 말하지 않는다', () => {
+    const { sources } = load(2)
+    const broken = { ...sources, decisions: failed }
+    const model = modelOf(broken)
+    expect(model.entries.reduce((sum, e) => sum + (e.counts?.misplaced ?? 0), 0)).toBe(0)
+    expect(model.entries.some((e) => e.markers.includes('normal') && (e.counts?.unconfirmed ?? 0) > 0)).toBe(false)
+    expect(buildStatusList(model, broken, 'misplaced')).toMatchObject({ total: null, failed: true })
+    expect(buildStatusList(model, broken, 'normal')).toMatchObject({ total: null, failed: true })
   })
 
   it('조회에 실패하거나 일부 서가를 모르면 권수를 말하지 않는다', () => {
@@ -245,13 +238,13 @@ describe('목록에서 고른 도서', () => {
           if (item.focus.kind === 'missing') {
             const { candidateId } = item.focus
             const located = detail.expected.some((p) => p.candidate.candidateId === candidateId)
-            expect(result?.kind).toBe(located ? 'select' : 'list')
+            expect(result?.kind).toBe(located ? 'select' : 'candidate')
           }
           kinds.add(`${item.focus.kind}:${result?.kind}`)
         }
       }
     }
-    expect(kinds).toContain('missing:list')
+    expect(kinds).toContain('missing:candidate')
     expect(kinds).toContain('observation:select')
   })
 

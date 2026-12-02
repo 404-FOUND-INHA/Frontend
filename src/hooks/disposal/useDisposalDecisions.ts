@@ -21,7 +21,7 @@ export const disposalKeys = {
   bookEvaluation: (sessionId: number, bookId: number) => ['disposal', 'evaluation', sessionId, bookId] as const,
   saveDecision: () => ['disposal', 'saveDecision'] as const,
   /** 조건에 맞는 조치 전부. 조치 목록의 접두사 아래에 두어 저장하면 함께 다시 조회한다. */
-  allOf: (decision: DisposalDecision, zone?: string) =>
+  allOf: (decision: DisposalDecision | undefined, zone?: string) =>
     ['disposal', 'decisions', 'all', { decision, zone: zone?.trim() || undefined }] as const,
   decisions: (params?: DisposalDecisionListParams) => ['disposal', 'decisions', normalizeDecisionParams(params)] as const,
 }
@@ -39,7 +39,7 @@ export function useDisposalDecisions(params?: DisposalDecisionListParams, option
   return useQuery({ ...disposalDecisionsQueryOptions(params), ...options })
 }
 
-export const allDisposalDecisionsQueryOptions = (decision: DisposalDecision, zone?: string) =>
+export const allDisposalDecisionsQueryOptions = (decision?: DisposalDecision, zone?: string) =>
   queryOptions({
     queryKey: disposalKeys.allOf(decision, zone),
     queryFn: async ({ queryKey: [, , , filter] }) => {
@@ -55,6 +55,6 @@ export const allDisposalDecisionsQueryOptions = (decision: DisposalDecision, zon
  * 조건에 맞는 조치 전부(최근 조치 순). Backend 목록에 검색 조건이 없어 화면에서 거르기 위해 모두 받는다.
  * zone을 생략하면 모든 자료실이다.
  */
-export function useAllDisposalDecisions(decision: DisposalDecision, zone?: string) {
+export function useAllDisposalDecisions(decision?: DisposalDecision, zone?: string) {
   return useQuery(allDisposalDecisionsQueryOptions(decision, zone))
 }

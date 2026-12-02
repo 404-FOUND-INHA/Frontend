@@ -1,10 +1,19 @@
 import { collectFindings, reflectFindings, replaceBooks } from './finalize'
+import { misplacementTargets } from './misplacements'
 import { buildSeedAnalysis } from './seedAnalysis'
 import { buildSeedEvaluations } from './seedEvaluations'
 import { buildSeedMissingCandidates } from './seedMissingCandidates'
 import { SEED_LIBRARIAN, buildSeedReviews, type SeedOptions } from './seedReview'
 import { shelfPositionOf } from './seedShelfPositions'
-import type { MockBook, MockData, MockScanShelfStatus, MockSession, MockSessionShelf, MockShelf } from './types'
+import type {
+  MockBook,
+  MockData,
+  MockMisplacementDecision,
+  MockScanShelfStatus,
+  MockSession,
+  MockSessionShelf,
+  MockShelf,
+} from './types'
 
 // 결정적(deterministic) 시드 데이터. 호출할 때마다 새 객체를 만들어 테스트와 화면 확인을 반복 가능하게 한다.
 // 시안의 예시 값과 Backend 규칙(자료실당 미완료 회차 1개 등)이 충돌하면 규칙과 정합성을 우선한다.
@@ -171,6 +180,33 @@ function unobservedBooks(shelves: MockShelf[], firstId: number): MockBook[] {
   })
 }
 
+/** 확정한 회차의 모든 오배치에 확정 시각의 이동 완료 기록을 만든다. 정상 배치 서가가 없는 도서는 만들 수 없다. */
+function completedRelocations(data: MockData): MockMisplacementDecision[] {
+  return data.sessions
+    .filter((s) => s.status === 'COMPLETED')
+    .flatMap((session) =>
+      misplacementTargets(data, session.id).flatMap(({ observationId, bookId }) => {
+        const observation = data.observations.find((o) => o.id === observationId)!
+        const expectedShelfId = data.books.find((b) => b.id === bookId)?.expectedShelfId ?? null
+        return expectedShelfId === null ? [] : [{ session, observation, bookId, expectedShelfId }]
+      }),
+    )
+    .map(({ session, observation, bookId, expectedShelfId }, index) => ({
+      id: index + 1,
+      observationId: observation.id,
+      sessionId: session.id,
+      bookId,
+      detectedShelfId: observation.shelfId,
+      decision: 'RELOCATED' as const,
+      memo: null,
+      expectedShelfId,
+      decidedBy: SEED_LIBRARIAN.id,
+      decidedAt: session.finalizedAt as string,
+      invalidatedAt: null,
+      invalidatedReason: null,
+    }))
+}
+
 /** 이미 확정한 시드 회차의 확인 결과를 확정 순서대로, 회차 확정과 같은 규칙으로 도서 원장에 반영한다. */
 function reflectCompletedSessions(data: MockData): MockBook[] {
   return data.sessions
@@ -198,5 +234,6 @@ export function createSeedData(options: SeedOptions = {}): MockData {
     missingCandidates: buildSeedMissingCandidates({ sessions, sessionShelves, books: allBooks }),
     evaluations: [],
   }
+  if (options.relocateCompleted) data.misplacementDecisions = completedRelocations(data)
   return { ...data, books: reflectCompletedSessions(data), evaluations: buildSeedEvaluations(data) }
 }

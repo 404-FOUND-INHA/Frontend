@@ -7,12 +7,24 @@ import { findInvariantViolations, findJudgementViolations } from './invariants'
 import { SEED_SESSION_IDS, SEED_ZONES, createSeedData } from './seed'
 import { createScanStore, type ScanStore } from './store'
 import type { MockBook, MockData, MockObservation, MockReview } from './types'
+import { finalizableSeed, relocateAll } from '@/test/relocate'
 
 const NOW = Date.parse('2026-11-26T03:00:00Z') // 서울 2026-11-26 12:00:00
-const storeOf = (data: MockData = createSeedData(), now = NOW) => createScanStore(data, { now: () => now })
+/** 확정할 때 그 회차의 오배치를 먼저 이동 완료로 만드는 저장소. 이동 조건은 '확정할 수 없는 경우'에서 따로 확인한다. */
+function storeOf(data: MockData = createSeedData(), now = NOW): ScanStore {
+  const store = createScanStore(finalizableSeed(data), { now: () => now })
+  return {
+    ...store,
+    finalizeSession: (sessionId) => {
+      relocateAll(store, sessionId)
+      return store.finalizeSession(sessionId)
+    },
+  }
+}
 
 /** 확정이 실패하고 저장소 전체가 그대로인지 확인한다. */
 function expectUnchangedFailure(store: ScanStore, sessionId: number, status: number, code: string): ApiError {
+  relocateAll(store, sessionId)
   const before = store.snapshot()
   let caught: unknown
   try {
@@ -33,7 +45,16 @@ const summary = (
   unidentified: number,
   excluded: number,
   missingCandidates: number,
-): FinalizeSummary => ({ confirmedBooks, locationChanged, restoredFromMissing, unidentified, excluded, missingCandidates })
+  relocated = 0,
+): FinalizeSummary => ({
+  confirmedBooks,
+  locationChanged,
+  restoredFromMissing,
+  unidentified,
+  excluded,
+  missingCandidates,
+  relocated,
+})
 
 /** 확정 전후에 값이 달라진 도서: [ID, 바뀐 필드의 [이전, 이후]] */
 function bookChanges(before: MockData, after: MockData) {
@@ -109,7 +130,7 @@ describe('시드 회차 3 확정 (모든 검토 완료)', () => {
       status: 'COMPLETED',
       finalizedAt: '2026-11-26T12:00:00',
       finalizedBy: 1,
-      summary: summary(93, 7, 1, 2, 1, 21),
+      summary: summary(93, 1, 1, 2, 1, 21, 7),
     })
   })
 
@@ -129,16 +150,10 @@ describe('시드 회차 3 확정 (모든 검토 완료)', () => {
     expect(findJudgementViolations(after)).toEqual([])
   })
 
-  it('도서는 확인 서가가 바뀐 7권과 소재불명에서 복구한 1권만 달라진다', () => {
+  it('이동 완료한 오배치는 정상 배치 서가에 남아, 위치가 달라지는 도서와 소재불명에서 복구한 도서만 달라진다', () => {
     const { before, after } = run()
     expect(bookChanges(before, after)).toStrictEqual([
-      [127, { currentShelfId: [10, 9] }],
-      [128, { currentShelfId: [10, 9] }],
-      [130, { currentShelfId: [11, 10] }],
-      [131, { currentShelfId: [11, 10] }],
-      [132, { currentShelfId: [null, 10] }], // 예상 서가가 없던 도서를 사서가 확정
-      [133, { currentShelfId: [12, 11] }],
-      [134, { currentShelfId: [12, 11] }],
+      [132, { currentShelfId: [null, 1] }], // 원장에 위치가 없던 도서를 정상 배치 서가로 반영
       [418, { lifecycleStatus: ['MISSING', 'NORMAL'] }], // 위치는 그대로라 위치 변경에 세지 않는다
     ])
   })
@@ -424,20 +439,19 @@ describe('도서 원장 반영', () => {
     return { store, before, response, after: store.snapshot() }
   }
 
-  it('확인 서가를 관측 서가로 바꾸고 소재불명만 정상으로 되돌린다', () => {
+  it('확인 서가를 정상은 관측 서가, 이동 완료한 오배치는 정상 배치 서가로 바꾸고 소재불명만 정상으로 되돌린다', () => {
     const { before, after } = run()
     // 훼손(3)·제적(4)은 유지, 예상 서가는 모두 유지, 미확정 관측의 도서(18)는 그대로
     expect(bookChanges(before, after)).toStrictEqual([
-      [2, { lifecycleStatus: ['MISSING', 'NORMAL'], currentShelfId: [2, 1] }],
+      [2, { lifecycleStatus: ['MISSING', 'NORMAL'] }],
       [3, { currentShelfId: [2, 1] }],
       [4, { currentShelfId: [null, 1] }],
-      [5, { lifecycleStatus: ['MISSING', 'NORMAL'] }],
-      [7, { currentShelfId: [1, 2] }],
+      [5, { lifecycleStatus: ['MISSING', 'NORMAL'], currentShelfId: [1, 2] }],
     ])
   })
 
   it('건수는 확정 전 원장과 비교해 계산한다', () => {
-    expect(run().response.summary).toStrictEqual(summary(7, 4, 2, 1, 1, 6))
+    expect(run().response.summary).toStrictEqual(summary(7, 3, 2, 1, 1, 6, 3))
   })
 
   it('후보 산출 기준: 발견·제적·대출 중·분실·점검하지 않은 서가·예상 서가 없음은 제외한다', () => {
@@ -508,8 +522,9 @@ describe('원자성', () => {
 
   it('원장 반영 계산이 중간에 실패해도 아무것도 바뀌지 않는다', () => {
     const data = ledgerData()
-    data.reviews[1].finalBookId = 999 // 앞의 도서들을 계산한 뒤에 실패한다
+    data.reviews[0].finalBookId = 999 // 앞의 도서들을 계산한 뒤에 실패한다
     const store = storeOf(data)
+    relocateAll(store, 1)
     const before = store.snapshot()
     expect(() => store.finalizeSession(1)).toThrow('Mock 데이터에 없는 도서')
     expect(store.snapshot()).toStrictEqual(before)
@@ -619,7 +634,8 @@ describe('확정 시각', () => {
     const last = data.reviews.find((r) => observationIds.has(r.observationId)) as MockReview
     last.reviewedAt = '2026-11-26T12:00:00.100001'
     let clock = NOW + 900
-    const store = createScanStore(data, { now: () => clock })
+    const store = createScanStore(finalizableSeed(data), { now: () => clock })
+    relocateAll(store, 3)
 
     expectFinalizedAt(store, 3, '2026-11-26T12:00:00.900')
     clock = NOW + 901

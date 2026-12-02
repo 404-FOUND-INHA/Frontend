@@ -5,7 +5,7 @@ import './actions.css'
 
 // 도서 확인·조치 하단 시트의 공통 틀과 입력. 조치 종류(사서 검토, 오배치 등)마다 내용만 채운다.
 
-export type StatusTone = 'review' | 'normal' | 'misplaced' | 'neutral'
+export type StatusTone = 'review' | 'normal' | 'misplaced' | 'missing' | 'neutral'
 
 interface ActionSheetProps extends StepProps {
   /** 도서의 점검 상태. 상단에는 이 배지만 둔다. */
@@ -47,13 +47,23 @@ export default function ActionSheet({ status, notice, onClose, footer, children,
 
 const MEMO_MAX_LENGTH = 1000
 
-export function MemoField({ value, disabled, onChange }: { value: string; disabled?: boolean; onChange: (v: string) => void }) {
+export function MemoField({
+  value,
+  disabled,
+  maxLength = MEMO_MAX_LENGTH,
+  onChange,
+}: {
+  value: string
+  disabled?: boolean
+  maxLength?: number
+  onChange: (v: string) => void
+}) {
   return (
     <label className="action-memo">
       <span>조치 메모 (선택)</span>
       <textarea
         rows={1}
-        maxLength={MEMO_MAX_LENGTH}
+        maxLength={maxLength}
         placeholder="조치 내용을 입력하세요."
         value={value}
         disabled={disabled}

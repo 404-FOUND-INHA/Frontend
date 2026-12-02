@@ -2,7 +2,15 @@ import { STATUS_REASON_LABEL } from '@/pages/scan/scanAnalysisView'
 import { MISSING_STATUS_LABEL } from '@/pages/scan/scanResultsView'
 import type { EvaluationItem } from '@/types/scan/evaluation'
 import { buildShelfDetail, type ShelfBook } from '../detail/shelfDetailModel'
-import type { ShelfMapEntry, ShelfMapModel, ShelfMapSources, ShelfMarker, Source } from '../shelfMapModel'
+import { disposalDecisionsOf, disposalStateOf } from '../disposalState'
+import {
+  CLOSED_STATUSES,
+  type ShelfMapEntry,
+  type ShelfMapModel,
+  type ShelfMapSources,
+  type ShelfMarker,
+  type Source,
+} from '../shelfMapModel'
 import type { DetailFocus } from '../shelfPaths'
 
 // 배치도에서 상태를 골랐을 때의 도서 목록(순수 함수). 배치도의 서가별 건수와 같은 대상을 담는다. 건수와 맞는 도서를
@@ -76,7 +84,10 @@ function listOf(
 
 const unavailable = (message: string): StatusList => ({ state: 'unavailable', message })
 
-function observedItem(entry: ShelfMapEntry, { observationId, observation, status, book }: ShelfBook): StatusListItem {
+function observedItem(
+  entry: ShelfMapEntry,
+  { observationId, observation, status, book, resolution }: ShelfBook,
+): StatusListItem {
   const base = {
     key: `observation:${observationId}`,
     shelfId: entry.shelfId,
@@ -94,11 +105,19 @@ function observedItem(entry: ShelfMapEntry, { observationId, observation, status
       note: [`관측 순서 ${observation.detectedOrder}번째`, reason].filter(Boolean).join(' · '),
     }
   }
-  return { ...base, title: book.title, callNumber: book.callNumber, registrationNo: book.registrationNo, note: null }
+  // 서가명은 점검에서 발견한 서가다. 이동한 도서는 옮긴 곳을 함께 알린다.
+  const movedTo = resolution?.moved?.expectedShelf?.shelfCode
+  return {
+    ...base,
+    title: book.title,
+    callNumber: book.callNumber,
+    registrationNo: book.registrationNo,
+    note: movedTo ? `${movedTo} 서가로 이동 완료` : null,
+  }
 }
 
 function observedList(model: MapModel, sources: ShelfMapSources, marker: ObservedMarker): StatusList {
-  const { analysis, reviews } = sources
+  const { analysis, reviews, decisions } = sources
   if (analysis.status !== 'ready') {
     return listOf([], { loading: analysis.status === 'loading', failed: analysis.status !== 'loading' })
   }
@@ -111,10 +130,10 @@ function observedList(model: MapModel, sources: ShelfMapSources, marker: Observe
     if (!counts) continue
     const expected = marker === 'normal' ? entry.normal : counts[marker]
     const fail = () => failedShelves.push({ shelfId, shelfCode })
-    // 검토 결과를 모르는 관측은 어느 상태인지 알 수 없다. 확인한 도서는 담되 이 서가를 다 확인했다고 하지 않는다.
+    // 검토 결과나 조치 기록을 모르는 관측은 어느 상태인지 알 수 없다. 확인한 도서는 담되 이 서가를 다 확인했다고 하지 않는다.
     const unknownReview = counts.unconfirmed > 0
     if (unknownReview) {
-      if (reviews.status === 'loading') loading = true
+      if (reviews.status === 'loading' || decisions?.status === 'loading') loading = true
       else fail()
     }
     if (expected === 'loading') {
@@ -155,7 +174,8 @@ function missingList(model: MapModel, { missing }: ShelfMapSources): StatusList 
   return listOf(
     model.entries.flatMap(({ shelfId, shelfCode }) =>
       missing.data
-        .filter((candidate) => candidate.expectedShelfId === shelfId)
+        // 조치를 마친 후보는 배치도의 권수에 없다. 기록은 서가 상세에서 본다.
+        .filter((candidate) => candidate.expectedShelfId === shelfId && !CLOSED_STATUSES.has(candidate.status))
         .map(({ candidateId, book, status }) => ({
           key: `missing:${candidateId}`,
           shelfId,
@@ -172,7 +192,7 @@ function missingList(model: MapModel, { missing }: ShelfMapSources): StatusList 
 
 function disposalList(
   model: MapModel,
-  { disposal }: ShelfMapSources,
+  { disposal, disposalDecisions }: ShelfMapSources,
   registrations: Source<readonly EvaluationItem[]>,
 ): StatusList {
   if (disposal.status === 'notProduced') return unavailable('폐기 검토 후보는 회차 확정 후 산출됩니다.')
@@ -182,6 +202,8 @@ function disposalList(
   const noResult = model.evaluation === 'none' || model.evaluation === 'allNotEvaluable'
   if (noResult && disposal.data.totalCandidates === 0) return unavailable('폐기 검토 후보가 산출되지 않았습니다.')
 
+  const actions = disposalDecisionsOf(disposalDecisions)
+  const decisionsLoading = disposalDecisions?.status === 'loading'
   const registrationOf = new Map(
     registrations.status === 'ready' ? registrations.data.map((item) => [item.bookId, item.registrationNo]) : [],
   )
@@ -192,8 +214,11 @@ function disposalList(
     const books = disposal.data.shelves
       .filter((group) => group.shelf?.shelfId === shelfId)
       .flatMap((group) => group.books)
+      .filter((book) => disposalStateOf(book.bookId, actions) === 'pending')
     if (count !== null && books.length !== count) failedShelves.push({ shelfId, shelfCode })
-    else if (count === null && model.evaluation !== 'loading') failedShelves.push({ shelfId, shelfCode })
+    else if (count === null && model.evaluation !== 'loading' && !decisionsLoading) {
+      failedShelves.push({ shelfId, shelfCode })
+    }
     if (count === null || books.length !== count) continue
     items.push(
       ...books.map(({ bookId, title, callNumber }) => ({
@@ -208,7 +233,7 @@ function disposalList(
       })),
     )
   }
-  return listOf(items, { loading: model.evaluation === 'loading', failedShelves })
+  return listOf(items, { loading: model.evaluation === 'loading' || decisionsLoading, failedShelves })
 }
 
 /** registrations는 폐기 검토 목록의 등록번호를 찾는 조회이며 다른 상태에서는 쓰지 않는다. */

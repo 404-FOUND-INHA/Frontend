@@ -224,3 +224,11 @@ describe('결과를 알 수 없는 뒤의 검토 결과', () => {
     unsubscribe()
   })
 })
+
+describe('검토 기록의 비교', () => {
+  it('시각의 밀리초 아래 자릿수 차이는 같은 기록으로 본다', () => {
+    const saved = review({ reviewedAt: '2026-12-01T10:00:00.123456789' })
+    expect(reviewKey(saved)).toBe(reviewKey(review({ reviewedAt: '2026-12-01T10:00:00.123457' })))
+    expect(reviewKey(saved)).not.toBe(reviewKey(review({ reviewedAt: '2026-12-01T10:00:01.123456' })))
+  })
+})

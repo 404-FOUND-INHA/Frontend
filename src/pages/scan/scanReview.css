@@ -9,7 +9,18 @@
 .scan-review-fraction { margin: 0; font-size: 16px; font-weight: 700; color: var(--app-primary); }
 .scan-review-bar { height: 8px; margin-top: 14px; overflow: hidden; border-radius: 4px; background: #eff6ff; }
 .scan-review-bar span { display: block; height: 100%; border-radius: 4px; background: var(--app-primary); }
-.scan-review-none { margin: 12px 0 0; font-size: 14px; color: #4b5563; }
+.scan-review-item { margin-top: 14px; }
+.scan-review-item p { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin: 0; font-size: 14px; color: #4b5563; }
+.scan-review-item strong { color: var(--app-text); }
+.scan-review-item .scan-review-bar { margin-top: 6px; }
+
+/* 방금 확정한 결과 */
+.scan-finalized { margin-top: 16px; padding: 12px 16px; border: 1px solid var(--app-status-success-border); border-radius: 12px; background: var(--app-status-success-bg); font-size: 13px; }
+.scan-finalized p { margin: 0 0 6px; font-size: 14px; font-weight: 700; color: var(--app-status-success-text); }
+.scan-finalized dl { margin: 0; }
+.scan-finalized div { display: flex; justify-content: space-between; gap: 12px; }
+.scan-finalized dt { color: #4b5563; }
+.scan-finalized dd { margin: 0; font-weight: 700; color: var(--app-text); }
 .scan-review-counts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-top: 12px; font-size: 13px; color: #6b7280; }
 .scan-review-done { font-weight: 700; color: var(--app-primary); }
 .scan-review-state { display: flex; flex-direction: column; align-items: center; gap: 12px; margin: 0; padding: 20px 0 8px; font-size: 14px; color: #6b7280; text-align: center; }
@@ -42,7 +53,7 @@
 .scan-finalize-btn { background: var(--app-primary-strong); color: #fff; cursor: pointer; }
 .scan-finalize-btn:disabled { background: #e5e7eb; color: #9ca3af; cursor: not-allowed; }
 .scan-finalize-btn:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
-.scan-finalize-guide { margin: 12px 0 8px; font-size: 13px; line-height: 1.45; color: #6b7280; text-align: center; }
+.scan-finalize-guide { margin: 12px 0 8px; font-size: 13px; line-height: 1.45; color: #6b7280; text-align: center; word-break: keep-all; }
 
 /* 확인 모달. 기본 dialog는 화면(뷰포트) 가운데에 열리고, 낮은 화면에서는 모달 안에서 스크롤한다. */
 .scan-dialog {

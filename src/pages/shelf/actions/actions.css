@@ -18,6 +18,7 @@
 .action-badge--review { background: #1f2020; color: #fff; }
 .action-badge--misplaced { background: var(--app-status-misplaced-bg); color: var(--app-status-misplaced-text); }
 .action-badge--normal { background: var(--app-status-success-bg); color: var(--app-status-success-text); }
+.action-badge--missing { background: var(--app-status-missing-bg); color: var(--app-status-missing-text); }
 .action-badge--neutral { background: var(--app-status-neutral-bg); border-color: var(--app-status-neutral-border); color: var(--app-status-neutral-text); }
 
 .action-body { display: flex; flex-direction: column; gap: 10px; padding: 10px 0 12px; }
@@ -49,6 +50,9 @@
 .action-book-head p { margin: 0 0 0 auto; font-size: 15px; font-weight: 700; color: var(--app-primary); }
 .action-book > p { margin: 2px 0 0; font-size: 13px; color: #64748b; }
 
+.action-guide { margin: 0; padding: 8px 12px; border: 1px solid var(--app-status-misplaced-border); border-radius: 6px; background: var(--app-status-misplaced-bg); font-size: 13px; color: var(--app-status-misplaced-text); }
+.action-guide strong { color: #0f172a; }
+
 /* 조치 결과의 라디오 선택. 안내 문구는 선택지의 글자에 맞춰 들여 쓴다. */
 .action-choices { min-width: 0; margin: 0; padding: 0; border: 0; }
 .action-choices legend { margin-bottom: 4px; padding: 0; font-size: 14px; font-weight: 700; color: #0f172a; }
@@ -66,3 +70,8 @@
 /* 오배치 도서의 사서 검토 기록. 접어 둔다. */
 .action-details summary { min-height: 32px; font-size: 14px; font-weight: 700; color: #0f172a; cursor: pointer; }
 .action-details .action-buttons { margin-top: 10px; }
+
+/* 도서 카드의 구역 사이 간격(조치 시트는 .action-body의 간격을 쓴다). 카드 아래의 구역은 틀 없이 이어 붙어 있어
+   여기서 띄운다. */
+.shelf-sheet:not(.action-sheet) > :is(.action-box, .action-details, .action-buttons, .review-hint, .scan-detail-notice) { margin: 10px 0 0; }
+.action-box > .review-hint { margin: 8px 0 0; }

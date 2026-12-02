@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { allMissingCandidatesQueryOptions } from '@/hooks/scan/useAllMissingCandidates'
 import { allScanReviewsQueryOptions } from '@/hooks/scan/useAllScanReviews'
+import { misplacementsQueryOptions } from '@/hooks/scan/useMisplacements'
 import { disposalCandidatesInfiniteQueryOptions } from '@/hooks/scan/useDisposalCandidates'
 import { disposalCandidatesByShelfQueryOptions } from '@/hooks/scan/useDisposalCandidatesByShelf'
 import { completedSessionsQueryOptions } from '@/hooks/scan/useLatestCompletedSession'
@@ -21,12 +22,17 @@ import type { MissingCandidateStatus } from '@/types/scan/missingCandidate'
 import SessionShelfDetailPage from './SessionShelfDetailPage'
 import ShelfDetailPage from './ShelfDetailPage'
 import ShelfSummaryCard from './ShelfSummaryCard'
-import { BookInfoCard, DisposalList, ExpectedBookCard, MissingList } from './detail/ShelfSheets'
+import { BookInfoCard, DisposalList, MissingList } from './detail/ShelfSheets'
+import MissingSheet from './actions/missing/MissingSheet'
+import { MISSING_EFFECT_TEXT } from './actions/missing/missingText'
 import type { ShelfBook, ShelfDetailModel } from './detail/shelfDetailModel'
 import { bookCardView, disposalText, pendingPositionText, type CardContext } from './detail/shelfDetailText'
 import { useShelfDetail } from './detail/useShelfDetail'
 import type { ShelfMapEntry } from './shelfMapModel'
 import { FROM_MAP_STATE, isFromMap, sessionDetailBackPath, shelfPaths } from './shelfPaths'
+import { finalizableSeed, relocateAll } from '@/test/relocate'
+import { allDisposalDecisionsQueryOptions } from '@/hooks/disposal/useDisposalDecisions'
+import { resetDisposalDecisionStore } from '@/mocks/disposal/decisionStore'
 
 // 서가 상세 화면을 정적 마크업으로 렌더링해 진입 경로, 기준 회차, 상태별 화면과 카드를 확인한다.
 // 2D·3D 전환, 회전·이동·확대와 눌러서 고르는 조작은 브라우저에서 확인한다.
@@ -35,6 +41,7 @@ const NOW = Date.parse('2026-11-26T03:00:00Z')
 let client: QueryClient
 
 beforeEach(() => {
+  resetDisposalDecisionStore([])
   resetScanStore({ now: () => NOW })
   client = new QueryClient({
     defaultOptions: { queries: { retry: false, retryOnMount: false, refetchOnMount: false, staleTime: 60_000 } },
@@ -80,12 +87,16 @@ async function load(code: string, sessionId?: number) {
   const session = await client.fetchQuery(scanSessionQueryOptions(sessionId))
   const analysis = await client.fetchQuery(scanAnalysisQueryOptions(sessionId))
   await client.fetchQuery(allScanReviewsQueryOptions(sessionId))
+  await client.fetchQuery(misplacementsQueryOptions(sessionId))
   if (analysis.shelves.some((s) => s.shelfId === shelf.id && s.scanStatus === 'RESULT_RECEIVED')) {
     await client.fetchQuery(shelfObservationsQueryOptions(sessionId, shelf.id))
   }
   if (session.status === 'COMPLETED') {
     await client.fetchQuery(allMissingCandidatesQueryOptions(sessionId))
     await client.fetchQuery(disposalCandidatesByShelfQueryOptions(sessionId))
+    await client.fetchQuery(
+      allDisposalDecisionsQueryOptions(undefined, getScanStore().getSession(sessionId).zone ?? undefined),
+    )
     await client.fetchInfiniteQuery(disposalCandidatesInfiniteQueryOptions(sessionId))
   }
   return shelf
@@ -160,6 +171,8 @@ describe('진입 경로와 기준 회차', () => {
   })
 
   it('배치도에서 넘긴 회차는 그사이 새 회차가 확정돼도 바뀌지 않는다', async () => {
+    resetScanStore({ now: () => NOW, data: finalizableSeed(createSeedData()) })
+    relocateAll(getScanStore(), 3)
     getScanStore().finalizeSession(3)
     const shelf = await load('C-01', 121)
     const html = renderTab(shelf.id, '?session=121')
@@ -315,56 +328,86 @@ describe('소재불명 예상 위치', () => {
     expect(chipsOf(html)).toContain('소재불명 1권')
   })
 
-  it('상세 카드는 도서 정보, 후보 상태, 청구기호 기준 추정 위치를 보여 주고 단은 말하지 않는다', async () => {
+  const missingCard = (props: Partial<Parameters<typeof MissingSheet>[0]> = {}) => {
+    const candidate = getScanStore().getMissingCandidates(5, { size: 100 }).content[0]
+    return render(
+      createElement(MissingSheet, {
+        sessionId: 5,
+        candidate,
+        position: null,
+        onPrevious: null,
+        onNext: null,
+        onClose: () => {},
+        onPendingChange: () => {},
+        ...props,
+      }),
+    )
+  }
+
+  it('조치 카드는 도서와 배치 정보, 추정 위치, 확인 결과만 저장한다는 안내를 보여 주고 단은 말하지 않는다', async () => {
     const shelf = await load('A-02', 5)
-    const analysis = getScanStore().getMissingCandidates(5, { size: 100 }).content
-    const candidate = analysis.find((c) => c.expectedShelfId === shelf.id)!
+    const candidate = getScanStore()
+      .getMissingCandidates(5, { size: 100 })
+      .content.find((c) => c.expectedShelfId === shelf.id)!
     const reference = (callNumber: string) => ({ observationId: 1, book: { ...candidate.book, callNumber } })
     const position = { candidate, previous: reference('120.20 가0277'), next: reference('120.21 가0278') }
-    const text = textOf(render(createElement(ExpectedBookCard, { position, onPrevious: null, onNext: null, onClose: () => {} })))
+    const html = missingCard({ candidate, position })
+    const text = textOf(html)
 
-    expect(text).toContain('소재불명 확인 전')
-    expect(text).toContain('A-02 소장 도서 330 120.205 가0330')
-    expect(text).toContain('등록번호 EM0000330 정상 배치 A-02 서가')
-    expect(text).toContain('예상 위치 (청구기호 기준 추정) 120.20 가0277 다음, 120.21 가0278 앞')
-    expect(text).toContain('관측한 위치나 빈 자리가 아닙니다.')
-    expect(text).not.toMatch(/\d단|관측 순서/)
+    expect(text).toContain('도서 확인 및 조치 소재불명 A-02 소장 도서 330 120.205 가0330 등록번호: EM0000330')
+    expect(text).toContain('정상 배치 서가 A-02 서가')
+    expect(text).toContain('예상 위치 120.20 가0277 다음, 120.21 가0278 앞 (청구기호 기준 추정)')
+    expect(text).toContain('확인 상태 확인 전')
+    expect(text).toContain('도서의 현재 서가')
+    expect(text).toContain('정상으로 처리하기 도서를 찾아 정상 배치 서가에 두었습니다.')
+    expect(text).toContain(MISSING_EFFECT_TEXT)
+    expect(html).not.toMatch(/<input type="radio"[^>]*checked/)
+    expect(html).toMatch(/<button[^>]*action-save"[^>]*disabled=""[^>]*>조치 완료/)
+    expect(text).not.toMatch(/\d단/)
   })
 
-  it.each<[string, boolean, boolean]>([
-    ['첫 번째 정상 기준 도서 앞', false, true],
-    ['마지막 정상 기준 도서 뒤', true, false],
-  ])('양끝의 상세 카드는 "%s"라고 알리고 추정임을 밝힌다', (text, hasPrevious, hasNext) => {
-    const candidate = getScanStore().getMissingCandidates(5, { size: 100 }).content[0]
-    const reference = { observationId: 1, book: candidate.book }
-    const position = { candidate, previous: hasPrevious ? reference : null, next: hasNext ? reference : null }
-    const card = textOf(render(createElement(ExpectedBookCard, { position, onPrevious: null, onNext: null, onClose: () => {} })))
+  it('조치를 마친 후보는 기록만 보여 주고 다시 조치하게 하지 않는다', () => {
+    const base = getScanStore().getMissingCandidates(5, { size: 100 }).content[0]
+    const candidate = {
+      ...base,
+      status: 'FOUND' as const,
+      reviewedBy: 1,
+      reviewedByName: '이사서',
+      reviewedAt: '2026-11-26T12:00:00',
+      note: '다른 서가에서 찾음',
+      // 도서가 정상 배치 서가에 반영된 기록
+      book: { ...base.book, lifecycleStatus: 'NORMAL' as const, currentShelfId: base.expectedShelfId, currentShelfCode: base.expectedShelfCode },
+    }
+    const html = missingCard({ candidate })
+    const text = textOf(html)
 
-    expect(card).toContain(`예상 위치 (청구기호 기준 추정) ${text} 관측한 위치나 빈 자리가 아닙니다.`)
-    expect(card).not.toMatch(/ 다음, /)
+    // 조치자 이름은 응답의 이름을 쓴다.
+    expect(text).toContain('조치 기록 조치 결과 정상으로 처리하기 (찾음) 조치자 이사서 조치 일시 2026.11.26 12:00 조치 메모 다른 서가에서 찾음')
+    expect(text).toContain(`도서의 현재 서가가 정상 배치 서가(${base.expectedShelfCode})로 반영되었습니다.`)
+    expect(html).not.toContain('type="radio"')
+    expect(text).not.toContain('조치 완료')
+    expect(text).not.toContain('예상 위치')
+  })
+
+  it('도서에 반영되지 않은 기록은 현재 서가가 다르다고 알린다', () => {
+    const base = getScanStore().getMissingCandidates(5, { size: 100 }).content[0]
+    const candidate = { ...base, status: 'FOUND' as const, reviewedBy: 1, reviewedByName: null, reviewedAt: '2026-11-26T12:00:00' }
+    const text = textOf(missingCard({ candidate: { ...candidate, book: { ...base.book, currentShelfId: 999, currentShelfCode: 'Z-99' } } }))
+    expect(text).toContain('도서에 반영되지 않았거나 그 뒤에 도서가 옮겨졌습니다. 도서의 현재 서가는 Z-99입니다.')
   })
 
   it.each<[string, boolean, boolean]>([
     ['첫 대상', false, true],
     ['가운데', true, true],
     ['마지막 대상', true, false],
-  ])('예상 위치 카드의 이전·다음은 %s에서 갈 곳이 있는 쪽만 누를 수 있다', (_label, hasPrevious, hasNext) => {
-    const candidate = getScanStore().getMissingCandidates(5, { size: 100 }).content[0]
-    const position = { candidate, previous: { observationId: 1, book: candidate.book }, next: null }
-    const html = render(
-      createElement(ExpectedBookCard, {
-        position,
-        onPrevious: hasPrevious ? () => {} : null,
-        onNext: hasNext ? () => {} : null,
-        onClose: () => {},
-      }),
-    )
+  ])('조치 카드의 이전·다음은 %s에서 갈 곳이 있는 쪽만 누를 수 있다', (_label, hasPrevious, hasNext) => {
+    const html = missingCard({ onPrevious: hasPrevious ? () => {} : null, onNext: hasNext ? () => {} : null })
     const disabled = (label: string) => new RegExp(`aria-label="${label}"[^>]*disabled=""`).test(html)
 
     expect([disabled('이전 도서'), disabled('다음 도서')]).toEqual([!hasPrevious, !hasNext])
   })
 
-  it('목록은 추정한 후보에만 위치 보기를 두고, 종결된 후보는 상태만 보여 준다', async () => {
+  it('목록은 추정한 후보에는 위치 보기, 그 밖에는 조치하기나 기록 보기를 두고 권수에서 종결한 후보를 뺀다', async () => {
     const base = getScanStore().getMissingCandidates(5, { size: 100 }).content[0]
     const of = (candidateId: number, status: MissingCandidateStatus, title: string) => ({
       ...base,
@@ -389,8 +432,11 @@ describe('소재불명 예상 위치', () => {
     expect(items[0]).toContain('aria-label="추정한 도서 위치 보기"')
     expect(textOf(`<li${items[1]}`)).toContain('위치 추정 불가')
     expect(items[1]).not.toContain('위치 보기')
+    expect(items[1]).toContain('aria-label="추정 못 한 도서 조치하기"')
     expect(textOf(`<li${items[2]}`)).not.toMatch(/위치 보기|위치 추정 불가/)
-    expect(textOf(html)).toContain('소재불명 3권')
+    expect(items[2]).toContain('aria-label="찾은 도서 기록 보기"')
+    expect(textOf(html)).toContain('소재불명 2권')
+    expect(textOf(html)).toContain('조치를 마친 도서 1권은 아래에 있습니다.')
   })
 
   it.each([
@@ -445,12 +491,14 @@ describe('예상 위치 확인 불가 영역', () => {
     // 점선 자리의 도서와 찾은 도서는 아래에 없다. 자리를 뜻하는 정보는 만들지 않는다.
     for (const other of ['EM0000370', 'EM0000397', 'EM0000412']) expect(text).not.toContain(other)
     expect(text).not.toMatch(/\d단|번째|cm| 다음, /)
-    // 버튼은 목록을 펼치는 것 하나다.
-    expect(section.match(/<button/g)).toHaveLength(1)
+    // 버튼은 목록을 펼치는 것과 도서마다의 조치하기다.
+    expect(section.match(/<button/g)).toHaveLength(4)
+    expect(section.match(/조치하기<\/button>/g)).toHaveLength(3)
     expect(section).not.toContain('s3d-')
     // 서가 영역 밖, 그 아래에 둔다.
     expect(html.indexOf('class="shelf-unlocated"')).toBeGreaterThan(html.indexOf('class="s3d-toolbar"'))
-    expect(chipsOf(html)).toContain('소재불명 6권')
+    expect(chipsOf(html)).toContain('소재불명 5권')
+    expect(chipsOf(html)).toContain('소재불명 조치 완료 1권')
   })
 
   it('처음에는 건수와 안내, 목록 보기만 보이고 도서 목록은 접혀 있다', async () => {
@@ -691,10 +739,13 @@ describe('도서 정보 카드', () => {
         observation,
         status: 'REVIEW_REQUIRED',
         resolution: null,
+        invalidDecision: null,
+        actionUnknown: false,
         review: null,
         book: observation.matchedBook,
         bookDetail: observation.matchedBook,
         disposalCandidate: null,
+        disposalState: null,
         appearance: { fill: 'reviewRequired', markers: ['reviewRequired'] },
       },
       context(false),

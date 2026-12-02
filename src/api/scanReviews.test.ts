@@ -4,11 +4,13 @@ import { getScanStore, resetScanStore } from '@/mocks/scan/store'
 import { ApiError, ERROR_CODE } from './ApiError'
 import { getScanReviews } from './scanReviews'
 import { finalizeScanSession } from './scanSessions'
+import { finalizableSeed, relocateAll } from '@/test/relocate'
+import { createSeedData } from '@/mocks/scan/seed'
 
 const NOW = Date.parse('2026-11-26T03:00:00Z')
 
 beforeEach(() => {
-  resetScanStore({ now: () => NOW })
+  resetScanStore({ now: () => NOW, data: finalizableSeed(createSeedData()) })
 })
 
 afterEach(() => {
@@ -45,6 +47,7 @@ describe('검토 조회 API', () => {
 
 describe('회차 확정 API', () => {
   it('저장소를 확정하고 응답을 돌려준다', async () => {
+    relocateAll(getScanStore(), SEED_SESSION_IDS.REVIEW_COMPLETE)
     const response = await finalizeScanSession(SEED_SESSION_IDS.REVIEW_COMPLETE)
     expect(response).toMatchObject({ sessionId: 3, status: 'COMPLETED', finalizedAt: '2026-11-26T12:00:00', finalizedBy: 1 })
     expect(response.summary.missingCandidates).toBe(21)
@@ -66,6 +69,7 @@ describe('회차 확정 API', () => {
   it('응답 지연이 끝난 뒤에 저장소를 읽고 바꾼다', async () => {
     vi.stubEnv('MODE', 'development')
     vi.useFakeTimers()
+    relocateAll(getScanStore(), SEED_SESSION_IDS.REVIEW_COMPLETE)
     const finalizing = finalizeScanSession(SEED_SESSION_IDS.REVIEW_COMPLETE)
     const reading = getScanReviews(SEED_SESSION_IDS.REVIEW_COMPLETE)
     const spy = vi.spyOn(getScanStore(), 'getReviews')

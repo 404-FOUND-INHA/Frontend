@@ -7,7 +7,7 @@ import { clearTokens } from '@/auth/tokenStore'
 import { meQueryOptions } from '@/hooks/auth/useMe'
 import { readAuthSession, scanMeQueryOptions } from '@/hooks/scan/authSession'
 import { getScanPermission } from '@/hooks/scan/useScanPermission'
-import { scanReviewsQueryOptions } from '@/hooks/scan/useScanReviews'
+import { actionSummaryQueryOptions } from '@/hooks/scan/useActionSummary'
 import { scanSessionQueryOptions } from '@/hooks/scan/useScanSession'
 import { resetScanStore } from '@/mocks/scan/store'
 import { signIn, storeTokens } from '@/test/scanAuth'
@@ -15,13 +15,15 @@ import type { UserRole } from '@/types/auth'
 import ScanCreatePage from './ScanCreatePage'
 import ScanDetailPage from './ScanDetailPage'
 import ScanListPage from './ScanListPage'
+import { finalizableSeed } from '@/test/relocate'
+import { createSeedData } from '@/mocks/scan/seed'
 
 // 사서 전용 기능(회차 생성·확정)의 노출. 실제 화면을 정적 마크업으로 렌더링한다. 정적 렌더링은 요청을 보내지 않는다.
 
 let client: QueryClient
 
 beforeEach(() => {
-  resetScanStore({ now: () => Date.parse('2026-11-26T03:00:00Z') })
+  resetScanStore({ now: () => Date.parse('2026-11-26T03:00:00Z'), data: finalizableSeed(createSeedData()) })
   client = new QueryClient({
     defaultOptions: { queries: { retry: false, retryOnMount: false, refetchOnMount: false, staleTime: 60_000 } },
   })
@@ -57,7 +59,7 @@ const detail = () => render('/scan/3', '/scan/:sessionId', ScanDetailPage)
 /** 검토를 마친 회차 3을 Mock으로 캐시에 채운 뒤 http 모드로 전환한다. */
 async function loadThenHttp() {
   await client.fetchQuery(scanSessionQueryOptions(3))
-  await client.fetchQuery(scanReviewsQueryOptions(3))
+  await client.fetchQuery(actionSummaryQueryOptions(3))
   vi.stubEnv('VITE_API_MODE', 'http')
 }
 
@@ -81,7 +83,7 @@ describe('권한 판정', () => {
 })
 
 describe('http 모드', () => {
-  it('사서: 생성 버튼과 생성 폼, 보류 상태의 확정 버튼을 보인다', async () => {
+  it('사서: 생성 버튼과 생성 폼, 확정 버튼을 보인다', async () => {
     await loadThenHttp()
     as('LIBRARIAN')
 
@@ -89,7 +91,7 @@ describe('http 모드', () => {
     expect(createPage()).toContain(FORM)
     const html = detail()
     expect(html).toContain(CONFIRM)
-    expect(html).toContain('실제 데이터의 회차 확정은 아직 지원하지 않습니다.')
+    expect(html).toContain('오배치 7권의 조치를 마치면 회차를 확정할 수 있습니다.')
   })
 
   it('근로생: 조회 화면은 그대로이고 생성·확정 기능이 없다', async () => {
@@ -100,9 +102,8 @@ describe('http 모드', () => {
     expect(list()).toContain('장서점검 기록')
     const html = detail()
     expect(html).not.toContain(CONFIRM)
-    expect(html).not.toContain('확정은 아직 지원하지')
     expect(html).toContain('자동 분석 결과')
-    expect(html).toContain('이상 도서 검토 현황')
+    expect(html).toContain('1차 조치 현황')
     expect(html).toContain('href="/scan/3/shelf-map"')
   })
 
@@ -156,7 +157,7 @@ describe('http 모드', () => {
 describe('mock 모드', () => {
   it('사용자 정보를 확인하지 않고 기존처럼 생성·확정 기능을 보인다', async () => {
     await client.fetchQuery(scanSessionQueryOptions(3))
-    await client.fetchQuery(scanReviewsQueryOptions(3))
+    await client.fetchQuery(actionSummaryQueryOptions(3))
 
     expect(list()).toContain(FAB)
     expect(createPage()).toContain(FORM)

@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from 'react'
 import { ChevronRightIcon } from '@/components/common/icons'
 import { useDisposalCandidates } from '@/hooks/scan/useDisposalCandidates'
+import { useEvaluationStatus } from '@/hooks/scan/useEvaluationStatus'
 import { useMissingCandidates } from '@/hooks/scan/useMissingCandidates'
+import { isActiveRun, type EvaluationRunStatus } from '@/types/scan/evaluationRun'
 import type { EvaluationSummary } from '@/types/scan/evaluation'
 import { DisposalCandidateItem, MissingCandidateItem } from './CandidateItems'
 import CandidateSheet from './CandidateSheet'
@@ -75,6 +77,9 @@ function MissingResult({ sessionId }: { sessionId: number }) {
 
 function DisposalResult({ sessionId }: { sessionId: number }) {
   const query = useDisposalCandidates(sessionId)
+  // 평가가 끝나지 않았거나 상태를 모르면 후보가 없다고 단정하지 않는다.
+  const run = useEvaluationStatus(sessionId)
+  const runStatus = run.data?.status ?? null
   const view = getResultViewState(query)
   const [open, setOpen] = useState(false)
   if (open && view.body !== 'result') setOpen(false)
@@ -90,6 +95,7 @@ function DisposalResult({ sessionId }: { sessionId: number }) {
             // 재조회 오류 안내에 버튼이 있으면 하나만 둔다.
             onReload={refreshError ? null : retry}
             onOpen={() => setOpen(true)}
+            runStatus={runStatus}
           />
           {open && (
             <CandidateSheet
@@ -119,14 +125,33 @@ function EvaluationResult({
   busy,
   onReload,
   onOpen,
+  runStatus,
 }: {
   summary: EvaluationSummary
   busy: boolean
   onReload: (() => void) | null
   onOpen: () => void
+  /** 가치평가 실행 상태. 확인하지 못했으면 null */
+  runStatus: EvaluationRunStatus | null
 }) {
   const outcome = getEvaluationOutcome(summary)
   const badge = '폐기 검토 후보'
+  const unfinished = runStatus === null || isActiveRun(runStatus) || runStatus === 'FAILED' || runStatus === 'PARTIALLY_FAILED'
+  const unfinishedText =
+    runStatus === null
+      ? '가치평가 상태를 확인하지 못해 결과를 단정할 수 없습니다.'
+      : isActiveRun(runStatus)
+        ? '가치평가가 진행 중입니다. 완료되면 결과가 표시됩니다.'
+        : '가치평가가 완료되지 않아 결과를 확정할 수 없습니다.'
+
+  if (outcome === 'none' && unfinished) {
+    return (
+      <div className="scan-result-none">
+        <p className="scan-result-none-title">가치평가 결과가 아직 없습니다.</p>
+        <p>{unfinishedText}</p>
+      </div>
+    )
+  }
 
   if (outcome === 'none') {
     return (
@@ -156,7 +181,11 @@ function EvaluationResult({
     <>
       <ResultHead badge={badge} tone="disposal" count={summary.disposalReview} />
       <p className="scan-result-text">
-        {outcome === 'candidates' ? 'JEV 및 도서 데이터를 기반으로 선정된 폐기 검토 대상' : '폐기 검토 후보가 없습니다.'}
+        {outcome === 'candidates'
+          ? 'JEV 및 도서 데이터를 기반으로 선정된 폐기 검토 대상'
+          : unfinished
+            ? unfinishedText
+            : '폐기 검토 후보가 없습니다.'}
       </p>
       {summary.notEvaluable > 0 && <p className="scan-result-sub">일부 도서의 가치평가가 불가능합니다.</p>}
       {outcome === 'candidates' && <OpenListButton label="폐기 검토 후보 내역 보기" onClick={onOpen} />}

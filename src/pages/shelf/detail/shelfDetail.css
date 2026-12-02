@@ -16,6 +16,7 @@ button.shelf-chip:focus-visible { outline: 2px solid var(--app-primary); outline
 .shelf-chip--misplaced { background: var(--app-status-misplaced-bg); border-color: var(--app-status-misplaced-border); color: var(--app-status-misplaced-text); }
 .shelf-chip--missing { background: var(--app-status-missing-bg); border-color: var(--app-status-missing-border); color: var(--app-status-missing-text); }
 .shelf-chip--disposal { background: var(--app-status-disposal-bg); border-color: var(--app-status-disposal-border); color: var(--app-status-disposal-text); }
+.shelf-chip--disposalSelected { background: #fdf2f8; border-color: #db2777; color: #9d174d; }
 .shelf-chip--reviewRequired { background: var(--app-status-review-bg); border-color: var(--app-status-review-border); color: var(--app-status-review-text); }
 
 .shelf-detail-notes { margin: 0; padding: 6px 16px; list-style: none; border-bottom: 1px solid var(--app-border); font-size: 12px; line-height: 1.6; color: #64748b; word-break: keep-all; }
@@ -35,6 +36,7 @@ button.shelf-chip:focus-visible { outline: 2px solid var(--app-primary); outline
 .shelf-unlocated ul[hidden] { display: none; }
 .shelf-unlocated li { padding: 12px 14px; border: 1px solid var(--app-status-missing-border); border-radius: 12px; }
 .shelf-unlocated .shelf-unlocated-tag { margin-left: auto; border-style: dashed; }
+.shelf-unlocated .shelf-unlocated-action { justify-content: center; width: 100%; margin-top: 10px; padding: 6px 12px; }
 
 /* 하단 카드. 서가의 일부를 가리는 것은 허용한다. */
 .shelf-sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; max-height: 72%; overflow-y: auto; overscroll-behavior: contain; padding: 8px 20px 14px; border-radius: 20px 20px 0 0; background: #fff; box-shadow: 0 -4px 20px rgb(15 23 42 / 12%); }
@@ -53,6 +55,7 @@ button.shelf-chip:focus-visible { outline: 2px solid var(--app-primary); outline
 .shelf-pill--REVIEW_REQUIRED { background: var(--app-status-review-bg); border-color: var(--app-status-review-border); color: var(--app-status-review-text); }
 .shelf-pill--UNCONFIRMED { border-style: dashed; border-color: #64748b; }
 .shelf-pill--disposal { background: var(--app-status-disposal-bg); border-color: var(--app-status-disposal-border); color: var(--app-status-disposal-text); }
+.shelf-pill--disposalSelected { background: #fdf2f8; border-color: #db2777; color: #9d174d; }
 .shelf-pill--missing { background: var(--app-status-missing-bg); border-color: var(--app-status-missing-border); color: var(--app-status-missing-text); }
 .shelf-order { font-size: 13px; color: #64748b; }
 
@@ -85,7 +88,6 @@ button.shelf-chip:focus-visible { outline: 2px solid var(--app-primary); outline
 .shelf-list-note { margin: 4px 0 0; font-size: 12px; color: #64748b; }
 .shelf-list { margin: 4px 0 0; padding: 0; list-style: none; }
 .shelf-list li { padding: 8px 0; border-top: 1px solid #f1f5f9; }
-.shelf-list li.shelf-list-focus { margin: 0 -8px; padding-right: 8px; padding-left: 8px; border-radius: 8px; background: var(--app-tab-active-bg); box-shadow: inset 0 0 0 2px var(--app-primary); }
 .shelf-list .shelf-book-title { margin-top: 0; }
 .shelf-list .shelf-book-title h3 { font-size: 14px; }
 .shelf-list .shelf-book-title p { font-size: 13px; }

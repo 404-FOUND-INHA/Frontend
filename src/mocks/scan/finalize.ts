@@ -2,12 +2,13 @@ import { ApiError, ERROR_CODE } from '@/api/ApiError'
 import type { MissingCandidateStatus } from '@/types/scan/missingCandidate'
 import type { FinalizeResponse } from '@/types/scan/review'
 import { timeKey } from './localDateTime'
+import { misplacementTargets } from './misplacements'
 import type { MockBook, MockData, MockLoanStatus, MockMissingCandidate, MockSession } from './types'
 
 // 회차 확정 (Backend ScanFinalizationService, MissingCandidateGenerator의 후보 산출).
 // planFinalization은 저장소를 읽기만 하고 바뀔 값을 새 객체로 만든다. 계산과 오류 검사는 모두 여기서 끝낸다.
 // applyFinalization은 계산한 값을 넣기만 하므로 중간에 실패하지 않는다.
-// 회차 존재, 상태, 미처리 검토 확인은 store.ts가 먼저 한다.
+// 회차 존재, 상태, 미처리 검토와 오배치 이동 완료 확인은 store.ts가 먼저 한다.
 
 /** 점검에서 위치가 확인된 도서 → 관측 서가 */
 export type Findings = ReadonlyMap<number, number>
@@ -55,6 +56,10 @@ export function collectFindings(data: MockData, sessionId: number): Findings {
       throw new ApiError(500, { code: ERROR_CODE.INTERNAL_SERVER_ERROR, message: '서버 내부 오류가 발생했습니다.', errors: [] })
     }
     findings.set(bookId, shelfId)
+  }
+  // 이동 완료한 오배치 도서는 발견 서가가 아니라 정상 배치 서가에 있다.
+  for (const { bookId, relocatedTo } of misplacementTargets(data, sessionId)) {
+    if (relocatedTo !== null) findings.set(bookId, relocatedTo)
   }
   return findings
 }
@@ -192,6 +197,8 @@ export function planFinalization(
         unidentified: countOf('UNIDENTIFIED'),
         excluded: countOf('EXCLUDED'),
         missingCandidates: missingCandidates.length,
+        // 확정 조건상 오배치는 모두 이동 완료다.
+        relocated: misplacementTargets(data, session.id).length,
       },
     },
   }

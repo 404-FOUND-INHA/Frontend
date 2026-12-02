@@ -27,26 +27,6 @@ div.disposal-review-state p { margin: 0; color: #b91c1c; }
 .disposal-score-foot a { flex: none; display: inline-flex; align-items: center; gap: 2px; padding: 4px 0; font-size: 12px; font-weight: 700; color: #ea580c; text-decoration: none; }
 .disposal-score-foot a:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; border-radius: 4px; }
 
-/* 조치 결과 */
-.disposal-decision { margin-top: 12px; }
-.disposal-decision-box { margin: 0; padding: 12px 14px 6px; border: 1px solid var(--app-border); border-radius: 10px; min-width: 0; }
-.disposal-decision-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; float: left; margin-bottom: 6px; padding: 0; font-size: 14px; font-weight: 700; color: #0f172a; }
-.disposal-decision-head + * { clear: both; }
-.disposal-decision-badge { padding: 2px 8px; border-radius: 4px; background: #f1f5f9; font-size: 12px; font-weight: 700; color: #475569; }
-.disposal-decision-badge--DISPOSE { background: var(--app-status-disposal-bg); color: var(--app-status-disposal-text); }
-.disposal-decision-badge--KEEP { background: #dcfce7; color: #166534; }
-.disposal-decision-badge--HOLD { background: #fef9c3; color: #854d0e; }
-.disposal-decision-option { display: flex; align-items: center; gap: 10px; min-height: 40px; font-size: 14px; color: #0f172a; cursor: pointer; }
-.disposal-decision-option input { width: 20px; height: 20px; margin: 0; accent-color: var(--app-primary); }
-.disposal-decision-box:disabled .disposal-decision-option { cursor: not-allowed; color: #64748b; }
-
-.disposal-memo-label { display: block; margin-top: 12px; font-size: 13px; color: #64748b; }
-.disposal-memo { box-sizing: border-box; display: block; width: 100%; margin-top: 6px; padding: 8px 12px; border: 1px solid var(--app-border); border-radius: 6px; font: inherit; font-size: 14px; resize: vertical; }
-.disposal-memo:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 0; }
-.disposal-memo:disabled { background: #f8fafc; color: #64748b; }
-
-.disposal-decision-note { margin: 8px 0 0; font-size: 12px; color: #64748b; }
-.disposal-decision-error { margin: 8px 0 0; font-size: 13px; color: #b91c1c; }
-.disposal-decision-submit { display: block; width: 100%; min-height: 46px; margin-top: 12px; border: 0; border-radius: 8px; background: var(--app-primary); font-size: 15px; font-weight: 700; color: #fff; cursor: pointer; }
-.disposal-decision-submit:disabled { background: #e2e8f0; color: #94a3b8; cursor: not-allowed; }
-.disposal-decision-submit:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
+/* 조치 결과. 기록과 입력의 모양은 조치 시트(actions.css)를 쓰고 여기서는 간격만 둔다. */
+.disposal-action { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.disposal-action .review-hint { margin: 0; }

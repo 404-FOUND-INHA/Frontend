@@ -21,12 +21,13 @@ import {
 } from '@/hooks/scan/invalidate'
 import { finalizeScanSessionMutationOptions } from '@/hooks/scan/useFinalizeScanSession'
 import { createSeedData } from '@/mocks/scan/seed'
-import { resetScanStore } from '@/mocks/scan/store'
+import { getScanStore, resetScanStore } from '@/mocks/scan/store'
 import { fail, fakeAdapter, ok } from '@/test/fakeAdapter'
 import { signIn } from '@/test/scanAuth'
 import type { ScanSessionStatus } from '@/types/scan/api'
 import type { FinalizeResponse } from '@/types/scan/review'
 import HomePage from './HomePage'
+import { finalizableSeed, relocateAll } from '@/test/relocate'
 
 // 회차의 상태가 바뀐 뒤의 홈. 홈은 회차 화면에 있는 동안 닫혀 있다가 다시 열린다.
 
@@ -97,7 +98,7 @@ describe('mock 모드의 회차 확정', () => {
   beforeEach(() => {
     vi.stubEnv('VITE_API_MODE', 'mock')
     // 검토를 마친 회차 하나만 있고 확정한 회차는 없다.
-    const data = createSeedData()
+    const data = finalizableSeed(createSeedData())
     const kept = (row: { sessionId: number }) => row.sessionId === REVIEWED
     const observations = data.observations.filter(kept)
     const ids = new Set(observations.map((o) => o.id))
@@ -121,7 +122,8 @@ describe('mock 모드의 회차 확정', () => {
     expect(render()).toContain('확정한 점검 회차가 없습니다')
     close()
 
-    await new MutationObserver(client, finalizeScanSessionMutationOptions(client, REVIEWED)).mutate()
+    relocateAll(getScanStore(), REVIEWED)
+    await new MutationObserver(client, finalizeScanSessionMutationOptions(client, REVIEWED)).mutate({ formSession: null })
     // 다시 받기 전에는 확정 전의 개수를 최신으로 보이지 않는다.
     expect(counts(render())).toEqual(['—', '—'])
 

@@ -5,9 +5,10 @@ import { findInvariantViolations } from './invariants'
 import { SEED_SESSION_IDS, createSeedData } from './seed'
 import { createScanStore } from './store'
 import type { MockData, MockEvaluation } from './types'
+import { finalizableSeed, relocateAll } from '@/test/relocate'
 
 const NOW = Date.parse('2026-11-26T03:00:00Z')
-const storeOf = (data: MockData = createSeedData()) => createScanStore(data, { now: () => NOW })
+const storeOf = (data: MockData = finalizableSeed(createSeedData())) => createScanStore(data, { now: () => NOW })
 const { COMPLETED_LATEST, COMPLETED_PREVIOUS, COMPLETED_CLEAN, REVIEW_COMPLETE } = SEED_SESSION_IDS
 const MISSING_SESSION = 999
 
@@ -36,6 +37,7 @@ describe('평가 현황', () => {
   it('회차를 확정해도 평가 결과는 만들어지지 않는다', () => {
     const store = storeOf()
     const before = store.snapshot().evaluations
+    relocateAll(store, REVIEW_COMPLETE)
     store.finalizeSession(REVIEW_COMPLETE)
     expect(store.snapshot().evaluations).toStrictEqual(before)
     expect(store.getDisposalCandidates(REVIEW_COMPLETE).summary).toStrictEqual(summary(0, 0, 0, 0))

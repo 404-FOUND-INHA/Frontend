@@ -8,12 +8,14 @@ import { scanKeys } from './queryKeys'
 import { disposalCandidatesInfiniteQueryOptions } from './useDisposalCandidates'
 import { missingCandidatesInfiniteQueryOptions } from './useMissingCandidates'
 import { loadMoreScanSessions } from './useScanSessions'
+import { finalizableSeed, relocateAll } from '@/test/relocate'
+import { createSeedData } from '@/mocks/scan/seed'
 
 let queryClient: QueryClient
 const unsubscribers: (() => void)[] = []
 
 beforeEach(() => {
-  resetScanStore({ now: () => Date.parse('2026-11-26T03:00:00Z') })
+  resetScanStore({ now: () => Date.parse('2026-11-26T03:00:00Z'), data: finalizableSeed(createSeedData()) })
   const defaults = appQueryClient.getDefaultOptions()
   queryClient = new QueryClient({
     defaultOptions: { ...defaults, queries: { ...defaults.queries, retry: false } },
@@ -99,6 +101,7 @@ describe('후보 조회', () => {
   })
 
   it('소재불명 후보는 더보기로 이어 받고, 전체 건수는 처음부터 같다', async () => {
+    relocateAll(getScanStore(), 3)
     getScanStore().finalizeSession(3)
     const spy = vi.spyOn(getScanStore(), 'getMissingCandidates')
     const observer = missing(3)

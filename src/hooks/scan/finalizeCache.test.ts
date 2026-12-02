@@ -26,6 +26,7 @@ import { scanRoomsQueryOptions } from './useScanRooms'
 import { scanSessionQueryOptions } from './useScanSession'
 import { scanSessionsInfiniteQueryOptions } from './useScanSessions'
 import { shelfObservationsQueryOptions } from './useShelfObservations'
+import { finalizableSeed, relocateAll } from '@/test/relocate'
 
 // 확정 mutation의 실제 옵션과 갱신 함수를 실제 QueryClient와 Observer 위에서 실행해 검증한다.
 
@@ -44,7 +45,7 @@ function seedWithCrossSessionBook() {
   const other = data.observations.find((o) => o.sessionId !== SID && o.bookId !== null && found.has(o.bookId))
   if (!other) throw new Error('다른 회차에서도 관측한 도서가 필요합니다')
   data.books.filter((b) => b.id === other.bookId).forEach((b) => (b.lifecycleStatus = 'MISSING'))
-  return { data, other }
+  return { data: finalizableSeed(data), other }
 }
 
 const { other } = seedWithCrossSessionBook()
@@ -54,6 +55,7 @@ const unsubscribers: (() => void)[] = []
 
 beforeEach(() => {
   resetScanStore({ now: () => NOW, data: seedWithCrossSessionBook().data })
+  relocateAll(getScanStore(), SID)
   const defaults = appQueryClient.getDefaultOptions()
   queryClient = new QueryClient({
     defaultOptions: { ...defaults, queries: { ...defaults.queries, retry: false } },
@@ -72,7 +74,8 @@ const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms))
 
 function finalize(sessionId: number = SID) {
   const observer = new MutationObserver(queryClient, finalizeScanSessionMutationOptions(queryClient, sessionId))
-  return { observer, done: observer.mutate() }
+  relocateAll(getScanStore(), sessionId)
+  return { observer, done: observer.mutate({ formSession: null }) }
 }
 
 interface Watcher {

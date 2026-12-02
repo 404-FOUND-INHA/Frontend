@@ -3,6 +3,8 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import Page from '@/components/common/Page'
 import { scanKeys } from '@/hooks/scan/queryKeys'
 import { useScanSession } from '@/hooks/scan/useScanSession'
+import EvaluationRunSection from './EvaluationRunSection'
+import FinalizeResultNotice from './FinalizeResultNotice'
 import ScanAnalysisSection from './ScanAnalysisSection'
 import ScanDeleteSection from './ScanDeleteSection'
 import ScanLayoutButton from './ScanLayoutButton'
@@ -88,12 +90,15 @@ export default function ScanDetailPage() {
             )}
             <ScanSessionSummary session={query.data} />
             <ScanProgressSteps status={query.data.status} />
+            {query.data.status === 'COMPLETED' && <FinalizeResultNotice sessionId={query.data.id} />}
             {showsAnalysis(query.data.status) && <ScanAnalysisSection sessionId={query.data.id} />}
             {/* key: 다른 회차로 바뀌면 모달의 열림 상태와 확정 오류를 이어받지 않는다. */}
             {showsReview(query.data.status) && <ScanReviewSection key={query.data.id} session={query.data} />}
             {/* key: 다른 회차로 바뀌면 후보 목록의 열림 상태를 이어받지 않는다. */}
             {showsResults(query.data.status) && (
               <>
+                {/* key: 다른 회차로 바뀌면 평가 상태와 재시도 오류를 이어받지 않는다. */}
+                <EvaluationRunSection key={`evaluation-${query.data.id}`} sessionId={query.data.id} />
                 <ScanResultsSection key={`results-${query.data.id}`} sessionId={query.data.id} />
                 <ScanLayoutButton sessionId={query.data.id} />
               </>

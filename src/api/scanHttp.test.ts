@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { getScanStore } from '@/mocks/scan/store'
-import { fail, fakeAdapter, ok, type FakeReply } from '@/test/fakeAdapter'
+import { fail, fakeAdapter, ok, type FakeReply, type RecordedRequest } from '@/test/fakeAdapter'
 import { ApiError, ERROR_CODE } from './ApiError'
 import { getBook, searchBooks } from './books'
 import { apiClient } from './client'
@@ -9,8 +9,8 @@ import { getDisposalCandidates, getDisposalCandidatesByShelf, getMissingCandidat
 import { getScanReviews } from './scanReviews'
 import {
   createScanSession,
-  FINALIZE_ON_HOLD_CODE,
   finalizeScanSession,
+  getActionSummary,
   getScanRooms,
   getScanSession,
   getScanSessions,
@@ -79,7 +79,7 @@ const READS: [string, () => Promise<unknown>, string, string][] = [
 
 const originalAdapter = apiClient.defaults.adapter
 
-function serve(reply: () => FakeReply | Error) {
+function serve(reply: (request: RecordedRequest) => FakeReply | Error) {
   const fake = fakeAdapter(reply)
   apiClient.defaults.adapter = fake.adapter
   return fake.requests
@@ -151,13 +151,16 @@ describe('http 모드', () => {
     expect(getScanStore).not.toHaveBeenCalled()
   })
 
-  it('finalizeScanSession: 보류 중이라 요청을 보내지 않고 Mock도 바꾸지 않는다', async () => {
-    const requests = serve(() => ok({}))
+  it('finalizeScanSession·getActionSummary: 계약의 경로로 보내고 실패를 Mock으로 대신하지 않는다', async () => {
+    const requests = serve((request) => (request.method === 'GET' ? ok({ finalizable: false }) : fail(409, 'SCAN_013')))
+    await expect(getActionSummary(3)).resolves.toStrictEqual({ finalizable: false })
     const error = await rejection(finalizeScanSession(3))
 
-    expect(error).toBeInstanceOf(ApiError)
-    expect(error).toMatchObject({ code: FINALIZE_ON_HOLD_CODE })
-    expect(requests).toHaveLength(0)
+    expect(error).toMatchObject({ status: 409, code: ERROR_CODE.SCAN_MISPLACEMENT_INCOMPLETE })
+    expect(requests.map((r) => [r.method, r.url, r.data])).toStrictEqual([
+      ['GET', '/api/scan-sessions/3/action-summary', undefined],
+      ['POST', '/api/scan-sessions/3/finalize', undefined],
+    ])
     expect(getScanStore).not.toHaveBeenCalled()
   })
 })

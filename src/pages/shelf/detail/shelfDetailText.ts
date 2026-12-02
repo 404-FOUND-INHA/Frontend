@@ -11,6 +11,10 @@ export const BOOK_STATUS_LABEL: Record<ShelfBookStatus, string> = {
   UNCONFIRMED: '검토 결과 확인 불가',
 }
 
+/** 도서의 상태 이름. 조치 기록을 몰라 정하지 못한 것은 검토 결과를 모르는 것과 구분한다. */
+export const bookStatusLabel = ({ status, actionUnknown }: Pick<ShelfBook, 'status' | 'actionUnknown'>) =>
+  actionUnknown ? '조치 결과 확인 불가' : BOOK_STATUS_LABEL[status]
+
 /**
  * 서가의 책을 읽어 주는 이름. 책등에는 글이 없어 색과 표시의 내용을 여기에 담는다. 화면에 보이지 않는 이름에만
  * 관측 순서를 넣어, 도서를 모르는 책도 서로 구분한다.
@@ -18,8 +22,12 @@ export const BOOK_STATUS_LABEL: Record<ShelfBookStatus, string> = {
 export function bookAccessibleName(book: ShelfBook): string {
   return [
     `관측 순서 ${book.observation.detectedOrder}번째`,
-    BOOK_STATUS_LABEL[book.status],
-    book.disposalCandidate === true ? '폐기 검토' : null,
+    bookStatusLabel(book),
+    book.disposalState === 'selected'
+      ? '폐기 대상'
+      : book.disposalCandidate === true && book.disposalState !== 'kept'
+        ? '폐기 검토'
+        : null,
     book.book?.title,
   ]
     .filter(Boolean)
@@ -54,8 +62,14 @@ export interface CardContext {
 }
 
 /** 확정한 도서의 폐기 검토 여부 */
-export function disposalText({ disposalCandidate }: ShelfBook, { finalized, status }: CardContext): string {
+export function disposalText(
+  { disposalCandidate, disposalState }: ShelfBook,
+  { finalized, status }: CardContext,
+): string {
   if (!finalized) return '확정 후 산출'
+  if (disposalState === 'selected') return '폐기 대상 선정'
+  if (disposalState === 'kept') return '유지'
+  if (disposalState === 'unknown') return '대상 (조치 확인 불가)'
   if (disposalCandidate !== null) return disposalCandidate ? '대상' : '대상 아님'
   if (status.disposal === 'loading' || status.evaluation === 'loading') return '불러오는 중'
   if (status.disposal === 'ready' && (status.evaluation === 'none' || status.evaluation === 'allNotEvaluable')) {
@@ -81,6 +95,8 @@ export interface BookCardView {
   /** 카드 위의 점검 상태 배지. 폐기 검토 후보인 정상 도서는 폐기 검토만 알리므로 null이다. */
   statusLabel: string | null
   disposalCandidate: boolean
+  /** 폐기 대상으로 선정한 도서. 실제 제적과는 다르다. */
+  disposalSelected: boolean
   /** 도서를 확정한 관측의 도서와 항목. 그 밖에는 null */
   identified: { title: string; callNumber: string; fields: Field[] } | null
   /** 도서를 확정하지 않은 관측의 인식 정보. fields가 비면 인식 정보가 없다. */
@@ -103,10 +119,15 @@ export function recognizedFields(observation: ShelfBook['observation']): Field[]
 
 export function bookCardView(book: ShelfBook, context: CardContext): BookCardView {
   const { observation, status } = book
-  const identified = status === 'NORMAL' || status === 'MISPLACED'
+  // 조치 기록만 모르는 도서는 어떤 도서인지 안다.
+  const identified = status === 'NORMAL' || status === 'MISPLACED' || book.actionUnknown
+  // 폐기 검토 배지는 조치를 기다리는 후보에만 붙인다. 폐기 대상은 따로 알리고, 유지한 도서는 정상이다.
+  const awaiting = book.disposalCandidate === true && book.disposalState !== 'kept' && book.disposalState !== 'selected'
+  const selected = book.disposalState === 'selected'
   const base = {
-    statusLabel: status === 'NORMAL' && book.disposalCandidate === true ? null : BOOK_STATUS_LABEL[status],
-    disposalCandidate: book.disposalCandidate === true,
+    statusLabel: status === 'NORMAL' && (awaiting || selected) ? null : bookStatusLabel(book),
+    disposalCandidate: awaiting,
+    disposalSelected: selected,
   }
 
   if (identified) {

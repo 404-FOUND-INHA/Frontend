@@ -5,13 +5,14 @@ import type { ShelfDetailModel } from './shelfDetailModel'
 import type { BrowseTarget } from './shelfLayout'
 
 // 다른 화면에서 도서를 고르고 서가 상세에 들어왔을 때 열 대상(순수 함수). 서가에 자리를 확인할 수 있으면 그 자리를
-// 고르고, 없으면 위치를 만들지 않고 그 상태의 목록에서 알린다.
+// 고르고, 없으면 위치를 만들지 않고 그 도서의 카드만 연다.
 
 export type FocusResult =
   /** 서가에서 고른다. */
   | { kind: 'select'; target: BrowseTarget }
-  /** 서가에 자리가 없어 목록에서 강조한다. */
-  | { kind: 'list'; list: 'missing' | 'disposal'; focusId: number }
+  /** 서가에 자리가 없어 그 도서의 카드만 연다. */
+  | { kind: 'candidate'; candidateId: number }
+  | { kind: 'disposalBook'; bookId: number }
   | { kind: 'notFound' }
 
 export const FOCUS_NOT_FOUND_TEXT = '선택한 도서를 이 서가에서 찾을 수 없습니다.'
@@ -38,12 +39,12 @@ export function resolveFocus(
     return !CLOSED_STATUSES.has(candidate.status) &&
       expected.some((position) => position.candidate.candidateId === focus.candidateId)
       ? { kind: 'select', target: { kind: 'expected', id: focus.candidateId } }
-      : { kind: 'list', list: 'missing', focusId: focus.candidateId }
+      : { kind: 'candidate', candidateId: focus.candidateId }
   }
   if (status.disposal === 'loading' || status.evaluation === 'loading' || disposal === null) return null
   const observed = books?.find((book) => book.disposalCandidate === true && book.book?.bookId === focus.bookId)
   if (observed) return { kind: 'select', target: { kind: 'book', id: observed.observationId } }
   return disposal.assigned.some((book) => book.bookId === focus.bookId)
-    ? { kind: 'list', list: 'disposal', focusId: focus.bookId }
+    ? { kind: 'disposalBook', bookId: focus.bookId }
     : { kind: 'notFound' }
 }

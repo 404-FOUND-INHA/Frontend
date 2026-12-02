@@ -1,15 +1,23 @@
 import { ERROR_CODE, isApiError } from '@/api/ApiError'
+import { DISPOSAL_STALE_CODE } from '@/hooks/disposal/useDisposalReview'
+import { describeBlocked } from '@/hooks/scan/mutationGuard'
 import type { DisposalDecision, DisposalDecisionResponse } from '@/types/disposal/decision'
 import type { EvaluationComposite, EvaluationDetailResponse } from '@/types/evaluation/detail'
 import type { EvaluationSettingsResponse } from '@/types/evaluation/settings'
 
 // 서가 상세의 폐기 검토 후보 조치 표시 문구(순수 함수).
 
+/** 사서가 고를 수 있는 조치. 조치 보류는 이전 기록을 보여 줄 때만 쓴다. */
 export const DECISION_OPTIONS: readonly { value: DisposalDecision; label: string }[] = [
   { value: 'DISPOSE', label: '폐기 대상으로 선정' },
   { value: 'KEEP', label: '유지 (폐기 대상 제외)' },
-  { value: 'HOLD', label: '조치 보류 (재검토)' },
 ]
+
+/** 조치가 바꾸는 것과 바꾸지 않는 것 */
+export const DECISION_NOTE: Record<'DISPOSE' | 'KEEP', string> = {
+  DISPOSE: '폐기 대상으로 선정한 것이며 도서를 제적하지는 않습니다.',
+  KEEP: '유지하기로 해 폐기 검토 표시를 해제합니다.',
+}
 
 /** 카드 위의 조치 상태 배지 */
 export const DECISION_BADGE: Record<DisposalDecision, string> = {
@@ -84,8 +92,16 @@ export function isDirty(
 }
 
 export function saveErrorText(error: unknown): string {
+  if (isApiError(error) && error.code === DISPOSAL_STALE_CODE) {
+    return '다른 사서가 조치를 바꿔 보내지 않았습니다. 바뀐 내용을 확인해 주세요.'
+  }
+  const blocked = describeBlocked(error)
+  if (blocked) return blocked
   // Backend 오류 응답이 아니면 네트워크 오류다.
   if (!isApiError(error)) return '서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.'
+  if (error.code === ERROR_CODE.DISPOSAL_EVALUATION_NOT_COMPLETED) {
+    return '가치평가가 완료되지 않은 회차라 폐기 조치를 저장하지 않았습니다. 평가 상태를 다시 확인합니다.'
+  }
   if (error.code === ERROR_CODE.DISPOSAL_NOT_CANDIDATE) return '더 이상 폐기 검토 후보가 아니라 저장할 수 없습니다.'
   if (error.code === ERROR_CODE.EVALUATION_NOT_FOUND) return '종합 평가 결과를 찾을 수 없습니다.'
   if (error.code === ERROR_CODE.CONCURRENT_UPDATE) return '다른 사서가 먼저 저장했습니다. 다시 불러온 뒤 시도해 주세요.'

@@ -6,9 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { scanKeys } from '@/hooks/scan/queryKeys'
 import { finalizeScanSessionMutationOptions } from '@/hooks/scan/useFinalizeScanSession'
 import { scanAnalysisQueryOptions } from '@/hooks/scan/useScanAnalysis'
-import { scanReviewsQueryOptions } from '@/hooks/scan/useScanReviews'
+import { actionSummaryQueryOptions } from '@/hooks/scan/useActionSummary'
 import { scanSessionQueryOptions } from '@/hooks/scan/useScanSession'
+import { createSeedData } from '@/mocks/scan/seed'
 import { getScanStore, resetScanStore } from '@/mocks/scan/store'
+import { finalizableSeed, relocateAll } from '@/test/relocate'
 import ScanDetailPage from './ScanDetailPage'
 import ScanFinalizeDialog from './ScanFinalizeDialog'
 import { signIn } from '@/test/scanAuth'
@@ -20,7 +22,9 @@ import { clearTokens } from '@/auth/tokenStore'
 let client: QueryClient
 
 beforeEach(() => {
-  resetScanStore({ now: () => Date.parse('2026-11-26T03:00:00Z') })
+  resetScanStore({ now: () => Date.parse('2026-11-26T03:00:00Z'), data: finalizableSeed(createSeedData()) })
+  // 회차 3은 모든 1차 조치를 마친 상태, 회차 2는 미처리가 남은 상태다.
+  relocateAll(getScanStore(), 3)
   client = new QueryClient({
     defaultOptions: { queries: { retry: false, retryOnMount: false, refetchOnMount: false, staleTime: 60_000 } },
   })
@@ -49,10 +53,10 @@ const renderPage = (id: number) =>
   )
 
 const loadSession = (id: number) => client.fetchQuery(scanSessionQueryOptions(id))
-const loadReviews = (id: number) => client.fetchQuery(scanReviewsQueryOptions(id))
+const loadActions = (id: number) => client.fetchQuery(actionSummaryQueryOptions(id))
 async function load(id: number) {
   await loadSession(id)
-  await loadReviews(id)
+  await loadActions(id)
 }
 
 /** 태그를 지운 화면 문구 */
@@ -67,81 +71,77 @@ const buttonsOf = (html: string) =>
 const button = (html: string, text: string) => buttonsOf(html).find((b) => b.text.startsWith(text))
 
 const confirmButton = (html: string) => button(html, '점검 회차 확정')
-const progressOf = (html: string) => {
-  const bar = /role="progressbar"[^>]*aria-valuemax="(\d+)" aria-valuenow="(\d+)"[^>]*><span style="width:([^"]+)"/.exec(html)
-  return bar ? { max: Number(bar[1]), now: Number(bar[2]), width: bar[3] } : null
-}
 
-describe('회차 상태별 검토 영역', () => {
-  it('IN_PROGRESS: 검토 영역, 배치도·확정 버튼이 없고 검토를 조회하지 않는다', async () => {
+describe('회차 상태별 조치 현황 영역', () => {
+  it('IN_PROGRESS: 조치 현황, 배치도·확정 버튼이 없고 조회하지 않는다', async () => {
     await loadSession(1)
-    const read = vi.spyOn(getScanStore(), 'getReviews')
+    const read = vi.spyOn(getScanStore(), 'getActionSummary')
     const html = renderPage(1)
 
-    expect(html).not.toContain('이상 도서 검토 현황')
+    expect(html).not.toContain('1차 조치 현황')
     expect(html).not.toContain('서가 배치도')
     expect(confirmButton(html)).toBeUndefined()
-    expect(client.getQueryCache().findAll({ queryKey: ['scan', 'reviews'] })).toEqual([])
+    expect(client.getQueryCache().findAll({ queryKey: ['scan', 'actionSummary'] })).toEqual([])
     expect(read).not.toHaveBeenCalled()
   })
 
-  it('REVIEW 미처리 있음: 건수와 진행 막대를 보이고 확정할 수 없다', async () => {
+  it('REVIEW 미처리 있음: 검토 필요와 오배치의 완료·전체 권수와 미처리를 보이고 확정할 수 없다', async () => {
     await load(2)
     const html = renderPage(2)
     const text = textOf(html)
+    const { review, misplaced } = getScanStore().getActionSummary(2)
 
-    expect(html.indexOf('이상 도서 검토 현황')).toBeGreaterThan(html.indexOf('자동 분석 결과'))
-    expect(text).toContain('2 / 3건')
-    expect(text).toContain('검토 완료 2건')
-    expect(text).toContain('미처리 1건')
-    expect(progressOf(html)).toMatchObject({ max: 3, now: 2 })
-    expect(progressOf(html)?.width).toMatch(/^66\.6+\d*%$/)
+    expect(html.indexOf('1차 조치 현황')).toBeGreaterThan(html.indexOf('자동 분석 결과'))
+    expect(text).toContain(`검토 필요 도서 식별 ${review.reviewed} / ${review.total}권`)
+    expect(text).toContain(`오배치 도서 이동 ${misplaced.relocated} / ${misplaced.total}권`)
+    expect(text).toContain(`미처리 ${review.remaining + misplaced.remaining}권`)
+    expect(text).toContain('확정 불가')
     expect(confirmButton(html)?.disabled).toBe(true)
-    expect(text).toContain('필수 검토 완료 후 회차를 확정할 수 있습니다.')
+    expect(text).toContain(`검토 필요 1권, 오배치 ${misplaced.remaining}권의 조치를 마치면`)
   })
 
-  it('REVIEW 검토 완료: 확정할 수 있다', async () => {
+  it('REVIEW 조치 완료: 확정할 수 있다', async () => {
     await load(3)
     const html = renderPage(3)
 
-    expect(textOf(html)).toContain('7 / 7건')
-    expect(progressOf(html)).toStrictEqual({ max: 7, now: 7, width: '100%' })
+    expect(textOf(html)).toContain('검토 필요 도서 식별 7 / 7권')
+    expect(textOf(html)).toContain('오배치 도서 이동 7 / 7권')
+    expect(textOf(html)).toContain('확정 가능')
     expect(confirmButton(html)).toStrictEqual({ text: '점검 회차 확정', disabled: false })
-    expect(textOf(html)).toContain('모든 필수 검토가 완료되었습니다.')
+    expect(textOf(html)).toContain('모든 1차 조치가 완료되었습니다.')
     expect(html).not.toContain('<dialog')
   })
 
-  it('REVIEW 필수 검토 0건: 분수와 막대 대신 안내하고 확정할 수 있다', async () => {
+  it('REVIEW 조치 대상 0권: 분수와 막대 대신 대상 없음으로 보이고 확정할 수 있다', async () => {
     await load(4)
     const html = renderPage(4)
     const text = textOf(html)
 
-    expect(text).toContain('필수 검토 대상이 없습니다.')
-    expect(progressOf(html)).toBeNull()
-    expect(text).not.toContain('0 / 0건')
-    expect(text).toContain('검토 완료 0건')
+    expect(text).toContain('검토 필요 도서 식별 대상 없음')
+    expect(text).toContain('오배치 도서 이동 대상 없음')
+    expect(html).not.toContain('role="progressbar"')
+    expect(text).not.toContain('0 / 0')
     expect(confirmButton(html)?.disabled).toBe(false)
-    expect(text).toContain('바로 회차를 확정할 수 있습니다.')
+    expect(text).toContain('조치할 도서가 없어 바로 확정할 수 있습니다.')
   })
 
-  it('http 모드: 확정을 보류해 검토를 마친 회차도 버튼을 비활성화하고 이유를 알린다', async () => {
+  it('http 모드: 서버의 조치 현황이 확정 가능이면 사서에게 확정 버튼을 연다', async () => {
     await load(3) // 캐시는 Mock으로 채우고, 화면만 http 모드로 렌더링한다
     vi.stubEnv('VITE_API_MODE', 'http')
     signIn(client) // http 모드의 확정 영역은 사서에게만 보인다
     const html = renderPage(3)
 
-    expect(confirmButton(html)?.disabled).toBe(true)
-    expect(textOf(html)).toContain('실제 데이터의 회차 확정은 아직 지원하지 않습니다.')
-    expect(textOf(html)).not.toContain('모든 필수 검토가 완료되었습니다.')
+    expect(confirmButton(html)?.disabled).toBe(false)
+    expect(textOf(html)).not.toContain('아직 지원하지 않습니다')
   })
 
-  it('COMPLETED: 검토 현황을 유지하고 확정 버튼은 없다', async () => {
+  it('COMPLETED: 조치 현황은 남고 확정 버튼과 확정 가능 여부는 없다', async () => {
     await load(5)
     const html = renderPage(5)
 
-    expect(textOf(html)).toContain('1 / 1건')
+    expect(textOf(html)).toContain('1차 조치 현황')
+    expect(textOf(html)).not.toMatch(/확정 가능|확정 불가/)
     expect(confirmButton(html)).toBeUndefined()
-    expect(html).not.toContain('확정할 수 있습니다')
   })
 
   it.each([2, 5])('회차 %i: 그 회차의 서가 배치도로 이동하는 링크가 있다', async (id) => {
@@ -153,53 +153,53 @@ describe('회차 상태별 검토 영역', () => {
   })
 })
 
-describe('검토 조회 상태와 확정 버튼', () => {
+describe('조치 현황 조회 상태와 확정 버튼', () => {
   const expectNoCounts = (html: string) => {
-    expect(textOf(html)).not.toMatch(/(검토 완료|미처리) \d+건/)
-    expect(progressOf(html)).toBeNull()
-    expect(html).not.toContain('필수 검토 대상이 없습니다')
+    expect(textOf(html)).not.toMatch(/\d+ \/ \d+권|미처리 \d+권/)
+    expect(html).not.toContain('role="progressbar"')
+    expect(textOf(html)).not.toContain('대상 없음')
     expect(confirmButton(html)?.disabled).toBe(true)
-    expect(textOf(html)).toContain('검토 현황을 확인한 뒤 회차를 확정할 수 있습니다.')
+    expect(textOf(html)).toContain('조치 현황을 확인한 뒤 회차를 확정할 수 있습니다.')
   }
-  const failReviews = () =>
-    vi.spyOn(getScanStore(), 'getReviews').mockImplementation(() => {
+  const failActions = () =>
+    vi.spyOn(getScanStore(), 'getActionSummary').mockImplementation(() => {
       throw new Error('network')
     })
 
-  it('로딩: 0건으로 표시하지 않는다', async () => {
+  it('로딩: 0권으로 표시하지 않는다', async () => {
     await loadSession(4)
     const html = renderPage(4)
 
-    expect(html).toContain('검토 현황을 불러오는 중…')
+    expect(html).toContain('조치 현황을 불러오는 중…')
     expectNoCounts(html)
   })
 
-  it('최초 조회 실패: 0건으로 표시하지 않고 다시 시도를 제공한다', async () => {
+  it('최초 조회 실패: 0권으로 표시하지 않고 다시 시도를 제공한다', async () => {
     await loadSession(4)
-    failReviews()
-    await expect(loadReviews(4)).rejects.toThrow('network')
+    failActions()
+    await expect(loadActions(4)).rejects.toThrow('network')
     const html = renderPage(4)
 
-    expect(html).toContain('검토 현황을 불러오지 못했습니다.')
+    expect(html).toContain('조치 현황을 불러오지 못했습니다.')
     expect(button(html, '다시 시도')?.disabled).toBe(false)
     expectNoCounts(html)
   })
 
-  it('재조회 실패: 기존 건수를 유지하고 다시 시도를 제공하며 확정할 수 없다', async () => {
+  it('재조회 실패: 기존 권수를 유지하고 다시 시도를 제공하며 확정할 수 없다', async () => {
     await load(3)
-    failReviews()
-    await client.refetchQueries({ queryKey: scanKeys.sessionReviews(3) })
+    failActions()
+    await client.refetchQueries({ queryKey: scanKeys.actionSummary(3) })
     const html = renderPage(3)
 
-    expect(html).toContain('검토 현황을 새로 불러오지 못했습니다.')
-    expect(textOf(html)).toContain('7 / 7건')
+    expect(html).toContain('조치 현황을 새로 불러오지 못했습니다.')
+    expect(textOf(html)).toContain('7 / 7권')
     expect(button(html, '다시 시도')?.disabled).toBe(false)
     expect(confirmButton(html)?.disabled).toBe(true)
   })
 
   it('재조회 중: 확정할 수 없고, 끝나면 다시 확정할 수 있다', async () => {
     await load(3)
-    const observer = new QueryObserver(client, scanReviewsQueryOptions(3))
+    const observer = new QueryObserver(client, { ...actionSummaryQueryOptions(3), staleTime: 60_000 })
     const unsubscribe = observer.subscribe(() => {})
     const refetching = observer.refetch()
 
@@ -208,22 +208,11 @@ describe('검토 조회 상태와 확정 버튼', () => {
     expect(confirmButton(renderPage(3))?.disabled).toBe(false)
     unsubscribe()
   })
-
-  it('분석 조회에 실패해도 확정 조건은 달라지지 않는다', async () => {
-    await load(3)
-    vi.spyOn(getScanStore(), 'getAnalysis').mockImplementation(() => {
-      throw new Error('network')
-    })
-    await expect(client.fetchQuery(scanAnalysisQueryOptions(3))).rejects.toThrow('network')
-    const html = renderPage(3)
-
-    expect(html).toContain('분석 결과를 불러오지 못했습니다.')
-    expect(confirmButton(html)?.disabled).toBe(false)
-  })
 })
 
 describe('확정 진행과 결과', () => {
-  const mutate = (id: number) => new MutationObserver(client, finalizeScanSessionMutationOptions(client, id)).mutate()
+  const mutate = (id: number) =>
+    new MutationObserver(client, finalizeScanSessionMutationOptions(client, id)).mutate({ formSession: null })
 
   it('다시 연 화면에서도 진행 중인 회차의 확정 버튼은 비활성이고, 다른 회차는 영향이 없다', async () => {
     await load(3)
@@ -236,31 +225,34 @@ describe('확정 진행과 결과', () => {
     await running
   })
 
-  it('성공하면 완료 상태와 확정일을 보이고 확정 버튼이 사라지며, 분석·검토 현황은 남는다', async () => {
+  it('성공하면 완료 상태와 확정 결과(이동 완료 반영 포함)를 보이고 확정 버튼이 사라진다', async () => {
     await load(3)
     await client.fetchQuery(scanAnalysisQueryOptions(3))
 
-    await mutate(3)
+    const response = await mutate(3)
     const html = renderPage(3)
     const text = textOf(html)
 
     expect(text).toContain('확정일: 2026.11.26')
     expect(text).toContain('장서점검이 완료되었습니다')
+    expect(text).toContain(
+      `회차를 확정했습니다. 위치 반영 도서 ${response.summary.confirmedBooks}권 이동 완료 반영 7권 소재불명 후보 ${response.summary.missingCandidates}권`,
+    )
     expect(confirmButton(html)).toBeUndefined()
     expect(button(html, '확정 중…')).toBeUndefined()
     expect(text).toContain('자동 분석 결과')
     expect(text).toContain('전체 관측 96 권')
-    expect(text).toContain('7 / 7건')
+    expect(text).toContain('7 / 7권')
     expect(html).toContain('href="/scan/3/shelf-map"')
   })
 
   it('성공 후 다른 조회의 재조회가 실패해도 확정 버튼은 다시 나타나지 않는다', async () => {
     await load(3)
-    const observers = [scanSessionQueryOptions(3), scanReviewsQueryOptions(3)].map(
-      (options) => new QueryObserver<unknown>(client, options as never),
+    const observers = [scanSessionQueryOptions(3), actionSummaryQueryOptions(3)].map(
+      (options) => new QueryObserver<unknown>(client, { ...(options as object), staleTime: 60_000 } as never),
     )
     const unsubscribers = observers.map((observer) => observer.subscribe(() => {}))
-    for (const method of ['getSession', 'getReviews'] as const) {
+    for (const method of ['getSession', 'getActionSummary'] as const) {
       vi.spyOn(getScanStore(), method).mockImplementation(() => {
         throw new Error('network')
       })
@@ -270,7 +262,7 @@ describe('확정 진행과 결과', () => {
     const html = renderPage(3)
 
     expect(textOf(html)).toContain('장서점검이 완료되었습니다')
-    expect(html).toContain('검토 현황을 새로 불러오지 못했습니다.')
+    expect(html).toContain('조치 현황을 새로 불러오지 못했습니다.')
     expect(confirmButton(html)).toBeUndefined()
     for (const unsubscribe of unsubscribers) unsubscribe()
   })
@@ -279,8 +271,14 @@ describe('확정 진행과 결과', () => {
 describe('확정 확인 모달', () => {
   const props: ComponentProps<typeof ScanFinalizeDialog> = {
     sessionName: '2026년 2학기 정기 장서점검',
-    summary: { totalRequired: 7, reviewed: 7, remaining: 0 },
-    guide: '모든 필수 검토가 완료되었습니다.',
+    summary: {
+      sessionId: 3,
+      status: 'REVIEW',
+      review: { total: 7, reviewed: 7, remaining: 0 },
+      misplaced: { total: 2, relocated: 2, remaining: 0 },
+      finalizable: true,
+    },
+    guide: '모든 1차 조치가 완료되었습니다.',
     pending: false,
     canConfirm: true,
     errorText: null,
@@ -290,7 +288,7 @@ describe('확정 확인 모달', () => {
   const renderDialog = (overrides: Partial<typeof props> = {}) =>
     render(createElement(ScanFinalizeDialog, { ...props, ...overrides }))
 
-  it('회차명, 검토 현황, 변경 불가 안내와 취소·확정 버튼을 보인다', () => {
+  it('회차명, 조치 현황, 변경 불가 안내와 취소·확정 버튼을 보인다', () => {
     const html = renderDialog()
     const text = textOf(html)
 
@@ -298,9 +296,10 @@ describe('확정 확인 모달', () => {
     for (const expected of [
       '점검 회차 확정',
       '2026년 2학기 정기 장서점검',
-      '이상 도서 검토 7 / 7건 완료',
-      '미처리 건수 0건',
-      '확정한 뒤에는 검토 결과를 변경할 수 없습니다.',
+      '검토 필요 도서 식별 7 / 7권 완료',
+      '오배치 도서 이동 2 / 2권 완료',
+      '미처리 도서 0권',
+      '확정하면 이동을 마친 도서는 정상 배치 서가로 반영되며, 검토 결과와 조치를 변경할 수 없습니다.',
     ]) {
       expect(text).toContain(expected)
     }
@@ -311,9 +310,10 @@ describe('확정 확인 모달', () => {
     expect(html).not.toContain('role="alert"')
   })
 
-  it('필수 검토 0건은 대상 없음으로 표시한다', () => {
-    const text = textOf(renderDialog({ summary: { totalRequired: 0, reviewed: 0, remaining: 0 } }))
-    expect(text).toContain('이상 도서 검토 대상 없음')
+  it('조치 대상 0권은 대상 없음으로 표시한다', () => {
+    const none = { total: 0, reviewed: 0, relocated: 0, remaining: 0 }
+    const text = textOf(renderDialog({ summary: { ...props.summary!, review: none, misplaced: none } }))
+    expect(text).toContain('검토 필요 도서 식별 대상 없음')
     expect(text).not.toContain('0 / 0')
   })
 
@@ -333,7 +333,7 @@ describe('확정 확인 모달', () => {
     expect(buttonsOf(html).map((b) => b.disabled)).toEqual([false, false])
   })
 
-  it('확정할 수 없게 되면 확정만 막고, 검토 현황을 모르면 건수를 보이지 않는다', () => {
+  it('확정할 수 없게 되면 확정만 막고, 조치 현황을 모르면 권수를 보이지 않는다', () => {
     const html = renderDialog({ summary: null, canConfirm: false })
     expect(buttonsOf(html).map((b) => b.disabled)).toEqual([false, true])
     expect(html).not.toContain('<dl')

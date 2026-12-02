@@ -18,13 +18,20 @@ import type {
   EvaluationListResponse,
   ShelfCandidatesResponse,
 } from '@/types/scan/evaluation'
+import type { EvaluationStatusResponse } from '@/types/scan/evaluationRun'
 import type {
   MissingCandidateListParams,
   MissingCandidateResponse,
   MissingCandidateReviewRequest,
   MissingCandidateStatus,
 } from '@/types/scan/missingCandidate'
+import {
+  MISPLACEMENT_MEMO_MAX_LENGTH,
+  type MisplacementDecision,
+  type MisplacementDecisionRequest,
+} from '@/types/scan/misplacement'
 import type {
+  ActionSummary,
   FinalizeResponse,
   ReviewAction,
   ReviewListParams,
@@ -37,13 +44,28 @@ import { isValidIsoDate } from '@/utils/calendarDate'
 import { seoulDate, seoulDateTime, seoulDateTimeWithMillis } from '@/utils/seoulTime'
 import { buildAnalysis, buildObservationDetail, buildShelfObservations } from './analysis'
 import { buildDisposalCandidates, buildDisposalCandidatesByShelf } from './evaluations'
-import { applyFinalization, planFinalization } from './finalize'
-import { buildMissingCandidatePage, toResponse as missingResponse } from './missingCandidates'
+import { createRun, assertRetryable, runStatusOf, settleRuns, statusResponse, latestRun } from './evaluationRun'
+import { applyFinalization, collectFindings, planFinalization } from './finalize'
+import { buildMissingCandidatePage, restoreFoundBook, toResponse as missingResponse } from './missingCandidates'
 import { buildReviewList, reviewResult, reviewSummaryOf } from './review'
 import { createSeedData } from './seed'
 import { SEED_LIBRARIAN } from './seedReview'
+import {
+  invalidateMisplacement,
+  listMisplacements,
+  misplacedBookId,
+  misplacementResponse,
+  misplacementTargets,
+} from './misplacements'
 import { buildShelf, buildShelves } from './shelves'
-import type { MockBook, MockConditionReport, MockData, MockReview, MockSession } from './types'
+import type {
+  MockBook,
+  MockConditionReport,
+  MockData,
+  MockMisplacementDecision,
+  MockReview,
+  MockSession,
+} from './types'
 
 // 메모리 단일 원본. 목록·상세·자료실·서가·분석 결과·사서 검토·도서·평가 상세·오손 기록 응답은 모두 이 데이터에서 읽을 때 파생한다. 새로고침하면 시드로 초기화된다.
 // Backend ScanSessionService, ObservationQueryService, ReviewService(조회), ScanFinalizationService,
@@ -131,13 +153,27 @@ export interface ScanStore {
   getShelves(params?: ShelfListParams): ShelfResponse[]
   getShelf(shelfId: number): ShelfResponse
   /** 검토를 마친 REVIEW 회차를 확정한다. 실패하면 아무것도 바뀌지 않는다. */
+  /** 1차 사서 조치 현황과 확정 가능 여부 */
+  getActionSummary(sessionId: number): ActionSummary
   finalizeSession(sessionId: number): FinalizeResponse
+  /** 회차의 가치평가 상태. 확정하면 자동으로 시작하고, 시간이 지나면 진행한다. 실행 이력이 없으면 NOT_STARTED다. */
+  getEvaluationStatus(sessionId: number): EvaluationStatusResponse
+  /** 실패·일부 실패한 평가를 다시 실행하거나, 실행 이력이 없는 확정 회차를 처음 평가한다. */
+  retryEvaluation(sessionId: number, hasDisposalDecision: boolean): EvaluationStatusResponse
   /** 확정 전 회차와 그 점검 기록을 삭제한다. 실패하면 아무것도 바뀌지 않는다. 도서·서가는 남는다. */
   deleteSession(sessionId: number): void
   /** 검토를 저장하거나 덮어쓴다. REVIEW 회차의 REVIEW_REQUIRED 관측만 가능하다. */
   saveReview(sessionId: number, observationId: number, request: ReviewRequest): ReviewResult
   deleteReview(sessionId: number, observationId: number): void
-  /** 소재불명 후보의 확인 결과를 덮어쓴다. 회차 상태 제한은 없고 도서는 바꾸지 않는다. */
+  getMisplacementDecisions(sessionId: number, shelfId?: number): MisplacementDecision[]
+  /** 조치하지 않았으면 null */
+  getMisplacementDecision(sessionId: number, observationId: number): MisplacementDecision | null
+  saveMisplacementDecision(
+    sessionId: number,
+    observationId: number,
+    request: MisplacementDecisionRequest,
+  ): MisplacementDecision
+  /** 소재불명 후보의 확인 결과를 덮어쓴다. 회차 상태 제한은 없다. 처음 「찾음」이 되면 도서를 정상 배치 서가에 둔 것으로 바꾼다. */
   recordMissingCandidate(candidateId: number, request: MissingCandidateReviewRequest): MissingCandidateResponse
   getConditionReports(bookId: number): ConditionReportResponse[]
   /** 같은 내용을 다시 보내면 기록이 하나 더 생긴다. 도서의 상태는 바꾸지 않는다. */
@@ -294,6 +330,16 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
     return book
   }
 
+  /** 회차의 관측. 검사 순서: ID(400) → 회차(404) → 관측(SCAN_008) */
+  function requireObservation(sessionId: number, observationId: number) {
+    requireQueryTarget(sessionId, observationId)
+    const observation = data.observations.find((o) => o.id === observationId && o.sessionId === sessionId)
+    if (!observation) {
+      throw fail(404, ERROR_CODE.SCAN_OBSERVATION_NOT_FOUND, MESSAGE.SCAN_OBSERVATION_NOT_FOUND)
+    }
+    return observation
+  }
+
   /** 검토를 바꿀 수 있는 회차와 그 회차의 관측. 검사 순서: ID(400) → 회차(404) → 상태(REVIEW_002) → 관측(SCAN_008) */
   function requireReviewTarget(sessionId: number, observationId: number) {
     const session = requireQueryTarget(sessionId, observationId)
@@ -363,6 +409,10 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
         reviewedAt: seoulDateTime(now()),
       }
       data.reviews = [...data.reviews.filter((r) => r.observationId !== observationId), review]
+      // 도서나 최종 상태가 바뀌면 앞선 판정을 근거로 한 오배치 조치는 무효다.
+      if (existing && (existing.finalBookId !== review.finalBookId || existing.finalStatus !== review.finalStatus)) {
+        invalidateMisplacement(data, observationId, 'REVIEW_CHANGED', review.reviewedAt)
+      }
       return reviewResult(data, review)
     },
 
@@ -372,6 +422,65 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
         throw fail(404, ERROR_CODE.REVIEW_NOT_FOUND, MESSAGE.REVIEW_NOT_FOUND)
       }
       data.reviews = data.reviews.filter((r) => r.observationId !== observationId)
+      invalidateMisplacement(data, observationId, 'REVIEW_CANCELED', seoulDateTime(now()))
+    },
+
+    getMisplacementDecisions(sessionId, shelfId) {
+      requireQueryTarget(sessionId)
+      return listMisplacements(data, sessionId, shelfId)
+    },
+
+    getMisplacementDecision(sessionId, observationId) {
+      requireObservation(sessionId, observationId)
+      const found = data.misplacementDecisions?.find((d) => d.observationId === observationId)
+      return found ? misplacementResponse(data, found) : null
+    },
+
+    saveMisplacementDecision(sessionId, observationId, request) {
+      if (request.decision !== 'RELOCATED') throw invalidInput()
+      const memo = optionalText(request.memo, MISPLACEMENT_MEMO_MAX_LENGTH)?.trim() || null
+      const observation = requireObservation(sessionId, observationId)
+      if (requireQueryTarget(sessionId).status !== 'REVIEW') {
+        throw fail(409, ERROR_CODE.MISPLACEMENT_SESSION_NOT_OPEN, '검토 중(REVIEW)인 회차에서만 오배치 조치를 저장할 수 있습니다.')
+      }
+      const bookId = misplacedBookId(data, observation)
+      if (bookId === null) {
+        throw fail(409, ERROR_CODE.MISPLACEMENT_NOT_TARGET, '오배치로 판정된 관측에만 조치를 저장할 수 있습니다.')
+      }
+      const { expectedShelfId } = requireBook(bookId)
+      if (expectedShelfId === null) {
+        throw fail(
+          409,
+          ERROR_CODE.MISPLACEMENT_NO_EXPECTED_SHELF,
+          '정상 배치 서가가 지정되지 않은 도서라 이동 완료로 저장할 수 없습니다.',
+        )
+      }
+      const all = data.misplacementDecisions ?? []
+      const existing = all.find((d) => d.observationId === observationId)
+      const same =
+        existing !== undefined &&
+        existing.invalidatedAt === null &&
+        existing.bookId === bookId &&
+        existing.memo === memo &&
+        existing.expectedShelfId === expectedShelfId
+      const saved: MockMisplacementDecision = same
+        ? existing
+        : {
+            id: existing?.id ?? all.reduce((max, d) => Math.max(max, d.id), 0) + 1,
+            observationId,
+            sessionId,
+            bookId,
+            detectedShelfId: observation.shelfId,
+            decision: request.decision,
+            memo,
+            expectedShelfId,
+            decidedBy: SEED_LIBRARIAN.id,
+            decidedAt: seoulDateTime(now()),
+            invalidatedAt: null,
+            invalidatedReason: null,
+          }
+      data.misplacementDecisions = [...all.filter((d) => d.observationId !== observationId), saved]
+      return misplacementResponse(data, saved)
     },
 
     recordMissingCandidate(candidateId, request) {
@@ -385,6 +494,8 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
       if (!candidate) {
         throw fail(404, ERROR_CODE.MISSING_CANDIDATE_NOT_FOUND, MESSAGE.MISSING_CANDIDATE_NOT_FOUND)
       }
+      // 처음 「찾음」이 될 때만 도서를 바꾼다. 막히면 후보도 저장하지 않는다.
+      if (request.status === 'FOUND' && candidate.status !== 'FOUND') restoreFoundBook(data, candidate)
       const recorded = {
         ...candidate,
         status: request.status,
@@ -524,11 +635,13 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
     getDisposalCandidates(sessionId, params = {}) {
       const requested = requirePageParams(params)
       requireQueryTarget(sessionId)
+      settleRuns(data, now())
       return buildDisposalCandidates(data, sessionId, clampPage(requested))
     },
 
     getDisposalCandidatesByShelf(sessionId) {
       requireQueryTarget(sessionId)
+      settleRuns(data, now())
       return buildDisposalCandidatesByShelf(data, sessionId)
     },
 
@@ -742,8 +855,23 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
       return toResponse(session, floorsBySession([session.id]).get(session.id) ?? null)
     },
 
+    getActionSummary(sessionId) {
+      const { status } = requireQueryTarget(sessionId)
+      const { totalRequired, reviewed, remaining } = reviewSummaryOf(data, sessionId)
+      const targets = misplacementTargets(data, sessionId)
+      const relocated = targets.filter((t) => t.relocatedTo !== null).length
+      const misplaced = { total: targets.length, relocated, remaining: targets.length - relocated }
+      return {
+        sessionId,
+        status,
+        review: { total: totalRequired, reviewed, remaining },
+        misplaced,
+        finalizable: status === 'REVIEW' && remaining === 0 && misplaced.remaining === 0,
+      }
+    },
+
     finalizeSession(sessionId) {
-      // 검사 순서: ID(400) → 회차(404) → 상태(SCAN_009) → 미처리 검토(SCAN_010)
+      // 검사 순서: ID(400) → 회차(404) → 상태(SCAN_009) → 미처리 검토(SCAN_010) → 오배치 이동 미완료(SCAN_013)
       // 서가의 수신 여부는 따로 검사하지 않는다. REVIEW 회차는 모든 대상 서가가 수신 상태다.
       const session = requireQueryTarget(sessionId)
       if (session.status !== 'REVIEW') {
@@ -753,10 +881,38 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
       if (remaining > 0) {
         throw fail(409, ERROR_CODE.SCAN_REVIEW_INCOMPLETE, `검토가 끝나지 않은 관측이 ${remaining}건 있어 확정할 수 없습니다.`)
       }
+      const unrelocated = misplacementTargets(data, sessionId).filter((t) => t.relocatedTo === null).length
+      if (unrelocated > 0) {
+        throw fail(
+          409,
+          ERROR_CODE.SCAN_MISPLACEMENT_INCOMPLETE,
+          `정상 배치 서가로 이동 완료되지 않은 오배치 도서가 ${unrelocated}건 있어 확정할 수 없습니다.`,
+        )
+      }
       // 같은 초에 기록된 시각과 전후를 가리려면 밀리초가 필요하다.
       const plan = planFinalization(data, session, { now: seoulDateTimeWithMillis(now()), userId: SEED_LIBRARIAN.id })
+      // 평가 대상은 확정으로 도서 정보가 바뀌기 전의 발견 확정 도서다. 평가는 확정과 함께 자동으로 시작한다.
+      const targets = [...collectFindings(data, sessionId).keys()]
       applyFinalization(data, plan)
+      data.evaluationRuns = [...(data.evaluationRuns ?? []), createRun(data, sessionId, targets, now())]
       return plan.response
+    },
+
+    getEvaluationStatus(sessionId) {
+      const session = requireQueryTarget(sessionId)
+      settleRuns(data, now())
+      return statusResponse(data, sessionId, session.status, now())
+    },
+
+    retryEvaluation(sessionId, hasDisposalDecision) {
+      const session = requireQueryTarget(sessionId)
+      settleRuns(data, now())
+      assertRetryable(data, session, now(), hasDisposalDecision)
+      const previous = latestRun(data, sessionId)
+      // 실행 이력이 없는 확정 회차는 지금 확정된 도서를 처음 평가한다.
+      const targets = previous?.targets ?? [...collectFindings(data, sessionId).keys()]
+      data.evaluationRuns = [...(data.evaluationRuns ?? []), createRun(data, sessionId, targets, now(), previous)]
+      return statusResponse(data, sessionId, session.status, now())
     },
 
     deleteSession(sessionId) {
@@ -776,6 +932,7 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
       }
       const observationIds = new Set(data.observations.filter((o) => o.sessionId === sessionId).map((o) => o.id))
       data.reviews = data.reviews.filter((r) => !observationIds.has(r.observationId))
+      data.misplacementDecisions = data.misplacementDecisions?.filter((d) => d.sessionId !== sessionId)
       data.observations = data.observations.filter((o) => o.sessionId !== sessionId)
       data.sessionShelves = data.sessionShelves.filter((link) => link.sessionId !== sessionId)
       data.sessions = data.sessions.filter((s) => s.id !== sessionId)
@@ -786,7 +943,12 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
     },
 
     snapshot() {
-      return structuredClone(data)
+      settleRuns(data, now())
+      const copy = structuredClone(data)
+      const states: Record<number, EvaluationStatusResponse['status']> = {}
+      for (const run of data.evaluationRuns ?? []) states[run.sessionId] = runStatusOf(data, run.sessionId, now())
+      copy.evaluationRunStates = states
+      return copy
     },
   }
 }
@@ -795,7 +957,7 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
 let current: ScanStore | null = null
 
 export function getScanStore(): ScanStore {
-  current ??= createScanStore(createSeedData({ identifyAll: true }))
+  current ??= createScanStore(createSeedData({ identifyAll: true, relocateCompleted: true }))
   return current
 }
 

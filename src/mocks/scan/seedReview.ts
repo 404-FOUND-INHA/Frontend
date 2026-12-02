@@ -72,6 +72,11 @@ export interface SeedOptions {
    * 대신 그 서가의 다른 도서로 확정한다. 끄면 그런 과거 기록도 담는다(그 기록의 처리를 확인하는 테스트용).
    */
   identifyAll?: boolean
+  /**
+   * 앱에서 쓰는 시드. 지금의 확정 조건처럼 확정한 회차의 오배치는 모두 이동 완료로 둔다. 끄면 이동 조치가 없던 때의
+   * 과거 기록이다(그 기록의 표시를 확인하는 테스트용).
+   */
+  relocateCompleted?: boolean
 }
 
 export function buildSeedReviews(
