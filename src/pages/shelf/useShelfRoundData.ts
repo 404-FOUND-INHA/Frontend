@@ -1,12 +1,14 @@
+import { useQuery } from '@tanstack/react-query'
+import { allDisposalDecisionsQueryOptions } from '@/hooks/disposal/useDisposalDecisions'
 import { isRequestableId } from '@/hooks/scan/queryKeys'
 import { useAllMissingCandidates } from '@/hooks/scan/useAllMissingCandidates'
 import { useAllScanReviews } from '@/hooks/scan/useAllScanReviews'
 import { useDisposalCandidates } from '@/hooks/scan/useDisposalCandidates'
 import { useDisposalCandidatesByShelf } from '@/hooks/scan/useDisposalCandidatesByShelf'
+import { useMisplacements } from '@/hooks/scan/useMisplacements'
 import { useScanAnalysis } from '@/hooks/scan/useScanAnalysis'
 import { useShelves } from '@/hooks/scan/useShelves'
 import type { ScanSessionResponse } from '@/types/scan/api'
-import { useMisplacedActions } from './actions/misplaced/useMisplacedAction'
 import { NOT_PRODUCED, toSource, type ShelfMapEntry, type Source } from './shelfMapModel'
 
 // 한 자료실과 기준 회차의 서가 점검 현황 조회. 배치도와 서가 상세가 같은 조회와 같은 정책을 쓴다.
@@ -62,10 +64,15 @@ export function useShelfRoundData(zone: string, basis: MapBasis, problems: reado
   const shelvesQuery = useShelves({ zone, includeInactive: true })
   const analysisQuery = useScanAnalysis(session?.id ?? Number.NaN)
   const reviewsQuery = useAllScanReviews(session?.id ?? Number.NaN)
-  const moved = useMisplacedActions(session?.id ?? Number.NaN)
+  const decisionsQuery = useMisplacements(session?.id ?? Number.NaN)
   const missingQuery = useAllMissingCandidates(completedId)
   const disposalQuery = useDisposalCandidatesByShelf(completedId)
   const evaluationQuery = useDisposalCandidates(completedId)
+  // 조치 목록에는 회차 조건이 없어 자료실의 조치를 모두 받아 이 회차의 것만 쓴다.
+  const disposalDecisionsQuery = useQuery({
+    ...allDisposalDecisionsQueryOptions(undefined, zone),
+    enabled: !Number.isNaN(completedId),
+  })
 
   // 조회하지 않는 분류: 이력이 없거나 확정 전이면 산출 대상이 아니고, 기준 회차를 모르면 로딩·오류다.
   const idle: Source<never> =
@@ -76,6 +83,7 @@ export function useShelfRoundData(zone: string, basis: MapBasis, problems: reado
   const analysis = session ? toSource(analysisQuery) : idle
   const reviews = session ? toSource(reviewsQuery) : idle
   const finalized = session?.status === 'COMPLETED'
+  const decisions = session ? toSource(decisionsQuery) : idle
   const missing = candidateSource(missingQuery)
   const disposal = candidateSource(disposalQuery)
   const evaluationRead = candidateSource({
@@ -88,14 +96,21 @@ export function useShelfRoundData(zone: string, basis: MapBasis, problems: reado
   const nextPageOnly = evaluationQuery.isFetchNextPageError && evaluationRead.status === 'ready'
   const evaluation = nextPageOnly ? { ...evaluationRead, stale: false } : evaluationRead
   const shelves = toSource(shelvesQuery)
+  const disposalDecisions = candidateSource({
+    data: disposalDecisionsQuery.data?.items.filter((d) => d.sessionId === completedId),
+    isError: disposalDecisionsQuery.isError,
+    error: disposalDecisionsQuery.error,
+  })
 
   const tracked: [label: string, query: TrackedQuery, failed: boolean][] = [
     ['서가 목록', shelvesQuery, shelvesQuery.isError],
     ['자동 분석 결과', analysisQuery, session !== null && analysisQuery.isError],
     ['사서 검토 결과', reviewsQuery, session !== null && reviewsQuery.isError],
+    ['오배치 조치 결과', decisionsQuery, session !== null && decisionsQuery.isError],
     ['소재불명 후보', missingQuery, !Number.isNaN(completedId) && missingQuery.isError],
     ['폐기 검토 후보', disposalQuery, !Number.isNaN(completedId) && disposalQuery.isError],
     ['가치평가 현황', evaluationQuery, !Number.isNaN(completedId) && evaluationQuery.isError && !nextPageOnly],
+    ['폐기 조치 결과', disposalDecisionsQuery, !Number.isNaN(completedId) && disposalDecisionsQuery.isError],
   ]
   const failures: RoundFailure[] = [
     ...problems.map((problem) => ({ ...problem, busy: false })),
@@ -116,6 +131,7 @@ export function useShelfRoundData(zone: string, basis: MapBasis, problems: reado
     const sources: [query: TrackedQuery, id: number][] = [
       [analysisQuery, sessionId],
       [reviewsQuery, sessionId],
+      [decisionsQuery, sessionId],
       [disposalQuery, completedId],
       [evaluationQuery, completedId],
     ]
@@ -131,7 +147,8 @@ export function useShelfRoundData(zone: string, basis: MapBasis, problems: reado
     missing,
     disposal,
     evaluation,
-    moved,
+    decisions,
+    disposalDecisions,
     failures,
     retryFailed,
     refetchNormalSources,

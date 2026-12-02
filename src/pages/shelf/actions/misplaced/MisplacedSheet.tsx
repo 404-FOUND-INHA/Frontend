@@ -1,34 +1,39 @@
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
+import { assertMisplacementSavable } from '@/hooks/scan/misplacementPrecheck'
+import { reviewKey } from '@/hooks/scan/reviewPrecheck'
+import { useSaveMisplacement } from '@/hooks/scan/useMisplacements'
 import { STATUS_REASON_LABEL } from '@/pages/scan/scanAnalysisView'
+import { MISPLACEMENT_MEMO_MAX_LENGTH } from '@/types/scan/misplacement'
+import type { ReviewResult } from '@/types/scan/review'
 import { ReviewAccessNotice, ReviewRecord } from '../../review/ReviewParts'
 import type { ReviewAccessState } from '../../review/useReviewAccess'
 import type { ShelfBook } from '../../detail/shelfDetailModel'
 import type { StepProps } from '../../detail/ShelfSheets'
 import ActionSheet, { ActionRows, MemoField } from '../ActionSheet'
 import type { ShelfLocation } from '../useExpectedShelf'
+import InvalidDecisionNotice from './InvalidDecisionNotice'
+import RelocationChoice from './RelocationChoice'
 import {
   MISPLACED_CHOICE,
+  MISPLACED_PENDING_TEXT,
   NO_EXPECTED_SHELF_TEXT,
-  type MisplacedActionInput,
-  type MisplacedActionResult,
-} from './misplacedActionApi'
-import { useMisplacedAction } from './useMisplacedAction'
-
-export const MISPLACED_MOCK_TEXT =
-  '임시 저장(Mock): 서가 화면에는 정상으로 표시하지만 실제 도서 위치·자동 분석 결과·확정 조건은 바뀌지 않고, 새로고침하면 사라집니다.'
-export const MISPLACED_UNSUPPORTED_TEXT = '오배치 조치 저장은 아직 지원되지 않습니다. Backend API 연동 후 사용할 수 있습니다.'
+  misplacementFailureText,
+} from './misplacedText'
 
 interface MisplacedSheetProps extends StepProps {
   sessionId: number
   shelfId: number
   shelfCode: string
-  /** 오배치 상태의 관측 도서 */
+  /** 오배치 상태의 관측 도서. 저장을 마치는 동안에는 이동 완료 기록이 있는 도서다. */
   book: ShelfBook
   location: ShelfLocation | null
-  /** 사서 확정으로 오배치가 된 도서의 검토 권한 */
+  /** 이 시트를 시작할 때의 로그인과 검토 기록. 그사이 바뀌면 보내지 않는다. */
+  formSession: string | null
+  baseReview: ReviewResult | null
   access: ReviewAccessState
   notice?: string | null
   onClose: () => void
+  onReload: () => void
   onEditReview: () => void
   onCancelReview: () => void
   onPendingChange: (pending: boolean) => void
@@ -50,40 +55,84 @@ export default function MisplacedSheet({
   shelfCode,
   book,
   location,
+  formSession,
+  baseReview,
   access,
   notice,
   onClose,
+  onReload,
   onEditReview,
   onCancelReview,
   onPendingChange,
   ...step
 }: MisplacedSheetProps) {
   const { observation, review } = book
-  const action = useMisplacedAction({
-    sessionId,
-    shelfId,
-    observationId: observation.observationId,
-    bookId: book.book?.bookId ?? observation.observationId,
-    reviewId: review?.reviewId ?? null,
-  })
+  const { observationId } = observation
+  const save = useSaveMisplacement(sessionId, observationId, formSession)
+  // 처음에는 아무것도 고르지 않는다. 조치를 마치면 시트를 닫고 기록은 도서 카드에서 보여 준다.
+  const [chosen, setChosen] = useState(false)
+  const [memo, setMemo] = useState('')
+  const saving = save.changing || save.isPending
 
   useEffect(() => {
-    onPendingChange(action.saving)
+    onPendingChange(saving)
     return () => onPendingChange(false)
-  }, [action.saving, onPendingChange])
+  }, [saving, onPendingChange])
 
+  const moved = book.resolution?.moved
   const reason = review ? '사서 식별 결과' : observation.statusReason && STATUS_REASON_LABEL[observation.statusReason]
+  /** 시작한 뒤에 검토 기록이 바뀌었으면 지금의 내용을 확인하고 다시 시작한다. */
+  const changed = !saving && reviewKey(review) !== reviewKey(baseReview)
+  const editable = access.access === 'editable'
+  const blockedText = location?.state === 'unset' || location?.state === 'failed' ? NO_EXPECTED_SHELF_TEXT : null
+  const ready = editable && !changed && !moved && book.book !== null && location?.state === 'known'
+  const edit = () => {
+    if (save.isError) save.reset()
+  }
+  const submit = () =>
+    save.run({ decision: MISPLACED_CHOICE.value, memo: memo.trim() || null }, () =>
+      assertMisplacementSavable(sessionId, shelfId, observationId, baseReview),
+    )
 
   return (
-    <MisplacedForm
-      saving={action.saving}
-      failed={action.failed}
-      supported={action.supported}
-      ready={book.book !== null && location?.state === 'known' && action.record === null}
-      blockedText={location?.state === 'unset' || location?.state === 'failed' ? NO_EXPECTED_SHELF_TEXT : null}
-      onEdit={action.reset}
-      onSave={action.save}
-      sheet={{ status: { text: '오배치', tone: 'misplaced' }, notice, onClose, ...step }}
+    <ActionSheet
+      status={moved ? { text: '정상', tone: 'normal' } : { text: '오배치', tone: 'misplaced' }}
+      notice={notice}
+      onClose={onClose}
+      {...step}
+      footer={
+        <>
+          {save.isError && !saving && !moved && (
+            <p className="review-error" role="alert">
+              {misplacementFailureText(save.error)}
+            </p>
+          )}
+          {changed && (
+            <div className="review-hint" role="status">
+              <p>검토 결과가 바뀌었습니다.</p>
+              <button type="button" className="scan-detail-btn" onClick={onReload}>
+                바뀐 내용으로 다시 시작
+              </button>
+            </div>
+          )}
+          <ReviewAccessNotice state={access} />
+          {blockedText && (
+            <p className="review-hint" role="status">
+              {blockedText}
+            </p>
+          )}
+          <div className="action-buttons">
+            <button
+              type="button"
+              className="scan-dialog-btn scan-dialog-btn--confirm action-save"
+              disabled={!ready || saving || !chosen}
+              onClick={submit}
+            >
+              {saving ? '저장 중…' : '조치 완료'}
+            </button>
+          </div>
+        </>
+      }
     >
       <div className="action-book">
         <div className="action-book-head">
@@ -102,8 +151,10 @@ export default function MisplacedSheet({
             { label: '발견 서가', value: `${shelfCode} 서가 · 관측 순서 ${observation.detectedOrder}번째` },
             {
               label: '정상 배치 서가',
-              highlight: location?.state === 'known',
-              value: (
+              highlight: location?.state === 'known' || Boolean(moved?.expectedShelf),
+              value: moved?.expectedShelf ? (
+                `${moved.expectedShelf.shelfCode} 서가`
+              ) : (
                 <>
                   {expectedText(location)}
                   {location?.state === 'failed' && (
@@ -123,96 +174,40 @@ export default function MisplacedSheet({
         <details className="action-details">
           <summary>사서 검토 기록</summary>
           <ReviewRecord review={review} />
-          <ReviewAccessNotice state={access} />
-          {access.access === 'editable' && (
+          {editable && (
             <div className="action-buttons">
-              <button type="button" className="scan-dialog-btn review-btn--outline" disabled={action.saving} onClick={onEditReview}>
+              <button type="button" className="scan-dialog-btn review-btn--outline" disabled={saving} onClick={onEditReview}>
                 검토 수정
               </button>
-              <button type="button" className="scan-dialog-btn scan-dialog-btn--cancel" disabled={action.saving} onClick={onCancelReview}>
+              <button type="button" className="scan-dialog-btn scan-dialog-btn--cancel" disabled={saving} onClick={onCancelReview}>
                 검토 취소
               </button>
             </div>
           )}
         </details>
       )}
-    </MisplacedForm>
-  )
-}
 
-interface MisplacedFormProps {
-  saving: boolean
-  failed: boolean
-  supported: boolean
-  ready: boolean
-  /** 정상 배치 서가를 확인하지 못해 완료할 수 없다는 안내 */
-  blockedText: string | null
-  onEdit: () => void
-  onSave: (input: MisplacedActionInput) => void
-  sheet: Omit<Parameters<typeof ActionSheet>[0], 'children' | 'footer'>
-  children: ReactNode
-}
+      {book.invalidDecision && <InvalidDecisionNotice decision={book.invalidDecision} />}
 
-function MisplacedForm({ saving, failed, supported, ready, blockedText, onEdit, onSave, sheet, children }: MisplacedFormProps) {
-  // 처음에는 아무것도 고르지 않는다. 조치를 마치면 시트를 닫고 기록은 도서 카드에서 보여 준다.
-  const [result, setResult] = useState<MisplacedActionResult | null>(null)
-  const [memo, setMemo] = useState('')
-  const descriptionId = useId()
-
-  return (
-    <ActionSheet
-      {...sheet}
-      footer={
-        <>
-          {failed && !saving && (
-            <p className="review-error" role="alert">
-              조치 결과를 저장하지 못했습니다. 다시 시도해 주세요.
-            </p>
-          )}
-          {(!supported || blockedText) && (
-            <p className="review-hint" role="status">
-              {supported ? blockedText : MISPLACED_UNSUPPORTED_TEXT}
-            </p>
-          )}
-          <div className="action-buttons">
-            <button
-              type="button"
-              className="scan-dialog-btn scan-dialog-btn--confirm action-save"
-              disabled={!supported || !ready || saving || result === null}
-              onClick={() => result && onSave({ result, memo: memo.trim() || null })}
-            >
-              {saving ? '저장 중…' : '조치 완료'}
-            </button>
-          </div>
-        </>
-      }
-    >
-      {children}
-      <fieldset className="action-choices" disabled={saving}>
-        <legend>조치 결과</legend>
-        <label>
-          <input
-            type="radio"
-            checked={result === MISPLACED_CHOICE.value}
-            aria-describedby={descriptionId}
-            onChange={() => {
-              onEdit()
-              setResult(MISPLACED_CHOICE.value)
-            }}
-          />
-          {MISPLACED_CHOICE.label}
-        </label>
-        <p id={descriptionId}>{MISPLACED_CHOICE.description}</p>
-      </fieldset>
+      <RelocationChoice
+        expectedShelfCode={location?.state === 'known' ? location.shelfCode : null}
+        checked={chosen}
+        disabled={saving || !editable}
+        onSelect={() => {
+          edit()
+          setChosen(true)
+        }}
+      />
       <MemoField
         value={memo}
-        disabled={saving}
+        maxLength={MISPLACEMENT_MEMO_MAX_LENGTH}
+        disabled={saving || !editable}
         onChange={(next) => {
-          onEdit()
+          edit()
           setMemo(next)
         }}
       />
-      {supported && <p className="review-hint">{MISPLACED_MOCK_TEXT}</p>}
+      <p className="review-hint">{MISPLACED_PENDING_TEXT}</p>
     </ActionSheet>
   )
 }

@@ -4,19 +4,22 @@ import { ApiError, ERROR_CODE } from '@/api/ApiError'
 import { finalizeScanSessionMutationOptions } from '@/hooks/scan/useFinalizeScanSession'
 import { getScanStore, resetScanStore } from '@/mocks/scan/store'
 import type { ScanSessionStatus } from '@/types/scan/api'
-import type { ReviewListResponse, ReviewSummary } from '@/types/scan/review'
+import type { ActionSummary } from '@/types/scan/review'
+import { createSeedData } from '@/mocks/scan/seed'
+import { finalizableSeed, relocateAll } from '@/test/relocate'
 import {
   FINALIZE_ERROR_TEXT,
   FINALIZE_GUIDE,
   describeFinalizeError,
   getFinalizeState,
-  getReviewViewState,
+  getActionViewState,
   handleDialogCancel,
   handleDialogClose,
   requestFinalize,
-  reviewProgressPercent,
-  type ReviewQuerySnapshot,
-  type ReviewViewState,
+  progressPercent,
+  remainingActions,
+  type ActionQuerySnapshot,
+  type ActionViewState,
 } from './scanReviewView'
 
 afterEach(() => {
@@ -24,21 +27,24 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-const summary = (totalRequired: number, reviewed: number): ReviewSummary => ({
-  totalRequired,
-  reviewed,
-  remaining: totalRequired - reviewed,
+const summary = (
+  review: [total: number, reviewed: number],
+  misplaced: [total: number, relocated: number] = [0, 0],
+  finalizable = review[0] === review[1] && misplaced[0] === misplaced[1],
+): ActionSummary => ({
+  sessionId: 3,
+  status: 'REVIEW',
+  review: { total: review[0], reviewed: review[1], remaining: review[0] - review[1] },
+  misplaced: { total: misplaced[0], relocated: misplaced[1], remaining: misplaced[0] - misplaced[1] },
+  finalizable,
 })
 
 const apiError = (status: number, code: string) => new ApiError(status, { code, message: '서버 원문', errors: [] })
 const sessionMissing = apiError(404, ERROR_CODE.SCAN_SESSION_NOT_FOUND)
 
-describe('검토 현황 조회 상태', () => {
-  const data: ReviewListResponse = {
-    summary: summary(7, 5),
-    items: { content: [], page: 0, size: 20, totalElements: 7, totalPages: 1 },
-  }
-  const snapshot = (overrides: Partial<ReviewQuerySnapshot>): ReviewQuerySnapshot => ({
+describe('조치 현황 조회 상태', () => {
+  const data = summary([7, 5], [3, 1])
+  const snapshot = (overrides: Partial<ActionQuerySnapshot>): ActionQuerySnapshot => ({
     isPending: false,
     isError: false,
     isFetching: false,
@@ -47,62 +53,62 @@ describe('검토 현황 조회 상태', () => {
     ...overrides,
   })
 
-  it('건수는 목록 길이가 아니라 응답의 summary를 쓴다', () => {
-    expect(getReviewViewState(snapshot({}))).toStrictEqual({
-      body: 'result',
-      busy: false,
-      refreshError: false,
-      summary: summary(7, 5),
-    })
+  it('서버의 조치 현황을 그대로 쓴다', () => {
+    expect(getActionViewState(snapshot({}))).toStrictEqual({ body: 'result', busy: false, refreshError: false, summary: data })
+    expect(remainingActions(data)).toBe(4)
   })
 
-  it.each<[string, Partial<ReviewQuerySnapshot>, object]>([
+  it.each<[string, Partial<ActionQuerySnapshot>, object]>([
     ['최초 조회 중', { data: undefined, isPending: true, isFetching: true }, { body: 'loading', busy: true }],
     ['최초 조회 실패', { data: undefined, isError: true, error: new Error('x') }, { body: 'error', busy: false }],
     ['재조회 실패는 기존 값을 유지', { isError: true, error: new Error('x') }, { body: 'result', refreshError: true }],
     ['재조회 중', { isFetching: true }, { body: 'result', busy: true }],
     ['회차 없음은 기존 값을 버림', { isError: true, error: sessionMissing }, { body: 'error' }],
   ])('%s', (_label, overrides, expected) => {
-    expect(getReviewViewState(snapshot(overrides))).toMatchObject(expected)
+    expect(getActionViewState(snapshot(overrides))).toMatchObject(expected)
   })
 
-  it('진행률은 검토 완료 비율이다', () => {
-    expect(reviewProgressPercent(summary(8, 2))).toBe(25)
-    expect(reviewProgressPercent(summary(7, 7))).toBe(100)
-    expect(reviewProgressPercent(summary(0, 0))).toBe(0)
+  it('진행률은 완료 비율이다', () => {
+    expect(progressPercent(2, 8)).toBe(25)
+    expect(progressPercent(7, 7)).toBe(100)
+    expect(progressPercent(0, 0)).toBe(0)
   })
 })
 
 describe('확정 가능 조건', () => {
-  const result = (s: ReviewSummary, extra: { busy?: boolean; refreshError?: boolean } = {}): ReviewViewState => ({
+  const result = (s: ActionSummary, extra: { busy?: boolean; refreshError?: boolean } = {}): ActionViewState => ({
     body: 'result',
     summary: s,
     busy: false,
     refreshError: false,
     ...extra,
   })
-  const done = result(summary(7, 7))
+  const finished = summary([7, 7], [3, 3])
+  const done = result(finished)
 
-  it.each<[string, ScanSessionStatus, ReviewViewState, boolean, boolean, string]>([
-    ['모든 검토 완료', 'REVIEW', done, false, true, FINALIZE_GUIDE.done],
-    ['필수 검토 0건', 'REVIEW', result(summary(0, 0)), false, true, FINALIZE_GUIDE.empty],
-    ['미처리 1건', 'REVIEW', result(summary(3, 2)), false, false, FINALIZE_GUIDE.remaining],
+  it.each<[string, ScanSessionStatus, ActionViewState, boolean, boolean, string]>([
+    ['모든 조치 완료', 'REVIEW', done, false, true, FINALIZE_GUIDE.done],
+    ['조치 대상 없음', 'REVIEW', result(summary([0, 0])), false, true, FINALIZE_GUIDE.empty],
+    ['검토 미처리', 'REVIEW', result(summary([3, 2])), false, false, '검토 필요 1권의 조치를 마치면 회차를 확정할 수 있습니다.'],
+    [
+      '검토와 오배치 미처리',
+      'REVIEW',
+      result(summary([3, 2], [4, 1])),
+      false,
+      false,
+      '검토 필요 1권, 오배치 3권의 조치를 마치면 회차를 확정할 수 있습니다.',
+    ],
+    // 남은 수가 0이어도 서버가 확정할 수 없다고 하면 따른다.
+    ['서버가 확정 불가', 'REVIEW', result(summary([1, 1], [0, 0], false)), false, false, FINALIZE_GUIDE.blocked],
     ['조회 중', 'REVIEW', { body: 'loading', busy: true }, false, false, FINALIZE_GUIDE.unknown],
     ['조회 실패', 'REVIEW', { body: 'error', busy: false }, false, false, FINALIZE_GUIDE.unknown],
-    ['재조회 중', 'REVIEW', result(summary(7, 7), { busy: true }), false, false, FINALIZE_GUIDE.done],
-    ['재조회 실패', 'REVIEW', result(summary(7, 7), { refreshError: true }), false, false, FINALIZE_GUIDE.unknown],
+    ['재조회 중', 'REVIEW', result(finished, { busy: true }), false, false, FINALIZE_GUIDE.done],
+    ['재조회 실패', 'REVIEW', result(finished, { refreshError: true }), false, false, FINALIZE_GUIDE.unknown],
     ['확정 요청 진행 중', 'REVIEW', done, true, false, FINALIZE_GUIDE.done],
     ['완료 회차', 'COMPLETED', done, false, false, FINALIZE_GUIDE.done],
     ['수신 전 회차', 'IN_PROGRESS', done, false, false, FINALIZE_GUIDE.done],
-  ])('%s', (_label, status, review, submitting, enabled, guide) => {
-    expect(getFinalizeState({ status, review, submitting })).toStrictEqual({ enabled, guide })
-  })
-
-  it('확정이 보류 상태면 검토를 마쳤어도 확정할 수 없다', () => {
-    expect(getFinalizeState({ status: 'REVIEW', review: done, submitting: false, onHold: true })).toStrictEqual({
-      enabled: false,
-      guide: FINALIZE_GUIDE.onHold,
-    })
+  ])('%s', (_label, status, actions, submitting, enabled, guide) => {
+    expect(getFinalizeState({ status, actions, submitting })).toStrictEqual({ enabled, guide })
   })
 })
 
@@ -110,14 +116,20 @@ describe('확정 요청', () => {
   const createClient = () => new QueryClient()
 
   function setup(sessionId: number) {
-    resetScanStore()
+    resetScanStore({ data: finalizableSeed(createSeedData()) })
+    relocateAll(getScanStore(), sessionId)
     const client = createClient()
     const observer = new MutationObserver(client, finalizeScanSessionMutationOptions(client, sessionId))
     const finalize = vi.spyOn(getScanStore(), 'finalizeSession')
     const lock = { current: false }
     const onOffline = vi.fn()
     const click = (enabled = true) =>
-      requestFinalize(lock, enabled, (options) => void observer.mutate(undefined, options).catch(() => {}), onOffline)
+      requestFinalize(
+        lock,
+        enabled,
+        (options) => void observer.mutate({ formSession: null }, options).catch(() => {}),
+        onOffline,
+      )
     // mutate의 호출별 콜백은 구독자가 있을 때만 실행된다. (useMutation과 같은 조건)
     const unsubscribe = observer.subscribe(() => {})
     const settle = () => vi.waitFor(() => expect(client.isMutating()).toBe(0))
@@ -218,6 +230,7 @@ describe('확정 모달의 닫기', () => {
 describe('확정 실패 안내', () => {
   it.each([
     [apiError(409, ERROR_CODE.SCAN_REVIEW_INCOMPLETE), FINALIZE_ERROR_TEXT.incomplete],
+    [apiError(409, ERROR_CODE.SCAN_MISPLACEMENT_INCOMPLETE), FINALIZE_ERROR_TEXT.misplacementIncomplete],
     [apiError(409, ERROR_CODE.SCAN_SESSION_NOT_FINALIZABLE), FINALIZE_ERROR_TEXT.notFinalizable],
     [sessionMissing, FINALIZE_ERROR_TEXT.notFound],
     [apiError(500, ERROR_CODE.INTERNAL_SERVER_ERROR), FINALIZE_ERROR_TEXT.unknown],

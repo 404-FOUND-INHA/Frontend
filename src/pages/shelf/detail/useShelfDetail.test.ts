@@ -6,6 +6,7 @@ import { ApiError, ERROR_CODE } from '@/api/ApiError'
 import { apiClient } from '@/api/client'
 import { allMissingCandidatesQueryOptions } from '@/hooks/scan/useAllMissingCandidates'
 import { allScanReviewsQueryOptions } from '@/hooks/scan/useAllScanReviews'
+import { misplacementsQueryOptions } from '@/hooks/scan/useMisplacements'
 import { disposalCandidatesInfiniteQueryOptions } from '@/hooks/scan/useDisposalCandidates'
 import { disposalCandidatesByShelfQueryOptions } from '@/hooks/scan/useDisposalCandidatesByShelf'
 import { scanAnalysisQueryOptions } from '@/hooks/scan/useScanAnalysis'
@@ -19,12 +20,15 @@ import { fakeAdapter, ok, type RecordedRequest } from '@/test/fakeAdapter'
 import { shelfObservationQueries, useShelfObservationSources } from '../useShelfObservationSources'
 import { useShelfRoundData, type MapBasis } from '../useShelfRoundData'
 import { useShelfDetail } from './useShelfDetail'
+import { allDisposalDecisionsQueryOptions } from '@/hooks/disposal/useDisposalDecisions'
+import { resetDisposalDecisionStore } from '@/mocks/disposal/decisionStore'
 
 // 필요한 조회를 캐시에 먼저 만들고 Hook을 정적 렌더링해 결과를 확인한다.
 
 let client: QueryClient
 
 beforeEach(() => {
+  resetDisposalDecisionStore([])
   resetScanStore({ now: () => Date.parse('2026-11-26T03:00:00Z') })
   client = new QueryClient({
     defaultOptions: { queries: { retry: false, retryOnMount: false, refetchOnMount: false, staleTime: 60_000 } },
@@ -44,9 +48,13 @@ async function loadRound(zone: string, sessionId: number) {
   await client.fetchQuery(shelvesQueryOptions({ zone, includeInactive: true }))
   await client.fetchQuery(scanAnalysisQueryOptions(sessionId))
   await client.fetchQuery(allScanReviewsQueryOptions(sessionId))
+  await client.fetchQuery(misplacementsQueryOptions(sessionId))
   if (getScanStore().getSession(sessionId).status !== 'COMPLETED') return
   await client.fetchQuery(allMissingCandidatesQueryOptions(sessionId))
   await client.fetchQuery(disposalCandidatesByShelfQueryOptions(sessionId))
+  await client.fetchQuery(
+    allDisposalDecisionsQueryOptions(undefined, getScanStore().getSession(sessionId).zone ?? undefined),
+  )
   await client.fetchInfiniteQuery(disposalCandidatesInfiniteQueryOptions(sessionId))
 }
 
@@ -319,6 +327,7 @@ describe('정상 도서 집계 다시 시도의 요청(http)', () => {
     const store = getScanStore()
     const query = params as Record<string, never>
     if (url === '/api/shelves') return ok(store.getShelves(query))
+    if (url === '/api/disposal-decisions') return ok({ content: [], page: 0, size: 100, totalElements: 0, totalPages: 0 })
     const [, id, rest] = /^\/api\/scan-sessions\/(\d+)\/(.+)$/.exec(url) ?? []
     const sessionId = Number(id)
     const shelfId = /^shelves\/(\d+)\/observations$/.exec(rest ?? '')?.[1]
@@ -327,6 +336,7 @@ describe('정상 도서 집계 다시 시도의 요청(http)', () => {
     if (rest === 'analysis') return ok(store.getAnalysis(sessionId))
     if (rest === 'reviews') return ok(store.getReviews(sessionId, query))
     if (rest === 'missing-candidates') return ok(store.getMissingCandidates(sessionId, query))
+    if (rest === 'misplacement-decisions') return ok(store.getMisplacementDecisions(sessionId))
     if (rest === 'disposal-candidates') return ok(store.getDisposalCandidates(sessionId, query))
     if (rest === 'disposal-candidates/by-shelf') return ok(store.getDisposalCandidatesByShelf(sessionId))
     return new Error(`예상하지 않은 요청 ${url}`)
@@ -367,11 +377,12 @@ describe('정상 도서 집계 다시 시도의 요청(http)', () => {
     return { shelf, restored: restored.model.entry, failures: restored.failures }
   }
 
-  it('검토 중 회차는 분석·검토·관측만 다시 조회하고 폐기 검토는 요청하지 않는다', async () => {
+  it('검토 중 회차는 분석·검토·조치·관측만 다시 조회하고 폐기 검토는 요청하지 않는다', async () => {
     const { shelf, restored, failures } = await retryBrokenDetail(2, 'B-01')
 
     expect(sent()).toEqual([
       'GET /api/scan-sessions/2/analysis',
+      'GET /api/scan-sessions/2/misplacement-decisions',
       'GET /api/scan-sessions/2/reviews',
       `GET /api/scan-sessions/2/shelves/${shelf.id}/observations`,
     ])
@@ -386,6 +397,7 @@ describe('정상 도서 집계 다시 시도의 요청(http)', () => {
       'GET /api/scan-sessions/5/analysis',
       'GET /api/scan-sessions/5/disposal-candidates',
       'GET /api/scan-sessions/5/disposal-candidates/by-shelf',
+      'GET /api/scan-sessions/5/misplacement-decisions',
       'GET /api/scan-sessions/5/reviews',
       `GET /api/scan-sessions/5/shelves/${shelf.id}/observations`,
     ])
@@ -399,12 +411,20 @@ describe('정상 도서 집계 다시 시도의 요청(http)', () => {
     [
       '결과를 기다리는 회차',
       () => basisOf(1),
-      ['GET /api/scan-sessions/1/analysis', 'GET /api/scan-sessions/1/reviews'],
+      [
+        'GET /api/scan-sessions/1/analysis',
+        'GET /api/scan-sessions/1/misplacement-decisions',
+        'GET /api/scan-sessions/1/reviews',
+      ],
     ],
     [
       '검토 중 회차',
       () => basisOf(2),
-      ['GET /api/scan-sessions/2/analysis', 'GET /api/scan-sessions/2/reviews'],
+      [
+        'GET /api/scan-sessions/2/analysis',
+        'GET /api/scan-sessions/2/misplacement-decisions',
+        'GET /api/scan-sessions/2/reviews',
+      ],
     ],
   ])('배치도가 함께 쓰는 다시 조회: %s에는 회차 ID가 있는 필요한 조회만 보낸다', async (_label, basis, expected) => {
     const given = basis()

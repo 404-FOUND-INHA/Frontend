@@ -12,6 +12,7 @@ import { finalizeScanSessionMutationOptions } from './useFinalizeScanSession'
 import { completedSessionsQueryOptions, latestFinalizedSession } from './useLatestCompletedSession'
 import { shelfQueryOptions } from './useShelf'
 import { shelvesQueryOptions } from './useShelves'
+import { finalizableSeed, relocateAll } from '@/test/relocate'
 
 const NOW = Date.parse('2026-11-26T03:00:00Z')
 const { COMPLETED_LATEST, REVIEW_COMPLETE } = SEED_SESSION_IDS
@@ -20,7 +21,7 @@ let queryClient: QueryClient
 const unsubscribers: (() => void)[] = []
 
 beforeEach(() => {
-  resetScanStore({ now: () => NOW })
+  resetScanStore({ now: () => NOW, data: finalizableSeed(createSeedData()) })
   const defaults = appQueryClient.getDefaultOptions()
   queryClient = new QueryClient({
     defaultOptions: { ...defaults, queries: { ...defaults.queries, retry: false } },
@@ -235,6 +236,12 @@ describe('자료실의 최근 확정 회차', () => {
 
 describe('회차 확정 후 갱신', () => {
   it('서가의 도서 수, 최근 확정 회차, 후보 조회를 다시 불러온다', async () => {
+    // 확정하면 서가별 도서 수가 달라지도록, 이번에 정상으로 관측한 도서의 현재 서가를 다른 서가로 둔다.
+    const data = finalizableSeed(createSeedData())
+    const seen = data.observations.find((o) => o.sessionId === REVIEW_COMPLETE && o.analysisStatus === 'NORMAL')!
+    const elsewhere = data.shelves.find((s) => s.zone === SEED_ZONES.SCIENCE && s.id !== seen.shelfId)!
+    data.books.find((b) => b.id === seen.bookId)!.currentShelfId = elsewhere.id
+    resetScanStore({ now: () => NOW, data })
     const store = getScanStore()
     const shelves = new QueryObserver(queryClient, shelvesQueryOptions({ zone: SEED_ZONES.SCIENCE, includeInactive: true }))
     const sessions = new QueryObserver(queryClient, completedSessionsQueryOptions())
@@ -248,7 +255,8 @@ describe('회차 확정 후 갱신', () => {
     const byShelfSpy = vi.spyOn(store, 'getDisposalCandidatesByShelf')
     const reviewSpy = vi.spyOn(store, 'getReviews')
 
-    await new MutationObserver(queryClient, finalizeScanSessionMutationOptions(queryClient, REVIEW_COMPLETE)).mutate()
+    relocateAll(getScanStore(), REVIEW_COMPLETE)
+    await new MutationObserver(queryClient, finalizeScanSessionMutationOptions(queryClient, REVIEW_COMPLETE)).mutate({ formSession: null })
 
     expect(missing.getCurrentResult().data).toHaveLength(21)
     expect(latestFinalizedSession(sessions.getCurrentResult().data!, SEED_ZONES.SCIENCE)?.id).toBe(REVIEW_COMPLETE)

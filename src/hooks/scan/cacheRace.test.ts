@@ -16,6 +16,8 @@ import { finalizeScanSessionMutationOptions } from './useFinalizeScanSession'
 import { scanRoomsQueryOptions } from './useScanRooms'
 import { scanSessionQueryOptions } from './useScanSession'
 import { loadMoreScanSessions, scanSessionsInfiniteQueryOptions } from './useScanSessions'
+import { finalizableSeed, relocateAll } from '@/test/relocate'
+import { createSeedData } from '@/mocks/scan/seed'
 
 // 회차 생성과 더보기 요청이 겹치는 경합을 실제 300ms Mock 지연과 가짜 타이머로 순서를 고정해 재현한다.
 // 테스트는 제품 코드(createScanSessionMutationOptions, loadMoreScanSessions)를 그대로 호출하며,
@@ -36,7 +38,7 @@ const cleanups: (() => void)[] = []
 beforeEach(() => {
   vi.stubEnv('MODE', 'development') // 테스트용 무지연 모드를 끄고 실제 300ms 지연을 사용
   vi.useFakeTimers()
-  resetScanStore({ now: () => NOW })
+  resetScanStore({ now: () => NOW, data: finalizableSeed(createSeedData()) })
   const defaults = appQueryClient.getDefaultOptions()
   queryClient = new QueryClient({
     defaultOptions: { ...defaults, queries: { ...defaults.queries, retry: false } },
@@ -340,7 +342,8 @@ describe('회차 생성과 더보기가 겹치는 경합', () => {
 
 function startFinalize(sessionId: number) {
   const mutation = new MutationObserver(queryClient, finalizeScanSessionMutationOptions(queryClient, sessionId))
-  return mutation.mutate()
+  relocateAll(getScanStore(), sessionId)
+  return mutation.mutate({ formSession: null })
 }
 
 /** mutation의 결과와, 결과가 정해진 순간의 캐시 값을 기록한다 */

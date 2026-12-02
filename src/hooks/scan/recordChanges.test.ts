@@ -69,7 +69,8 @@ function observerOf(kind: Kind, formSession = readAuthSession()?.key ?? null) {
       const options = () => recordMissingReviewMutationOptions(client, SESSION, 4)
       const o = new MutationObserver(client, options())
       return {
-        run: () => o.mutate({ formSession, body: { status: 'FOUND' } }),
+        // 「찾음」은 도서를 바꾸므로 사서만 보낸다. 이 종류는 그 밖의 확인 결과로 권한과 갱신 범위를 확인한다.
+        run: () => o.mutate({ formSession, body: { status: 'NOT_FOUND' } }),
         rerender: () => o.setOptions(options()),
         key: scanKeys.missingReview(4),
       }
@@ -224,6 +225,25 @@ describe('권한과 회차 상태', () => {
     await expect(run('소재불명 확인')).resolves.toBe('ok')
     await expect(run('오손 기록')).resolves.toBe('ok')
     expect(changes()).toHaveLength(2)
+  })
+
+  it('소재불명 「찾음」은 도서를 바꾸므로 근로생은 보내지 않고, 사서는 도서가 들어간 조회도 다시 받게 한다', async () => {
+    const found = () =>
+      new MutationObserver(client, recordMissingReviewMutationOptions(client, SESSION, 4))
+        .mutate({ formSession: readAuthSession()?.key ?? null, body: { status: 'FOUND' } })
+        .then(
+          () => 'ok' as const,
+          (e: unknown) => e,
+        )
+    login('STUDENT_WORKER')
+    await expect(found()).resolves.toMatchObject({ code: PERMISSION_UNVERIFIED_CODE })
+    expect(changes()).toHaveLength(0)
+
+    login('LIBRARIAN')
+    const keys = [scanKeys.allShelfObservations(), scanKeys.allDisposalCandidates(), scanKeys.allShelves(), ['home', 'x']] as const
+    for (const key of keys) client.setQueryData([...key], {})
+    await expect(found()).resolves.toBe('ok')
+    for (const key of keys) expect(client.getQueryState([...key])?.isInvalidated).toBe(true)
   })
 
   it.each<[string, () => void]>([

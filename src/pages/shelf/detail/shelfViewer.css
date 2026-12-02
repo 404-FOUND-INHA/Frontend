@@ -44,6 +44,7 @@ button.s3d-front:focus-visible { outline: 2px dashed var(--app-primary); outline
 .s3d-book--misplaced { --book: #f4c430; }
 .s3d-book--reviewRequired { --book: #222; }
 .s3d-book--disposal { --book: #f28c28; }
+.s3d-book--disposalSelected { --book: #db2777; }
 /* 검토 결과를 모르는 책: 상태 색을 주지 않고 점선과 빗금으로 구분한다. */
 .s3d-book--unconfirmed { --book: #e2e8f0; }
 .s3d-book--unconfirmed .s3d-front { border: 1px dashed #64748b; background-image: repeating-linear-gradient(135deg, transparent 0 4px, rgb(100 116 139 / 30%) 4px 6px); }

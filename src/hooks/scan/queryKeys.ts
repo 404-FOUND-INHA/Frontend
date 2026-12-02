@@ -72,6 +72,19 @@ export const scanKeys = {
     ['scan', 'disposalCandidates', sessionId, { all: true }] as const,
   /** 확정한 회차 전체(모든 페이지). 회차 목록 접두사에 포함된다. */
   completedSessions: () => ['scan', 'sessions', 'list', 'completed'] as const,
+  /** 회차의 1차 사서 조치 현황 */
+  actionSummary: (sessionId: number) => ['scan', 'actionSummary', sessionId] as const,
+  /** 회차의 가치평가 실행 상태 */
+  evaluationStatus: (sessionId: number) => ['scan', 'evaluationStatus', sessionId] as const,
+  /** 회차의 가치평가 재시도 mutation */
+  evaluationRetry: (sessionId: number) => ['scan', 'evaluationRetry', sessionId] as const,
+  /** 모든 회차의 오배치 조치 조회를 가리키는 접두사 (무효화용) */
+  allMisplacements: () => ['scan', 'misplacements'] as const,
+  /** 한 회차의 오배치 조치 전체(무효 포함) */
+  misplacements: (sessionId: number) => ['scan', 'misplacements', sessionId] as const,
+  /** 관측 1건의 오배치 조치 저장 mutation */
+  misplacementChange: (sessionId: number, observationId: number) =>
+    ['scan', 'misplacementChange', sessionId, observationId] as const,
   /** 모든 조건의 서가 조회를 가리키는 접두사 (무효화용) */
   allShelves: () => ['scan', 'shelves'] as const,
   shelves: (params?: ShelfListParams) => ['scan', 'shelves', normalizeShelfParams(params)] as const,

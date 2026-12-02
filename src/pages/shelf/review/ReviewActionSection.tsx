@@ -7,7 +7,8 @@ import './review.css'
  * 시트(ReviewSheet)에서 한다.
  */
 export default function ReviewActionSection({ book }: { book: ShelfBook }) {
-  const { observation, review, status } = book
+  const { observation, review, status, actionUnknown } = book
+  if (actionUnknown) return <p className="review-hint">오배치 조치 결과를 확인하지 못했습니다.</p>
   if (observation.analysisStatus !== 'REVIEW_REQUIRED') return null
   if (status === 'UNCONFIRMED') return <p className="review-hint">검토 결과를 확인하지 못했습니다.</p>
   if (!review) return null

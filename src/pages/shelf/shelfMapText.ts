@@ -22,12 +22,20 @@ export interface ShelfMapStatus {
   missing: Source<unknown>['status']
   disposal: Source<unknown>['status']
   evaluation: ShelfMapEvaluation
+  /** 오배치 조치 기록의 조회 상태 */
+  decisions?: Source<unknown>['status']
+  /** 폐기 조치의 조회 상태 */
+  disposalDecisions?: Source<unknown>['status']
 }
 
 export interface SummaryItem {
   /** 있으면 해당 색의 표시를 붙인다. */
   marker?: ShelfMarker
   text: string
+  /** 지도의 표시 분류가 아니지만 누르면 해당 목록을 여는 조치 완료 항목 */
+  list?: 'missing' | 'disposal'
+  /** 폐기 대상으로 선정한 도서의 표시 */
+  tone?: 'disposalSelected'
 }
 
 /** 서가의 점검 상태. 관측이 있는 서가는 건수가 상태를 말하므로 null이다. */
@@ -48,10 +56,11 @@ function inspectionText({ inspection }: ShelfMapEntry, status: ShelfMapStatus): 
   }
 }
 
-/** 검토 결과를 몰라 상태를 정하지 못한 관측이 있으면 알린다. */
+/** 검토 결과나 조치 기록을 몰라 상태를 정하지 못한 관측이 있으면 알린다. */
 function unconfirmedText({ counts }: ShelfMapEntry, status: ShelfMapStatus): string | null {
   if (!counts?.unconfirmed) return null
-  return status.reviews === 'loading' ? '불러오는 중' : '검토 결과 확인 불가'
+  if (status.reviews === 'loading' || status.decisions === 'loading') return '불러오는 중'
+  return status.decisions === 'error' && status.reviews === 'ready' ? '조치 결과 확인 불가' : '검토 결과 확인 불가'
 }
 
 /** 건수를 알 수 없는 후보 분류. 확정 전(산출 대상 아님)은 화면 위쪽에서 알린다. */
@@ -59,6 +68,8 @@ function unknownCandidateTexts({ disposal }: ShelfMapEntry, status: ShelfMapStat
   const texts: string[] = []
   if ([status.missing, status.disposal, status.evaluation].includes('loading')) texts.push('불러오는 중')
   if (status.missing === 'error') texts.push(`${MARKER_LABEL.missing} 확인 불가`)
+  if (disposal === null && status.disposalDecisions === 'loading') texts.push('불러오는 중')
+  if (disposal === null && status.disposalDecisions === 'error') texts.push('폐기 조치 확인 불가')
   if (!disposal) {
     // 평가 현황을 모르거나 평가한 결과가 없으면 후보가 0권인지 알 수 없다.
     if (status.disposal === 'error' || status.evaluation === 'error') texts.push(`${MARKER_LABEL.disposal} 확인 불가`)
@@ -99,6 +110,12 @@ export function shelfSummary(entry: ShelfMapEntry, status: ShelfMapStatus): Summ
     ...counts.flatMap(([marker, count, unit]) =>
       count ? [{ marker, text: `${MARKER_LABEL[marker]} ${count}${unit}` }] : [],
     ),
+    ...(entry.disposalSelected
+      ? [{ text: `폐기 대상 ${entry.disposalSelected}권`, list: 'disposal' as const, tone: 'disposalSelected' as const }]
+      : []),
+    ...(entry.missing?.closed
+      ? [{ text: `${MARKER_LABEL.missing} 조치 완료 ${entry.missing.closed}권`, list: 'missing' as const }]
+      : []),
     // 이 서가에서 정상으로 관측했지만 지금은 다른 서가의 후보인 도서. 이 서가의 폐기 검토 표시나 건수에는 넣지 않는다.
     ...(entry.movedCandidates
       ? [{ text: `다른 서가 소속 ${MARKER_LABEL.disposal} ${entry.movedCandidates}권` }]

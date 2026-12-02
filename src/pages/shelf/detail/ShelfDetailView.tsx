@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import BookActions from '../actions/BookActions'
+import MissingSheet from '../actions/missing/MissingSheet'
 import ShelfActionSheet from '../actions/ShelfActionSheet'
 import { useActionSheet } from '../actions/useActionSheet'
 import { useExpectedShelf } from '../actions/useExpectedShelf'
@@ -13,7 +14,7 @@ import type { MapBasis, MapProblem } from '../useShelfRoundData'
 import { FOCUS_NOT_FOUND_TEXT, resolveFocus } from './detailFocus'
 import DisposalReview from './DisposalReview'
 import ShelfViewer from './ShelfViewer'
-import { BookInfoCard, DisposalList, ExpectedBookCard, MissingList, UnlocatedList, type Step } from './ShelfSheets'
+import { BookInfoCard, DisposalList, MissingList, Sheet, UnlocatedList, type Step } from './ShelfSheets'
 import { cycleNext, neighborOf } from './sceneView'
 import type { ShelfBook, ShelfDetailModel } from './shelfDetailModel'
 import { pendingPositionText } from './shelfDetailText'
@@ -97,7 +98,12 @@ function notesOf({ books, entry, observationStatus, disposal, expected }: ShelfM
   return notes
 }
 
-type Panel = BrowseTarget | { kind: 'missing' | 'disposal'; focusId?: number } | null
+type Panel =
+  | BrowseTarget
+  | { kind: 'missing' | 'disposal' }
+  /** 서가에 자리가 없는 소재불명 후보, 이 서가에서 관측하지 않은 폐기 검토 후보 */
+  | { kind: 'candidate' | 'disposalBook'; id: number }
+  | null
 
 function ShelfDetailBoard({
   model,
@@ -122,10 +128,19 @@ function ShelfDetailBoard({
   const books = model.books ?? []
   const selected: ShelfBook | null =
     panel?.kind === 'book' ? (books.find((book) => book.observationId === panel.id) ?? null) : null
-  const selectedExpected =
-    panel?.kind === 'expected'
-      ? (model.expected.find(({ candidate }) => candidate.candidateId === panel.id) ?? null)
+  const selectedCandidate =
+    panel?.kind === 'expected' || panel?.kind === 'candidate'
+      ? (model.missing?.find((candidate) => candidate.candidateId === panel.id) ?? null)
       : null
+  /** 고른 후보의 예상 위치. 추정하지 못했거나 조치를 마친 후보는 null */
+  const selectedExpected =
+    model.expected.find(({ candidate }) => candidate.candidateId === selectedCandidate?.candidateId) ?? null
+  const disposalBook =
+    panel?.kind === 'disposalBook'
+      ? (model.disposal?.assigned.find((book) => book.bookId === panel.id) ?? null)
+      : null
+  /** 소재불명 조치를 저장하는 중인가 */
+  const [missingPending, setMissingPending] = useState(false)
   /** 직전 선택이 키보드로 누른 이전·다음이었으면 그 방향 */
   const [stepped, setStepped] = useState<Step | null>(null)
   const sessionId = basis.status === 'ready' ? basis.session.id : Number.NaN
@@ -139,7 +154,7 @@ function ShelfDetailBoard({
   const [followCard, setFollowCard] = useState(false)
   const open = (next: Panel) => {
     // 저장·취소 중에는 다른 도서로 옮기거나 시트를 닫지 않는다.
-    if (pending) return
+    if (pending || missingPending) return
     // 직접 고른 뒤에는 진입 대상으로 되돌리지 않는다.
     setPendingFocus(null)
     setFocusNotice(null)
@@ -174,7 +189,8 @@ function ShelfDetailBoard({
     if (result.kind === 'select') {
       jumpTo(result.target)
       setFollowCard(true)
-    } else if (result.kind === 'list') open({ kind: result.list, focusId: result.focusId })
+    } else if (result.kind === 'candidate') open({ kind: 'candidate', id: result.candidateId })
+    else if (result.kind === 'disposalBook') open({ kind: 'disposalBook', id: result.bookId })
     else {
       setPendingFocus(null)
       setFocusNotice(FOCUS_NOT_FOUND_TEXT)
@@ -192,12 +208,19 @@ function ShelfDetailBoard({
   }, [followCard])
   /** 소재불명 목록의 위치 보기 */
   const jumpToExpected = (id: number) => jumpTo({ kind: 'expected', id })
+  const openCandidate = (id: number) => open({ kind: 'candidate', id })
+  /** 폐기 검토 목록에서 고른 도서. 이 서가에서 관측했으면 서가의 그 도서를 고른다. */
+  const openDisposal = (bookId: number) => {
+    const observed = books.find((book) => book.disposalCandidate === true && book.book?.bookId === bookId)
+    if (observed) jumpTo({ kind: 'book', id: observed.observationId })
+    else open({ kind: 'disposalBook', id: bookId })
+  }
 
   // 이전·다음은 서가에 놓인 순서를 따른다. 위치를 확인할 수 없는 후보는 서가에 없어 대상이 아니다.
   const order = browseOrder(scene)
   const current = order.find((target) => target.kind === panel?.kind && 'id' in panel && target.id === panel.id)
   const stepTo = (step: Step) => {
-    const target = !pending && current && neighborOf(order, current, step === 'next' ? 1 : -1)
+    const target = !pending && !missingPending && current && neighborOf(order, current, step === 'next' ? 1 : -1)
     if (!target) return null
     return (event?: { detail: number }) => {
       jumpTo(target)
@@ -208,7 +231,9 @@ function ShelfDetailBoard({
   const steps = { onPrevious: stepTo('previous'), onNext: stepTo('next'), focusStep: stepped }
 
   /** 상태 항목을 누르면 할 일. 누를 것이 없으면 null */
-  const actionOf = (marker: ShelfMarker | undefined): (() => void) | null => {
+  const actionOf = ({ marker, list }: { marker?: ShelfMarker; list?: 'missing' | 'disposal' }): (() => void) | null => {
+    if (list === 'missing' && model.missing?.length) return () => open({ kind: 'missing' })
+    if (list === 'disposal' && model.disposal?.assigned.length) return () => open({ kind: 'disposal' })
     if (marker === 'missing' && model.missing?.length) return () => open({ kind: 'missing' })
     if (marker === 'disposal' && model.disposal?.assigned.length) return () => open({ kind: 'disposal' })
     if (marker !== 'misplaced' && marker !== 'reviewRequired') return null
@@ -238,14 +263,15 @@ function ShelfDetailBoard({
         </div>
         <ul className="shelf-chips" aria-label="서가 점검 현황">
           {shelfSummary(entry, status).map((item) => {
-            const action = actionOf(item.marker)
+            const action = actionOf(item)
+            const tone = item.marker ?? item.tone
             const content = (
               <>
                 {item.marker && <span className={`shelf-swatch shelf-swatch--${item.marker}`} aria-hidden="true" />}
                 {item.text}
               </>
             )
-            const className = item.marker ? `shelf-chip shelf-chip--${item.marker}` : 'shelf-chip'
+            const className = tone ? `shelf-chip shelf-chip--${tone}` : 'shelf-chip'
             return (
               <li key={item.text}>
                 {action ? (
@@ -294,8 +320,16 @@ function ShelfDetailBoard({
           onSelectCandidate={selectExpected}
           revealRequest={revealRequest}
         />
-        {selectedExpected && (
-          <ExpectedBookCard position={selectedExpected} {...steps} onClose={() => setPanel(null)} />
+        {selectedCandidate && (
+          <MissingSheet
+            key={`${sessionId}:${selectedCandidate.candidateId}`}
+            sessionId={sessionId}
+            candidate={selectedCandidate}
+            position={selectedExpected}
+            {...steps}
+            onClose={() => open(null)}
+            onPendingChange={setMissingPending}
+          />
         )}
         {acting && location.book ? (
           <ShelfActionSheet
@@ -338,6 +372,7 @@ function ShelfDetailBoard({
                     shelfCode={entry.shelfCode}
                     detectedOrder={selected.observation.detectedOrder}
                     copyNumber={selected.bookDetail?.copyNumber ?? null}
+                    relocated={Boolean(selected.resolution?.moved)}
                   />
                 )}
             </BookInfoCard>
@@ -350,17 +385,43 @@ function ShelfDetailBoard({
             unlocated={model.unlocated}
             pendingText={pendingPositionText(model.observationStatus, status.reviews)}
             onShow={jumpToExpected}
-            focusId={panel.focusId}
+            onSelect={openCandidate}
             onClose={() => setPanel(null)}
           />
         )}
         {panel?.kind === 'disposal' && model.disposal && (
-          <DisposalList disposal={model.disposal} focusId={panel.focusId} onClose={() => setPanel(null)} />
+          <DisposalList disposal={model.disposal} onSelect={openDisposal} onClose={() => setPanel(null)} />
+        )}
+        {disposalBook && basis.status === 'ready' && (
+          <Sheet
+            label="폐기 검토 도서"
+            className="action-sheet"
+            onClose={() => open(null)}
+            head={<h3 className="action-title">{disposalBook.title}</h3>}
+          >
+            <div className="action-body">
+              <p className="review-hint">
+                {disposalBook.callNumber} · {entry.shelfCode} 서가 · 이 서가에서 관측하지 않은 도서입니다.
+              </p>
+              <DisposalReview
+                key={`${basis.session.id}:${disposalBook.bookId}`}
+                sessionId={basis.session.id}
+                zone={basis.session.zone ?? ''}
+                bookId={disposalBook.bookId}
+                copyNumber={null}
+              />
+            </div>
+          </Sheet>
         )}
       </div>
 
       {!acting && unlocated && (
-        <UnlocatedList candidates={unlocated} open={unlocatedOpen} onToggle={toggleUnlocated} />
+        <UnlocatedList
+          candidates={unlocated}
+          open={unlocatedOpen}
+          onToggle={toggleUnlocated}
+          onSelect={openCandidate}
+        />
       )}
     </>
   )

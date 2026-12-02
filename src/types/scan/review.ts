@@ -73,6 +73,21 @@ export interface FinalizeSummary {
   excluded: number
   /** 새로 만든 소재불명 후보 수 */
   missingCandidates: number
+  /** 이동 완료한 오배치라 발견 서가 대신 정상 배치 서가로 반영한 도서 수 */
+  relocated: number
+}
+
+/**
+ * GET /api/scan-sessions/{sessionId}/action-summary. 자동 분석 집계와 별개인 지금의 1차 사서 조치 현황이다.
+ * misplaced는 자동 판정과 사서 검토의 오배치를 합친 것이라, 검토 전인 관측을 식별하면 늘 수 있다.
+ */
+export interface ActionSummary {
+  sessionId: number
+  status: ScanSessionStatus
+  review: { total: number; reviewed: number; remaining: number }
+  misplaced: { total: number; relocated: number; remaining: number }
+  /** 서버가 판단한 확정 가능 여부 */
+  finalizable: boolean
 }
 
 /** POST /api/scan-sessions/{sessionId}/finalize */

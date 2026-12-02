@@ -25,7 +25,8 @@ export const reviewKey = (review: ReviewResult | null) =>
         review.finalBook?.bookId ?? null,
         review.comment,
         review.reviewerId,
-        review.reviewedAt,
+        // 저장 응답과 조회 응답의 시각은 소수 자릿수가 다를 수 있어 밀리초까지만 비교한다.
+        review.reviewedAt?.slice(0, 23),
       ])
     : 'none'
 

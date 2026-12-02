@@ -34,7 +34,7 @@ export default function ShelfMapView({ floorNo, initialShelfId = null, zone, bas
     basis,
     problems,
   )
-  const { analysis, reviews, missing, disposal, evaluation } = results
+  const { analysis, reviews, missing, disposal, evaluation, decisions, disposalDecisions } = results
   // 결과를 받은 서가는 상세에서 받아 둔 관측이 있으면 분석과 대조한다.
   const received =
     analysis.status === 'ready' ? analysis.data.shelves.filter((s) => s.scanStatus !== 'WAITING') : []
@@ -87,9 +87,14 @@ export default function ShelfMapView({ floorNo, initialShelfId = null, zone, bas
     missing: missing.status,
     disposal: disposal.status,
     evaluation: model.evaluation,
+    decisions: decisions.status,
+    disposalDecisions: disposalDecisions.status,
   }
   const loading =
-    observed.loading || [analysis, reviews, missing, disposal, evaluation].some((source) => source.status === 'loading')
+    observed.loading ||
+    [analysis, reviews, decisions, missing, disposal, evaluation, disposalDecisions].some(
+      (source) => source.status === 'loading',
+    )
   const mismatched = mismatchFailures(model.entries, (shelfIds) => {
     refetchNormalSources()
     observed.refetchShelves(shelfIds)

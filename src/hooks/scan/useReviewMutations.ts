@@ -36,7 +36,7 @@ function reviewChangeOptions<TBody, TData>(
     networkMode: changeNetworkMode(),
     retry: false,
     // 갱신이 끝날 때까지 mutation을 pending으로 유지한다. 갱신의 실패는 저장의 성패와 다르다.
-    onSuccess: () => invalidateAfterReviewChange(queryClient, sessionId).catch(() => {}),
+    onSuccess: () => invalidateAfterReviewChange(queryClient, sessionId, observationId).catch(() => {}),
     onError: (error) => {
       recheckPermissionIfForbidden(queryClient, error)
       void invalidateAfterReviewError(queryClient, sessionId, observationId, error).catch(() => {})

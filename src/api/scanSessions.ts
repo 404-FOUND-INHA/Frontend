@@ -8,9 +8,9 @@ import type {
   ScanSessionListParams,
   ScanSessionResponse,
 } from '@/types/scan/api'
-import type { FinalizeResponse } from '@/types/scan/review'
-import { ApiError } from './ApiError'
+import type { ActionSummary, FinalizeResponse } from '@/types/scan/review'
 import { apiClient, request } from './client'
+import { withSendCheck } from './sendCheck'
 
 // 장서점검 A1 데이터 접근 계층. http 모드면 Backend를, mock 모드면 Mock 저장소를 쓴다. UI와 훅은 이 파일만 바라본다.
 // 함수 시그니처와 반환 타입은 실제 API의 data(응답 봉투를 벗긴 값)와 같고, 실패하면 상태 코드와 Backend 에러 코드를
@@ -95,22 +95,23 @@ export async function deleteScanSession(id: number): Promise<void> {
   getScanStore().deleteSession(id)
 }
 
-/** 보류 중인 확정을 호출했을 때의 오류 코드. Backend 코드가 아니라 Frontend가 만든다. */
-export const FINALIZE_ON_HOLD_CODE = 'CLIENT_FINALIZE_ON_HOLD'
-
-/**
- * http 모드의 회차 확정은 보류한다(POLICY-001). 확정하면 Backend가 자동 매칭 결과를 도서의 현재 서가에 반영하는데,
- * 낮은 신뢰도나 동점인 OCR 매칭도 검토 없이 매칭 성공이 되어 잘못된 위치가 저장될 수 있다. 동점 매칭은 신뢰도가
- * 1이어서 응답만으로는 골라낼 수 없다. 정책이 정해지면 확정 요청(POST /api/scan-sessions/{id}/finalize)을 연결한다.
- */
-export function isFinalizeOnHold(): boolean {
-  return apiMode() === 'http'
+/** GET /api/scan-sessions/{sessionId}/action-summary */
+export async function getActionSummary(id: number): Promise<ActionSummary> {
+  if (apiMode() === 'http') {
+    return request<ActionSummary>({ method: 'GET', url: `/api/scan-sessions/${id}/action-summary` })
+  }
+  await simulateLatency()
+  return getScanStore().getActionSummary(id)
 }
 
-/** POST /api/scan-sessions/{id}/finalize (사서 전용). http 모드에서는 요청을 보내지 않고 거부한다. */
-export async function finalizeScanSession(id: number): Promise<FinalizeResponse> {
-  if (isFinalizeOnHold()) {
-    throw new ApiError(0, { code: FINALIZE_ON_HOLD_CODE, message: '회차 확정 연동은 보류 중입니다.', errors: [] })
+/**
+ * POST /api/scan-sessions/{id}/finalize (사서 전용). 되돌릴 수 없다. 확정 조건(검토와 오배치 이동 완료)은 서버(mock 모드는
+ * 저장소)가 판단한다. beforeSend는 http 모드에서만 쓰며, 401 재발급 뒤의 재전송에도 확인한다.
+ */
+export async function finalizeScanSession(id: number, beforeSend?: SendCheck): Promise<FinalizeResponse> {
+  if (apiMode() === 'http') {
+    const url = `/api/scan-sessions/${id}/finalize`
+    return request<FinalizeResponse>({ method: 'POST', url, ...withSendCheck(beforeSend) })
   }
   await simulateLatency()
   return getScanStore().finalizeSession(id)

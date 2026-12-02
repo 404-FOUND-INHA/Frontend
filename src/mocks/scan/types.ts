@@ -9,8 +9,10 @@ import type {
 } from '@/types/scan/analysis'
 import type { ScanSessionStatus } from '@/types/scan/api'
 import type { CompositeCandidateStatus } from '@/types/scan/evaluation'
+import type { EvaluationRunStatus } from '@/types/scan/evaluationRun'
 import type { MissingCandidateStatus } from '@/types/scan/missingCandidate'
 import type { ConditionSeverity, ConditionType } from '@/types/conditionReport'
+import type { MisplacementAction } from '@/types/scan/misplacement'
 import type { ReviewAction, ReviewFinalStatus } from '@/types/scan/review'
 
 export interface MockShelf {
@@ -124,6 +126,23 @@ export interface MockReview {
   reviewedAt: string
 }
 
+/** 오배치 관측 1건에 대한 사서의 조치(관측당 최대 1건, misplacement_decision) */
+export interface MockMisplacementDecision {
+  id: number
+  observationId: number
+  sessionId: number
+  bookId: number
+  detectedShelfId: number
+  decision: MisplacementAction
+  memo: string | null
+  expectedShelfId: number | null
+  decidedBy: number
+  decidedAt: string
+  /** 검토 변경·취소로 무효 표시한 시각과 이유 */
+  invalidatedAt: string | null
+  invalidatedReason: 'REVIEW_CHANGED' | 'REVIEW_CANCELED' | null
+}
+
 /**
  * 회차를 확정할 때 점검에서 발견되지 않은 도서(소재불명 후보). 회차·도서당 최대 1건이다.
  * 연속 미발견 횟수는 생성할 때 정해 저장한다. 확인 결과는 다시 기록하면 덮어쓴다.
@@ -157,6 +176,27 @@ export interface MockEvaluation {
   evaluatedAt: string
 }
 
+/**
+ * 회차 가치평가 실행(evaluation_run)의 Mock. 시작 시각과 시나리오만 저장하고 진행 상태는 지금 시각으로 계산한다.
+ * (mocks/scan/evaluationRun.ts)
+ */
+export interface MockEvaluationRun {
+  id: number
+  sessionId: number
+  startedAtMs: number
+  startedAt: string
+  /** 평가 대상 도서(회차에서 발견을 확정한 도서) */
+  targets: number[]
+  /** 이전 실행에서 JEV 결과가 있어 다시 평가하지 않는 도서 */
+  reused: number[]
+  /** 이전 실행을 다시 시도한 실행인가 */
+  retry: boolean
+  outcome: 'COMPLETED' | 'PARTIALLY_FAILED' | 'FAILED'
+  failedBookIds: number[]
+  /** 끝난 실행의 평가 결과를 이미 만들었는가 */
+  materialized: boolean
+}
+
 /** 도서 오손 기록(book_condition_report) */
 export interface MockConditionReport {
   id: number
@@ -182,4 +222,10 @@ export interface MockData {
   evaluations: MockEvaluation[]
   /** 시드에는 없다. 화면에서 등록하면 쌓인다. */
   conditionReports?: MockConditionReport[]
+  /** 시드에는 없다. 화면에서 조치하면 쌓인다. */
+  misplacementDecisions?: MockMisplacementDecision[]
+  /** 시드에는 없다. 회차를 확정하면 쌓인다. */
+  evaluationRuns?: MockEvaluationRun[]
+  /** 스냅샷에만 있다. 조회한 시각의 회차별 평가 상태로, 폐기 조치 저장 규칙이 쓴다. */
+  evaluationRunStates?: Record<number, EvaluationRunStatus>
 }

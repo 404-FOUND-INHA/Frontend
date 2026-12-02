@@ -10,7 +10,10 @@ import {
   refreshOpenSessions,
 } from '@/hooks/home/refreshHomeSessions'
 import type { PageResponse, ScanSessionResponse } from '@/types/scan/api'
+import type { MisplacementDecision } from '@/types/scan/misplacement'
 import type { FinalizeResponse } from '@/types/scan/review'
+import { MISPLACEMENT_DONE_CODE } from './misplacementPrecheck'
+import { MISSING_STALE_CODE } from './missingPrecheck'
 import { scanKeys } from './queryKeys'
 import { REVIEW_STALE_CODE } from './reviewPrecheck'
 
@@ -21,6 +24,25 @@ interface Target {
 
 const sessionTarget = (sessionId: number): Target => ({ queryKey: scanKeys.session(sessionId), exact: true })
 const reviewsTarget = (sessionId: number): Target => ({ queryKey: scanKeys.sessionReviews(sessionId) })
+const misplacementsTarget = (sessionId: number): Target => ({ queryKey: scanKeys.misplacements(sessionId) })
+const actionSummaryTarget = (sessionId: number): Target => ({ queryKey: scanKeys.actionSummary(sessionId) })
+const evaluationStatusTarget = (sessionId: number): Target => ({
+  queryKey: scanKeys.evaluationStatus(sessionId),
+  exact: true,
+})
+
+/** 받아 둔 조치 목록에서 관측 하나의 기록을 바꾸거나 뺀다. 받아 둔 목록이 없으면 만들지 않는다. */
+function writeDecision(
+  queryClient: QueryClient,
+  sessionId: number,
+  observationId: number,
+  next?: MisplacementDecision,
+) {
+  queryClient.setQueryData<MisplacementDecision[]>(
+    scanKeys.misplacements(sessionId),
+    (list) => list && [...list.filter((d) => d.observationId !== observationId), ...(next ? [next] : [])],
+  )
+}
 
 /** 회차 확정으로 응답이 달라지는 조회 */
 const finalizeTargets = (sessionId: number): Target[] => [
@@ -29,6 +51,10 @@ const finalizeTargets = (sessionId: number): Target[] => [
   { queryKey: scanKeys.rooms() }, // hasOpenSession
   { queryKey: scanKeys.analysis(sessionId), exact: true }, // session.status
   reviewsTarget(sessionId),
+  actionSummaryTarget(sessionId),
+  evaluationStatusTarget(sessionId), // 확정과 함께 가치평가가 자동으로 시작된다
+  // 조치 기록은 도서의 현재 서가와 유효 여부를 담는다.
+  { queryKey: scanKeys.allMisplacements() },
   // 관측의 matchedBook은 도서의 현재 상태를 담으므로 다른 회차의 관측도 달라질 수 있다.
   { queryKey: scanKeys.allShelfObservations() },
   { queryKey: scanKeys.allObservations() },
@@ -174,6 +200,8 @@ export async function discardRemovedSession(queryClient: QueryClient, sessionId:
     { queryKey: scanKeys.sessionShelfObservations(sessionId) },
     { queryKey: scanKeys.sessionObservations(sessionId) },
     reviewsTarget(sessionId),
+    misplacementsTarget(sessionId),
+    actionSummaryTarget(sessionId),
     { queryKey: scanKeys.sessionMissingCandidates(sessionId) },
     { queryKey: scanKeys.sessionDisposalCandidates(sessionId) },
     { queryKey: disposalKeys.sessionEvaluations(sessionId) },
@@ -192,7 +220,10 @@ export function invalidateAfterFinalizeError(queryClient: QueryClient, sessionId
   const code = isApiError(error) ? error.code : undefined
   // 이미 확정됐거나 상태가 달라졌다. 확정 시각은 응답에 없으므로 직접 쓰지 않고 다시 불러온다.
   if (code === ERROR_CODE.SCAN_SESSION_NOT_FINALIZABLE) return refreshStatusChange(queryClient, finalizeTargets(sessionId))
-  if (code === ERROR_CODE.SCAN_REVIEW_INCOMPLETE) return refresh(queryClient, [reviewsTarget(sessionId)])
+  // 아직 끝나지 않은 조치가 있다. 화면의 조치 현황이 지난 값이다.
+  if (code === ERROR_CODE.SCAN_REVIEW_INCOMPLETE || code === ERROR_CODE.SCAN_MISPLACEMENT_INCOMPLETE) {
+    return refresh(queryClient, [reviewsTarget(sessionId), misplacementsTarget(sessionId), actionSummaryTarget(sessionId)])
+  }
   if (code === ERROR_CODE.SCAN_SESSION_NOT_FOUND) return refresh(queryClient, [sessionTarget(sessionId)])
   return Promise.resolve()
 }
@@ -200,11 +231,59 @@ export function invalidateAfterFinalizeError(queryClient: QueryClient, sessionId
 const codeOf = (error: unknown) => (isApiError(error) ? error.code : undefined)
 
 /**
- * 검토 저장·취소 성공 후의 갱신. 검토 결과를 담는 조회는 회차의 검토 조회(목록, 전체, 진행 현황)뿐이다.
+ * 가치평가가 끝난(완료·일부 실패·실패) 것을 확인한 뒤의 갱신. 평가 결과와 폐기 검토 후보에서 나오는 화면을 다시 받는다:
+ * 회차 상세의 평가 결과, 서가 배치도·서가 상세·상태별 목록(후보와 조치), 홈. 도서의 위치와 점검 결과는 평가와 무관해 두지 않는다.
+ */
+export function invalidateAfterEvaluationEnd(queryClient: QueryClient, sessionId: number): Promise<void> {
+  const targets: Target[] = [
+    { queryKey: scanKeys.allDisposalCandidates() },
+    { queryKey: disposalKeys.allEvaluations() },
+    { queryKey: disposalKeys.allDecisions() },
+    { queryKey: ['home'] },
+  ]
+  void sessionId
+  return refresh(queryClient, targets)
+}
+
+/**
+ * 가치평가 재시도 실패 뒤의 갱신. 결과를 알 수 없거나 상태가 서버와 달랐으면 POST를 다시 보내지 않고 상태만 다시 조회한다.
+ * 확정되지 않은 회차로 확인되면 회차도 다시 받는다.
+ */
+export function invalidateAfterEvaluationRetryError(
+  queryClient: QueryClient,
+  sessionId: number,
+  error: unknown,
+): Promise<void> {
+  const code = codeOf(error)
+  if (code === ERROR_CODE.EVALUATION_SESSION_NOT_COMPLETED || code === ERROR_CODE.SCAN_SESSION_NOT_FOUND) {
+    return refresh(queryClient, [evaluationStatusTarget(sessionId), sessionTarget(sessionId)])
+  }
+  const stateChanged =
+    isOutcomeUnknown(error) ||
+    code === ERROR_CODE.EVALUATION_JEV_IN_PROGRESS ||
+    code === ERROR_CODE.EVALUATION_RUN_IN_PROGRESS ||
+    code === ERROR_CODE.EVALUATION_ALREADY_COMPLETED ||
+    code === ERROR_CODE.EVALUATION_LOCKED_BY_DISPOSAL
+  return stateChanged ? refresh(queryClient, [evaluationStatusTarget(sessionId)]) : Promise.resolve()
+}
+
+/** 폐기 조치가 가치평가 완료 전이라는 응답 뒤의 갱신. 화면의 평가 상태가 지난 값이다. */
+export function invalidateEvaluationStatus(queryClient: QueryClient, sessionId: number): Promise<void> {
+  return refresh(queryClient, [evaluationStatusTarget(sessionId)])
+}
+
+/**
+ * 검토 저장·취소 성공 후의 갱신. 검토 결과를 담는 조회는 회차의 검토 조회(목록, 전체, 진행 현황)와, 검토가 바뀌면
+ * 무효가 될 수 있는 오배치 조치다. 이 관측의 조치는 다시 받기 전까지 유효하다고 보지 않는다.
  * 관측 목록·상세와 분석 요약은 자동 분석 결과라 바뀌지 않고, 도서 위치는 회차를 확정할 때 반영된다.
  */
-export function invalidateAfterReviewChange(queryClient: QueryClient, sessionId: number): Promise<void> {
-  return refresh(queryClient, [reviewsTarget(sessionId)])
+export function invalidateAfterReviewChange(
+  queryClient: QueryClient,
+  sessionId: number,
+  observationId: number,
+): Promise<void> {
+  const targets = [reviewsTarget(sessionId), misplacementsTarget(sessionId), actionSummaryTarget(sessionId)]
+  return refresh(queryClient, targets, () => writeDecision(queryClient, sessionId, observationId))
 }
 
 /**
@@ -219,6 +298,8 @@ export function invalidateAfterReviewError(
   error: unknown,
 ): Promise<void> {
   if (isOutcomeUnknown(error) || codeOf(error) === REVIEW_STALE_CODE) {
+    writeDecision(queryClient, sessionId, observationId)
+    void refresh(queryClient, [misplacementsTarget(sessionId), actionSummaryTarget(sessionId)]).catch(() => {})
     return queryClient.resetQueries(reviewsTarget(sessionId))
   }
   switch (codeOf(error)) {
@@ -231,6 +312,7 @@ export function invalidateAfterReviewError(
     case ERROR_CODE.REVIEW_BOOK_ALREADY_ASSIGNED:
       return refresh(queryClient, [
         reviewsTarget(sessionId),
+        actionSummaryTarget(sessionId),
         { queryKey: scanKeys.observation(sessionId, observationId), exact: true },
       ])
     case ERROR_CODE.BOOK_NOT_FOUND:
@@ -240,18 +322,92 @@ export function invalidateAfterReviewError(
   }
 }
 
-/** 소재불명 확인 저장 후의 갱신. 후보의 상태·메모만 바뀌고 건수와 도서의 위치·상태는 그대로다. */
-export function invalidateAfterMissingReview(queryClient: QueryClient, sessionId: number): Promise<void> {
-  return refresh(queryClient, [{ queryKey: scanKeys.sessionMissingCandidates(sessionId) }])
+/** 오배치 조치 저장 성공 후의 갱신. 저장한 기록을 먼저 반영한다. 도서 원장은 회차를 확정할 때 바뀐다. */
+export function invalidateAfterMisplacementChange(queryClient: QueryClient, saved: MisplacementDecision): Promise<void> {
+  const { sessionId, observationId } = saved
+  return refresh(queryClient, [misplacementsTarget(sessionId), actionSummaryTarget(sessionId)], () =>
+    writeDecision(queryClient, sessionId, observationId, saved),
+  )
+}
+
+/**
+ * 오배치 조치 저장 실패 후의 갱신. 결과를 알 수 없으면 저장됐을 수 있으므로 조치 기록을 다시 받는다. 거절됐으면 오류가
+ * 알려 주는 범위를 다시 받는다. 그 밖의 보내지 않은 요청은 바꾸지 않는다.
+ */
+export function invalidateAfterMisplacementError(
+  queryClient: QueryClient,
+  sessionId: number,
+  observationId: number,
+  error: unknown,
+): Promise<void> {
+  const decisions = misplacementsTarget(sessionId)
+  if (isOutcomeUnknown(error) || codeOf(error) === MISPLACEMENT_DONE_CODE) {
+    return refresh(queryClient, [decisions, actionSummaryTarget(sessionId)])
+  }
+  if (codeOf(error) === REVIEW_STALE_CODE) return invalidateAfterReviewError(queryClient, sessionId, observationId, error)
+  switch (codeOf(error)) {
+    case ERROR_CODE.SCAN_SESSION_NOT_FOUND:
+    case ERROR_CODE.MISPLACEMENT_SESSION_NOT_OPEN:
+      return invalidateAfterStatusConflict(queryClient, sessionId)
+    case ERROR_CODE.SCAN_OBSERVATION_NOT_FOUND:
+    case ERROR_CODE.MISPLACEMENT_NOT_TARGET:
+    case ERROR_CODE.MISPLACEMENT_NO_EXPECTED_SHELF:
+    case ERROR_CODE.BOOK_NOT_FOUND:
+      return refresh(queryClient, [
+        decisions,
+        reviewsTarget(sessionId),
+        actionSummaryTarget(sessionId),
+        { queryKey: scanKeys.sessionShelfObservations(sessionId) },
+        { queryKey: bookKeys.all() },
+      ])
+    default:
+      return Promise.resolve()
+  }
+}
+
+/**
+ * 소재불명 확인 저장 후의 갱신. 후보의 상태·메모가 바뀐다. 「찾음」(bookChanged)은 도서의 현재 서가와 상태도 바꾸므로
+ * 관측의 도서 정보, 서가별 도서 수, 폐기 검토 후보의 서가, 도서 정보도 다시 받는다.
+ */
+export function invalidateAfterMissingReview(
+  queryClient: QueryClient,
+  sessionId: number,
+  bookChanged = false,
+): Promise<void> {
+  const targets: Target[] = [{ queryKey: scanKeys.sessionMissingCandidates(sessionId) }]
+  if (bookChanged) {
+    targets.push(
+      { queryKey: scanKeys.allShelfObservations() },
+      { queryKey: scanKeys.allObservations() },
+      { queryKey: scanKeys.allDisposalCandidates() },
+      { queryKey: scanKeys.allShelves() },
+      { queryKey: bookKeys.all() },
+      { queryKey: disposalKeys.allEvaluations() },
+      { queryKey: ['home'] },
+    )
+  }
+  return refresh(queryClient, targets)
 }
 
 export function invalidateAfterMissingReviewError(
   queryClient: QueryClient,
   sessionId: number,
   error: unknown,
+  bookChanged = false,
 ): Promise<void> {
-  const stale = isOutcomeUnknown(error) || codeOf(error) === ERROR_CODE.MISSING_CANDIDATE_NOT_FOUND
-  return stale ? invalidateAfterMissingReview(queryClient, sessionId) : Promise.resolve()
+  const code = codeOf(error)
+  // 도서의 서가·상태가 달라져 거절된 경우(정상 배치 서가 변경, 더 최근 점검 등)는 화면의 도서 정보가 지난 값이다.
+  const bookStale =
+    code === ERROR_CODE.MISSING_EXPECTED_SHELF_CHANGED ||
+    code === ERROR_CODE.MISSING_CANDIDATE_OUTDATED ||
+    code === ERROR_CODE.MISSING_BOOK_NOT_RESTORABLE ||
+    code === ERROR_CODE.MISSING_BOOK_NO_EXPECTED_SHELF
+  const stale =
+    isOutcomeUnknown(error) ||
+    code === ERROR_CODE.MISSING_CANDIDATE_NOT_FOUND ||
+    code === MISSING_STALE_CODE ||
+    bookStale
+  return stale ? invalidateAfterMissingReview(queryClient, sessionId, bookChanged || bookStale) : Promise.resolve()
 }
 
 /** 오손 기록 등록 후의 갱신. 도서의 상태와 기존 평가 결과는 바뀌지 않는다. */

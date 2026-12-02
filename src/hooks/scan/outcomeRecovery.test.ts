@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/api/ApiError'
 import { apiClient, setAuthExpiredHandler } from '@/api/client'
 import { isForbidden, isOutcomeUnknown } from '@/api/outcome'
-import { FINALIZE_ON_HOLD_CODE } from '@/api/scanSessions'
 import { clearTokens } from '@/auth/tokenStore'
 import {
   FAILURE_FORBIDDEN,
@@ -21,6 +20,7 @@ import { createScanSessionMutationOptions } from './useCreateScanSession'
 import { finalizeScanSessionMutationOptions } from './useFinalizeScanSession'
 import { scanRoomsQueryOptions } from './useScanRooms'
 import { scanSessionsInfiniteQueryOptions } from './useScanSessions'
+import { readAuthSession } from './authSession'
 
 // 데이터를 바꾸는 요청의 결과를 알 수 없을 때: 다시 조회하되 다시 보내지 않고, 성공·실패로 단정하지 않는다.
 
@@ -90,7 +90,7 @@ describe('실패 구분', () => {
     ['Backend 형식의 500', apiError(500), true],
     ['Backend 형식의 503', apiError(503), true],
     ['본문이 다른 500', axiosError('ERR_BAD_RESPONSE', 500), true],
-    ['보류 중인 확정', new ApiError(0, { code: FINALIZE_ON_HOLD_CODE, message: 'x', errors: [] }), false],
+    ['보내지 않고 막은 요청', new ApiError(0, { code: 'CLIENT_OFFLINE', message: 'x', errors: [] }), false],
     ['본문이 다른 413', axiosError('ERR_BAD_REQUEST', 413), false],
     ['시간 초과', axiosError('ECONNABORTED'), true],
     ['네트워크 오류', axiosError('ERR_NETWORK'), true],
@@ -244,15 +244,17 @@ describe('토큰 재발급과 함께', () => {
   })
 })
 
-describe('보류 중인 회차 확정', () => {
-  it('요청을 보내지 않고, 결과 미확인으로 보지 않아 캐시도 바꾸지 않는다', async () => {
+describe('확인하지 못한 회차의 확정', () => {
+  it('REVIEW로 확인하지 않은 회차는 요청을 보내지 않고, 결과 미확인으로 보지 않아 캐시도 바꾸지 않는다', async () => {
     serve(readReply)
     await watchLists()
     const before = requests.length
 
     await expect(
-      new MutationObserver(client, finalizeScanSessionMutationOptions(client, 3)).mutate(),
-    ).rejects.toMatchObject({ code: FINALIZE_ON_HOLD_CODE })
+      new MutationObserver(client, finalizeScanSessionMutationOptions(client, 3)).mutate({
+        formSession: readAuthSession()?.key ?? null,
+      }),
+    ).rejects.toMatchObject({ status: 0 })
     await settle()
 
     expect(requests).toHaveLength(before)

@@ -109,6 +109,23 @@ export const REVIEW_ACCESS_TEXT: Record<ReviewAccess, string | null> = {
   stale: '최신 검토 상태를 확인하지 못했습니다.',
 }
 
+/**
+ * 고른 도서의 저장 전 예상 판정. 발견 서가와 정상 배치 서가를 ID로 비교한다. 정상 배치 서가를 모르면 판정하지 않는다.
+ */
+export function previewJudgement(
+  book: { expectedShelf: { id: number } | null },
+  shelfId: number,
+): 'NORMAL' | 'MISPLACED' | null {
+  if (!book.expectedShelf) return null
+  return book.expectedShelf.id === shelfId ? 'NORMAL' : 'MISPLACED'
+}
+
+export const PREVIEW_TEXT = {
+  NORMAL: '예상 판정: 정상. 발견 서가가 정상 배치 서가입니다. 저장하면 서버가 최종 판정합니다.',
+  MISPLACED: '예상 판정: 오배치. 발견 서가와 정상 배치 서가가 다릅니다. 저장하면 서버가 최종 판정합니다.',
+  unknown: '정상 배치 서가 정보가 없어 예상 판정을 표시할 수 없습니다. 저장하면 서버가 판정합니다.',
+}
+
 export const OUTCOME_UNKNOWN_TEXT =
   '처리 결과를 확인하지 못했습니다. 요청은 다시 보내지 않았습니다. 아래의 현재 검토 결과를 확인해 주세요.'
 

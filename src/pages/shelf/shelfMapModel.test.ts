@@ -17,6 +17,7 @@ import {
   type ShelfMapSources,
   type Source,
 } from './shelfMapModel'
+import { finalizableSeed, relocateAll } from '@/test/relocate'
 
 const ready = <T,>(data: T, stale = false): ReadySource<T> => ({ status: 'ready', data, stale })
 
@@ -117,7 +118,6 @@ describe('정상 마커', () => {
       ['reviewRequired'],
     ],
     ['소재불명 후보', { missing: ready(candidates([1])) }, ['missing']],
-    ['종결한 소재불명 후보(표시 대상)', { missing: ready(candidates([1, 'RESOLVED'])) }, ['missing']],
     ['폐기 검토 후보', { disposal: ready(byShelf([1, 1])) }, ['disposal']],
     [
       '오배치와 폐기 검토',
@@ -140,6 +140,11 @@ describe('정상 마커', () => {
     expect(entry.markers).toEqual(markers)
     // 표시와 별개로 정상 관측 건수는 그대로 센다.
     expect(entry.counts!.normal).toBeGreaterThan(0)
+  })
+
+  it('조치를 마친(종결한) 소재불명 후보는 이상으로 표시하지 않고 완료 권수로 센다', () => {
+    const entry = mapOf(clean({ missing: ready(candidates([1, 'RESOLVED'])) })).entry(1)
+    expect([entry.markers, entry.missing]).toEqual([['normal'], { total: 0, closed: 1 }])
   })
 
   it.each<[string, Partial<ShelfMapSources>]>([
@@ -237,7 +242,7 @@ describe('분류별 독립 집계', () => {
   it('여러 분류를 함께 표시하고, 찾음·종결 후보를 따로 센다', () => {
     const entry = mapOf(sources()).entry(1)
     expect(entry.markers).toEqual(['misplaced', 'missing', 'disposal'])
-    expect([entry.missing, entry.disposal]).toEqual([{ total: 4, closed: 2 }, 2])
+    expect([entry.missing, entry.disposal]).toEqual([{ total: 2, closed: 2 }, 2])
   })
 
   it.each<[keyof ShelfMapSources, string[]]>([
@@ -560,9 +565,12 @@ describe('시드 데이터와의 정합성', () => {
     expect(total('normal')).toBeGreaterThanOrEqual(analysis.counts.normal)
     expect(total('misplaced')).toBeGreaterThanOrEqual(analysis.counts.misplaced)
     expect([total('reviewRequired'), total('unconfirmed')]).toEqual([0, 0])
+    // 배치도의 권수는 종결하지 않은 후보이고, 종결한 후보는 조치 완료로 따로 센다.
+    const open = missing!.content.filter((c) => c.status !== 'FOUND' && c.status !== 'RESOLVED')
     expect(sum(entries.map((e) => e.missing!.total)) + offMap.missing!.outside + offMap.missing!.unassigned).toBe(
-      missing!.totalElements,
+      open.length,
     )
+    expect(sum(entries.map((e) => e.missing!.closed))).toBeLessThanOrEqual(missing!.totalElements - open.length)
     expect(sum(entries.map((e) => e.disposal ?? 0)) + offMap.disposal!.outside + offMap.disposal!.unassigned).toBe(
       disposal!.totalCandidates,
     )
@@ -592,8 +600,9 @@ describe('시드 데이터와의 정합성', () => {
   })
 
   it('회차를 확정하면 소재불명 후보가 예상 서가에 나타난다', () => {
-    const store = createScanStore(createSeedData(), { now: () => Date.parse('2026-11-26T03:00:00Z') })
+    const store = createScanStore(finalizableSeed(createSeedData()), { now: () => Date.parse('2026-11-26T03:00:00Z') })
     expect(modelOf(REVIEW_COMPLETE, store).model.entries.every((e) => e.missing === null)).toBe(true)
+    relocateAll(store, REVIEW_COMPLETE)
     store.finalizeSession(REVIEW_COMPLETE)
     const { model } = modelOf(REVIEW_COMPLETE, store)
     expect(sum(model.entries.map((e) => e.missing!.total))).toBe(21)

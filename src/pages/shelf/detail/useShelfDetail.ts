@@ -20,7 +20,7 @@ interface ShelfDetailArgs {
  */
 export function useShelfDetail({ shelfId, zone, basis, problems = [] }: ShelfDetailArgs) {
   const round = useShelfRoundData(zone, basis, problems)
-  const { shelves, analysis, reviews, finalized, missing, disposal, evaluation, moved } = round
+  const { shelves, analysis, reviews, finalized, missing, disposal, evaluation, decisions, disposalDecisions } = round
   const buildMap = (observed: ReadonlyMap<number, Source<ShelfObservationsResponse>>) =>
     shelves.status === 'ready'
       ? buildShelfMapModel({
@@ -32,7 +32,8 @@ export function useShelfDetail({ shelfId, zone, basis, problems = [] }: ShelfDet
           disposal,
           evaluation,
           observations: observed,
-          moved,
+          decisions,
+          disposalDecisions,
         })
       : null
   // 점검 대상이고 결과를 받았는지는 관측 목록 없이 정해진다. 관측을 받은 뒤 그 목록으로 서가 모델을 다시 만든다.
@@ -68,7 +69,8 @@ export function useShelfDetail({ shelfId, zone, basis, problems = [] }: ShelfDet
     missing,
     disposal,
     analysisStatus: analysis.status,
-    moved,
+    decisions,
+    disposalDecisions,
   })
 
   /** 배치도와 같은 요약 문구를 만드는 데 필요한 조회 상태 */
@@ -80,6 +82,8 @@ export function useShelfDetail({ shelfId, zone, basis, problems = [] }: ShelfDet
           missing: missing.status,
           disposal: disposal.status,
           evaluation: map.evaluation,
+          decisions: decisions.status,
+          disposalDecisions: disposalDecisions.status,
         }
       : null
 

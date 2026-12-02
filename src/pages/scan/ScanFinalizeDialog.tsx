@@ -1,12 +1,12 @@
 import { useId, useLayoutEffect, useRef } from 'react'
-import type { ReviewSummary } from '@/types/scan/review'
-import { handleDialogCancel, handleDialogClose } from './scanReviewView'
+import type { ActionSummary } from '@/types/scan/review'
+import { handleDialogCancel, handleDialogClose, remainingActions } from './scanReviewView'
 import './scanReview.css'
 
 interface ScanFinalizeDialogProps {
   sessionName: string
-  /** 검토 현황을 알 수 없으면 null */
-  summary: ReviewSummary | null
+  /** 조치 현황을 알 수 없으면 null */
+  summary: ActionSummary | null
   guide: string
   /** 확정 요청 진행 중: 닫기와 버튼을 모두 막는다. */
   pending: boolean
@@ -15,6 +15,8 @@ interface ScanFinalizeDialogProps {
   onCancel: () => void
   onConfirm: () => void
 }
+
+const progressText = (done: number, total: number) => (total === 0 ? '대상 없음' : `${done} / ${total}권 완료`)
 
 /** 회차 확정 확인 모달. 열려 있는 동안만 렌더링한다. 브라우저 기본 dialog가 포커스 가두기를 맡는다. */
 export default function ScanFinalizeDialog({
@@ -57,17 +59,23 @@ export default function ScanFinalizeDialog({
       {summary && (
         <dl className="scan-dialog-summary">
           <div>
-            <dt>이상 도서 검토</dt>
-            <dd>{summary.totalRequired === 0 ? '대상 없음' : `${summary.reviewed} / ${summary.totalRequired}건 완료`}</dd>
+            <dt>검토 필요 도서 식별</dt>
+            <dd>{progressText(summary.review.reviewed, summary.review.total)}</dd>
           </div>
           <div>
-            <dt>미처리 건수</dt>
-            <dd className="scan-dialog-remaining">{summary.remaining}건</dd>
+            <dt>오배치 도서 이동</dt>
+            <dd>{progressText(summary.misplaced.relocated, summary.misplaced.total)}</dd>
+          </div>
+          <div>
+            <dt>미처리 도서</dt>
+            <dd className="scan-dialog-remaining">{remainingActions(summary)}권</dd>
           </div>
         </dl>
       )}
 
-      <p className="scan-dialog-note">확정한 뒤에는 검토 결과를 변경할 수 없습니다.</p>
+      <p className="scan-dialog-note">
+        확정하면 이동을 마친 도서는 정상 배치 서가로 반영되며, 검토 결과와 조치를 변경할 수 없습니다.
+      </p>
 
       {errorText && !pending && (
         <p className="scan-dialog-error" role="alert">

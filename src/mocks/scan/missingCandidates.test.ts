@@ -5,9 +5,10 @@ import { findInvariantViolations, findJudgementViolations } from './invariants'
 import { SEED_SESSION_IDS, createSeedData } from './seed'
 import { createScanStore } from './store'
 import type { MockBook, MockData, MockMissingCandidate } from './types'
+import { finalizableSeed, relocateAll } from '@/test/relocate'
 
 const NOW = Date.parse('2026-11-26T03:00:00Z') // 서울 2026-11-26 12:00:00
-const storeOf = (data: MockData = createSeedData()) => createScanStore(data, { now: () => NOW })
+const storeOf = (data: MockData = finalizableSeed(createSeedData())) => createScanStore(data, { now: () => NOW })
 const MISSING_SESSION = 999
 
 describe('과거 완료 회차의 후보 시드', () => {
@@ -39,12 +40,21 @@ describe('과거 완료 회차의 후보 시드', () => {
       content: [
         {
           candidateId: 4,
-          book: { bookId: 422, registrationNo: 'EM0000422', title: '소재불명인 미관측 도서', callNumber: '813.7 미422' },
+          book: {
+            bookId: 422,
+            registrationNo: 'EM0000422',
+            title: '소재불명인 미관측 도서',
+            callNumber: '813.7 미422',
+            lifecycleStatus: 'MISSING',
+            currentShelfId: 9,
+            currentShelfCode: 'C-01',
+          },
           expectedShelfId: 9,
           expectedShelfCode: 'C-01',
           consecutiveMissingCount: 1,
           status: 'NOT_FOUND',
           reviewedBy: 1,
+          reviewedByName: '김사서',
           reviewedAt: '2025-12-17T14:00:00',
           note: null,
           createdAt: '2025-12-15T17:30:00',
@@ -81,6 +91,7 @@ describe('과거 완료 회차의 후보 시드', () => {
 describe('확정 후 조회', () => {
   const finalized = () => {
     const store = storeOf()
+    relocateAll(store, SEED_SESSION_IDS.REVIEW_COMPLETE)
     const response = store.finalizeSession(SEED_SESSION_IDS.REVIEW_COMPLETE)
     return { store, response }
   }
@@ -256,12 +267,14 @@ describe('연속 미발견 횟수', () => {
     ['이번 확정보다 늦게 확정한 회차는 보지 않는다', [{ id: 1, finalizedAt: '2027-01-01T17:00:00', candidate: ['PENDING', 1] }], 1],
   ])('%s', (_label, past, expected) => {
     const store = storeOf(dataWith(past))
+    relocateAll(store, 100)
     store.finalizeSession(100)
     expect(store.getMissingCandidates(100).content.map((c) => c.consecutiveMissingCount)).toEqual([expected])
   })
 
   it('저장한 횟수가 규칙과 다르면 당시 기준 검사가 알린다', () => {
     const store = storeOf(dataWith([{ id: 1, finalizedAt: RECENT, candidate: ['PENDING', 1] }]))
+    relocateAll(store, 100)
     store.finalizeSession(100)
     const data = store.snapshot()
     expect(findJudgementViolations(data)).toEqual([])

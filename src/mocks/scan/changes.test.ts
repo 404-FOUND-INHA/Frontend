@@ -5,11 +5,12 @@ import type { ConditionReportCreateRequest } from '@/types/conditionReport'
 import { createSeedData, SEED_SESSION_IDS } from './seed'
 import { createScanStore, type ScanStore } from './store'
 import type { MockData } from './types'
+import { finalizableSeed, relocateAll } from '@/test/relocate'
 
 // 검토 저장·취소, 소재불명 확인, 오손 기록, 도서 조회, 평가 근거 상세의 Mock 규칙(Backend 0cd1628의 주요 규칙).
 
 const NOW = Date.parse('2026-12-01T03:00:00Z')
-const storeOf = (data: MockData = createSeedData()) => createScanStore(data, { now: () => NOW })
+const storeOf = (data: MockData = finalizableSeed(createSeedData())) => createScanStore(data, { now: () => NOW })
 const { REVIEW_PARTIAL, REVIEW_COMPLETE, VISION_WAITING, COMPLETED_LATEST } = SEED_SESSION_IDS
 
 /** 실패의 [상태, 코드] */
@@ -96,18 +97,22 @@ describe('검토 저장·취소', () => {
     expect(store.snapshot().reviews).toEqual(reviews)
   })
 
-  it('남은 검토를 저장하면 확정할 수 있고, 확정한 도서의 위치를 관측 서가로 반영한다', () => {
+  it('남은 검토와 오배치 이동을 마치면 확정할 수 있고, 이동한 도서는 정상 배치 서가로 반영한다', () => {
     const store = storeOf()
     const { pending, elsewhere } = reviewScene(store)
     store.saveReview(REVIEW_PARTIAL, pending.id, { action: 'IDENTIFY_BOOK', finalBookId: elsewhere.id })
 
+    relocateAll(store, REVIEW_PARTIAL)
     store.finalizeSession(REVIEW_PARTIAL)
-    expect(store.getBook(elsewhere.id).currentShelf?.id).toBe(pending.shelfId)
+    // 다른 서가의 도서를 확정해 오배치이므로 발견 서가가 아니라 정상 배치 서가다.
+    const book = store.getBook(elsewhere.id)
+    expect(book.expectedShelf?.id).not.toBe(pending.shelfId)
+    expect(book.currentShelf?.id).toBe(book.expectedShelf?.id)
   })
 })
 
 describe('소재불명 확인', () => {
-  it('상태와 메모를 덮어쓰고, 도서와 후보 수는 바꾸지 않는다', () => {
+  it('상태와 메모를 덮어쓴다. 「찾음」이 아니면 도서는 바꾸지 않는다', () => {
     const store = storeOf()
     const target = store.getMissingCandidates(COMPLETED_LATEST).content[0]
     const total = store.getMissingCandidates(COMPLETED_LATEST).totalElements
@@ -118,12 +123,59 @@ describe('소재불명 확인', () => {
       note: '서가 확인',
       reviewedAt: expect.any(String),
     })
-    expect(store.recordMissingCandidate(target.candidateId, { status: 'FOUND', note: '  ' })).toMatchObject({
-      status: 'FOUND',
-      note: null,
-    })
     expect(store.getMissingCandidates(COMPLETED_LATEST).totalElements).toBe(total)
     expect(store.snapshot().books).toEqual(books)
+  })
+
+  it('처음 「찾음」으로 기록하면 도서를 정상 배치 서가에 두고 소재불명이던 도서는 정상으로 되돌린다', () => {
+    const store = storeOf()
+    const target = store.getMissingCandidates(COMPLETED_LATEST).content[0]
+    const before = store.snapshot()
+    const bookBefore = before.books.find((b) => b.id === target.book.bookId)!
+
+    const response = store.recordMissingCandidate(target.candidateId, { status: 'FOUND', note: '  ' })
+    expect(response).toMatchObject({
+      status: 'FOUND',
+      note: null,
+      reviewedByName: expect.any(String),
+      book: { currentShelfId: target.expectedShelfId, currentShelfCode: target.expectedShelfCode },
+    })
+    const after = store.snapshot()
+    const bookAfter = after.books.find((b) => b.id === target.book.bookId)!
+    expect(bookAfter.currentShelfId).toBe(bookBefore.expectedShelfId)
+    expect(bookAfter.lifecycleStatus).toBe(bookBefore.lifecycleStatus === 'MISSING' ? 'NORMAL' : bookBefore.lifecycleStatus)
+    // 다른 도서는 그대로다.
+    expect(after.books.filter((b) => b.id !== bookAfter.id)).toEqual(before.books.filter((b) => b.id !== bookAfter.id))
+    // 같은 결과를 다시 저장해도 도서는 다시 바뀌지 않는다.
+    store.recordMissingCandidate(target.candidateId, { status: 'FOUND', note: '다시' })
+    expect(store.snapshot().books).toEqual(after.books)
+  })
+
+  it.each<[string, (book: { expectedShelfId: number | null; loanStatus: string; lifecycleStatus: string }) => void, string]>([
+    ['정상 배치 서가가 없는 도서', (b) => (b.expectedShelfId = null), ERROR_CODE.MISSING_BOOK_NO_EXPECTED_SHELF],
+    ['대출 중인 도서', (b) => (b.loanStatus = 'ON_LOAN'), ERROR_CODE.MISSING_BOOK_NOT_RESTORABLE],
+    ['제적된 도서', (b) => (b.lifecycleStatus = 'DISPOSED'), ERROR_CODE.MISSING_BOOK_NOT_RESTORABLE],
+  ])('「찾음」 거절: %s는 후보도 저장하지 않는다', (_label, change, code) => {
+    const data = createSeedData()
+    const store = createScanStore(data)
+    const target = store.getMissingCandidates(COMPLETED_LATEST).content[0]
+    const book = data.books.find((b) => b.id === target.book.bookId)!
+    change(book)
+    const rejecting = createScanStore(data)
+    expect(failure(() => rejecting.recordMissingCandidate(target.candidateId, { status: 'FOUND' }))).toEqual([409, code])
+    expect(rejecting.getMissingCandidates(COMPLETED_LATEST).content[0].status).toBe('PENDING')
+  })
+
+  it('「찾음」 거절: 후보를 만든 뒤 정상 배치 서가가 바뀌었다', () => {
+    const data = createSeedData()
+    const store = createScanStore(data)
+    const target = store.getMissingCandidates(COMPLETED_LATEST).content[0]
+    const book = data.books.find((b) => b.id === target.book.bookId)!
+    book.expectedShelfId = (book.expectedShelfId ?? 0) + 1000
+    expect(failure(() => createScanStore(data).recordMissingCandidate(target.candidateId, { status: 'FOUND' }))).toEqual([
+      409,
+      ERROR_CODE.MISSING_EXPECTED_SHELF_CHANGED,
+    ])
   })
 
   it('거절: PENDING, 긴 메모, 없는 후보', () => {

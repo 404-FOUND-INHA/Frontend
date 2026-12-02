@@ -14,6 +14,7 @@ import {
   type ShelfDetailModel,
   type ShelfDetailSources,
 } from './shelfDetailModel'
+import { finalizableSeed, relocateAll } from '@/test/relocate'
 
 const ready = <T>(data: T): Source<T> & { status: 'ready' } => ({ status: 'ready', data, stale: false })
 
@@ -80,9 +81,13 @@ const shelfCodeOf = (store: ScanStore, observationId: number) => {
 
 /** 회차를 확정하고, 확인한 도서 전부를 평가해 지정한 도서만 폐기 검토 후보로 만든 저장소 */
 function evaluatedStore(sessionId: number, candidates: number[]) {
-  const first = createScanStore(createSeedData(), { now: () => NOW })
+  const first = createScanStore(finalizableSeed(createSeedData()), { now: () => NOW })
+  relocateAll(first, sessionId)
   first.finalizeSession(sessionId)
   const data = first.snapshot()
+  // 평가 결과는 아래에서 직접 만든다. 확정이 시작한 가치평가 실행은 이어받지 않는다.
+  delete data.evaluationRuns
+  delete data.evaluationRunStates
   const confirmed = [...collectFindings(data, sessionId).keys()]
   expect(confirmed).toEqual(expect.arrayContaining(candidates))
   const nextId = Math.max(...data.evaluations.map((e) => e.id)) + 1
@@ -145,7 +150,7 @@ describe('시드 전체의 정합성', () => {
         expect(scene.tiers[1].books.map((b) => 'observationId' in b && b.observationId)).toEqual(
           (books ?? []).map((b) => b.observationId),
         )
-        expect(missing?.length ?? null).toBe(entry.missing?.total ?? null)
+        expect(missing?.length ?? null).toBe(entry.missing ? entry.missing.total + entry.missing.closed : null)
         expect(disposal?.assigned.length ?? null).toBe(entry.disposal)
         // 폐기 검토는 도서가 확정된 상태에만 있다.
         const candidates = (books ?? []).filter((b) => b.disposalCandidate)
@@ -696,7 +701,7 @@ describe('참고열람실 E-02의 예상 위치 확인용 시드', () => {
       [11, '260.8', 'E-02', 'PENDING'],
     ].sort((a, b) => model.missing!.findIndex((c) => c.candidateId === a[0]) - model.missing!.findIndex((c) => c.candidateId === b[0])))
     expect(model.missing).toHaveLength(6)
-    expect(model.entry.missing).toEqual({ total: 6, closed: 1 })
+    expect(model.entry.missing).toEqual({ total: 5, closed: 1 })
     const shown = [...model.expected.map((p) => p.candidate), ...model.unlocated!].map((c) => c.candidateId)
     expect(shown).not.toContain(12)
     expect(new Set(shown).size).toBe(5)

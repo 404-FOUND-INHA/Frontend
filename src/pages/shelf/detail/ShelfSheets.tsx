@@ -4,9 +4,10 @@ import { MISSING_STATUS_LABEL } from '@/pages/scan/scanResultsView'
 import type { MissingCandidateResponse } from '@/types/scan/missingCandidate'
 import { CLOSED_STATUSES } from '../shelfMapModel'
 import { MARKER_LABEL } from '../shelfMapText'
+import type { DisposalState } from '../disposalState'
 import type { ExpectedPosition } from './missingPosition'
 import type { ShelfBook, ShelfDisposal } from './shelfDetailModel'
-import { bookCardView, expectedPositionText, type CardContext, type Field } from './shelfDetailText'
+import { bookCardView, type CardContext, type Field } from './shelfDetailText'
 
 // 서가 상세의 하단 카드와 서가 아래의 소재불명 정보. 선택한 도서의 정보와 후보 목록을 읽기 전용으로 보여 준다.
 
@@ -130,6 +131,7 @@ export function BookInfoCard({ book, context, onClose, children, ...step }: Book
           {view.statusLabel && <span className={`shelf-pill shelf-pill--${book.status}`}>{view.statusLabel}</span>}
           {book.resolution && <span className="shelf-order">조치 완료</span>}
           {view.disposalCandidate && <span className="shelf-pill shelf-pill--disposal">{MARKER_LABEL.disposal}</span>}
+          {view.disposalSelected && <span className="shelf-pill shelf-pill--disposalSelected">폐기 대상</span>}
         </>
       }
       actions={<StepButtons {...step} />}
@@ -191,46 +193,20 @@ function MissingBook({ candidate: { book, expectedShelfCode } }: { candidate: Mi
   )
 }
 
-interface ExpectedBookCardProps extends StepProps {
-  position: ExpectedPosition
-  onClose: () => void
-}
-
-/** 소재불명 후보 한 건의 예상 위치. 관측한 위치가 아니라 청구기호 순서로 추정한 자리다. */
-export function ExpectedBookCard({ position, onClose, ...step }: ExpectedBookCardProps) {
-  return (
-    <Sheet
-      label="소재불명 도서 정보"
-      onClose={onClose}
-      head={<MissingBadges status={position.candidate.status} />}
-      actions={<StepButtons {...step} />}
-    >
-      <div aria-live="polite">
-        <MissingBook candidate={position.candidate} />
-        <div className="shelf-vision">
-          <div className="shelf-vision-head">
-            <h3>예상 위치 (청구기호 기준 추정)</h3>
-          </div>
-          <p className="shelf-expected">{expectedPositionText(position)}</p>
-          <p className="shelf-sheet-empty">관측한 위치나 빈 자리가 아닙니다.</p>
-        </div>
-      </div>
-    </Sheet>
-  )
-}
-
 interface UnlocatedListProps {
   candidates: MissingCandidateResponse[]
   /** 도서 목록을 펼쳤는가 */
   open: boolean
   onToggle: () => void
+  /** 도서의 조치 카드를 연다. */
+  onSelect?: (candidateId: number) => void
 }
 
 /**
  * 예상 위치를 추정할 수 없는 소재불명 도서. 서가 안의 자리를 만들지 않고 서가 아래에 건수를 알리며,
  * 도서 정보는 목록을 펼쳤을 때만 보여 준다.
  */
-export function UnlocatedList({ candidates, open, onToggle }: UnlocatedListProps) {
+export function UnlocatedList({ candidates, open, onToggle, onSelect }: UnlocatedListProps) {
   const ref = useRef<HTMLElement>(null)
   const wasOpen = useRef(open)
   // 펼친 목록은 화면 아래에 생기므로 보이는 곳까지 본문을 옮기고, 접으면 본문의 맨 위로 돌아간다.
@@ -274,6 +250,14 @@ export function UnlocatedList({ candidates, open, onToggle }: UnlocatedListProps
               <span className="shelf-pill shelf-unlocated-tag">서가 내 위치 추정 불가</span>
             </div>
             <MissingBook candidate={candidate} />
+            <button
+              type="button"
+              className="shelf-unlocated-toggle shelf-unlocated-action"
+              aria-label={`${candidate.book.title} 조치하기`}
+              onClick={() => onSelect?.(candidate.candidateId)}
+            >
+              조치하기
+            </button>
           </li>
         ))}
       </ul>
@@ -290,52 +274,55 @@ interface MissingListProps {
   /** 위의 두 목록에 없는 종결되지 않은 후보에 보여 줄 까닭 */
   pendingText: string
   onShow?: (candidateId: number) => void
-  /** 강조하고 보이는 곳으로 옮길 후보 */
-  focusId?: number
+  /** 위치를 볼 수 없는 후보와 조치를 마친 후보의 카드를 연다. */
+  onSelect?: (candidateId: number) => void
   onClose: () => void
 }
 
-/** 강조한 항목을 목록의 보이는 곳으로 옮긴다. */
-const revealItem = (element: HTMLLIElement | null) => element?.scrollIntoView({ block: 'nearest' })
-
-const focusProps = (focused: boolean) =>
-  focused ? { ref: revealItem, className: 'shelf-list-focus', 'aria-current': true } : {}
-
+/** 아직 종결하지 않은 후보를 먼저, 조치를 마친 후보를 뒤에 둔다. 권수는 종결하지 않은 것만 센다. */
 export function MissingList({
   candidates,
   expected = [],
   unlocated,
   pendingText,
   onShow,
-  focusId,
+  onSelect,
   onClose,
 }: MissingListProps) {
-  const title = `${MARKER_LABEL.missing} ${candidates.length}권`
+  const open = candidates.filter((c) => !CLOSED_STATUSES.has(c.status))
+  const closed = candidates.filter((c) => CLOSED_STATUSES.has(c.status))
+  const title = `${MARKER_LABEL.missing} ${open.length}권`
   const located = new Set(expected.map(({ candidate }) => candidate.candidateId))
   const unestimable = new Set(unlocated?.map(({ candidateId }) => candidateId))
   return (
     <Sheet label={title} onClose={onClose} head={<h3 className="shelf-list-title">{title}</h3>}>
-      <p className="shelf-list-note">이 서가가 정상 배치 서가인데 발견하지 못한 도서입니다.</p>
+      <p className="shelf-list-note">
+        이 서가가 정상 배치 서가인데 발견하지 못한 도서입니다.
+        {closed.length > 0 && ` 조치를 마친 도서 ${closed.length}권은 아래에 있습니다.`}
+      </p>
       <ul className="shelf-list">
-        {candidates.map(({ candidateId, book, status }) => (
-          <li key={candidateId} {...focusProps(candidateId === focusId)}>
-            <BookTitle title={book.title} callNumber={book.callNumber} />
-            <div className="shelf-list-meta">
-              <p>
-                등록번호 {book.registrationNo} · {MISSING_STATUS_LABEL[status]}
-              </p>
-              {located.has(candidateId) ? (
-                <button type="button" aria-label={`${book.title} 위치 보기`} onClick={() => onShow?.(candidateId)}>
-                  위치 보기
+        {[...open, ...closed].map(({ candidateId, book, status }) => {
+          const done = CLOSED_STATUSES.has(status)
+          const shows = !done && located.has(candidateId)
+          return (
+            <li key={candidateId}>
+              <BookTitle title={book.title} callNumber={book.callNumber} />
+              <div className="shelf-list-meta">
+                <p>
+                  등록번호 {book.registrationNo} · {MISSING_STATUS_LABEL[status]}
+                  {!done && !shows && ` · ${unestimable.has(candidateId) ? '위치 추정 불가' : pendingText}`}
+                </p>
+                <button
+                  type="button"
+                  aria-label={`${book.title} ${shows ? '위치 보기' : done ? '기록 보기' : '조치하기'}`}
+                  onClick={() => (shows ? onShow?.(candidateId) : onSelect?.(candidateId))}
+                >
+                  {shows ? '위치 보기' : done ? '기록 보기' : '조치하기'}
                 </button>
-              ) : (
-                !CLOSED_STATUSES.has(status) && (
-                  <span>{unestimable.has(candidateId) ? '위치 추정 불가' : pendingText}</span>
-                )
-              )}
-            </div>
-          </li>
-        ))}
+              </div>
+            </li>
+          )
+        })}
       </ul>
     </Sheet>
   )
@@ -343,27 +330,45 @@ export function MissingList({
 
 const OBSERVED_TEXT = { true: '이번 점검에서 관측', false: '이번 점검에서 미관측', null: '관측 여부 확인 불가' }
 
+const DISPOSAL_STATE_TEXT: Record<DisposalState, string> = {
+  pending: '조치 전',
+  selected: '폐기 대상',
+  kept: '유지',
+  unknown: '조치 확인 불가',
+}
+
 export function DisposalList({
   disposal,
-  focusId,
+  onSelect,
   onClose,
 }: {
   disposal: ShelfDisposal
-  /** 강조하고 보이는 곳으로 옮길 도서 ID */
-  focusId?: number
+  /** 도서의 조치 카드를 연다. */
+  onSelect?: (bookId: number) => void
   onClose: () => void
 }) {
-  const title = `${MARKER_LABEL.disposal} ${disposal.assigned.length}권`
+  const waiting = disposal.assigned.filter((book) => book.state === 'pending' || book.state === 'unknown')
+  const title = `${MARKER_LABEL.disposal} ${waiting.length}권`
   return (
     <Sheet label={title} onClose={onClose} head={<h3 className="shelf-list-title">{title}</h3>}>
       <p className="shelf-list-note">현재 서가가 이 서가인 후보입니다.</p>
       <ul className="shelf-list">
-        {disposal.assigned.map((book) => (
-          <li key={book.bookId} {...focusProps(book.bookId === focusId)}>
-            <BookTitle title={book.title} callNumber={book.callNumber} />
-            <p>{OBSERVED_TEXT[`${book.observedHere}`]}</p>
-          </li>
-        ))}
+        {[...waiting, ...disposal.assigned.filter((book) => !waiting.includes(book))].map((book) => {
+          const action = book.state === 'selected' || book.state === 'kept' ? '기록 보기' : '조치하기'
+          return (
+            <li key={book.bookId}>
+              <BookTitle title={book.title} callNumber={book.callNumber} />
+              <div className="shelf-list-meta">
+                <p>
+                  {OBSERVED_TEXT[`${book.observedHere}`]} · {DISPOSAL_STATE_TEXT[book.state]}
+                </p>
+                <button type="button" aria-label={`${book.title} ${action}`} onClick={() => onSelect?.(book.bookId)}>
+                  {action}
+                </button>
+              </div>
+            </li>
+          )
+        })}
       </ul>
     </Sheet>
   )

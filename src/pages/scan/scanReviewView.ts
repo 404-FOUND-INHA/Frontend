@@ -3,47 +3,50 @@ import { ERROR_CODE, isApiError } from '@/api/ApiError'
 import { isForbidden, isOutcomeUnknown } from '@/api/outcome'
 import { isRequestableId } from '@/hooks/scan/queryKeys'
 import type { ScanSessionStatus } from '@/types/scan/api'
-import type { ReviewListResponse, ReviewSummary } from '@/types/scan/review'
+import type { ActionSummary } from '@/types/scan/review'
+import { describeBlocked } from '@/hooks/scan/mutationGuard'
 
-// 회차 상세의 사서 검토 현황과 회차 확정 영역의 표시 규칙(순수 함수와 문구). 화면 컴포넌트에서 분리해 단위 테스트한다.
+// 회차 상세의 1차 사서 조치 현황과 회차 확정 영역의 표시 규칙(순수 함수와 문구). 화면 컴포넌트에서 분리해 단위 테스트한다.
 
-/** 결과를 수신해 검토 대상이 정해진 회차에서만 검토 현황을 보여 주고 조회한다. */
+/** 결과를 수신해 조치 대상이 정해진 회차에서만 조치 현황을 보여 주고 조회한다. */
 export function showsReview(status: ScanSessionStatus): boolean {
   return status === 'REVIEW' || status === 'COMPLETED'
 }
 
-/** useScanReviews 결과 중 판정에 필요한 값만 */
-export interface ReviewQuerySnapshot {
+/** useActionSummary 결과 중 판정에 필요한 값만 */
+export interface ActionQuerySnapshot {
   isPending: boolean
   isError: boolean
   isFetching: boolean
   error: unknown
-  data: ReviewListResponse | undefined
+  data: ActionSummary | undefined
 }
 
-export type ReviewViewState = { busy: boolean } & (
+export type ActionViewState = { busy: boolean } & (
   | { body: 'loading' | 'error' }
-  | { body: 'result'; summary: ReviewSummary; refreshError: boolean }
+  | { body: 'result'; summary: ActionSummary; refreshError: boolean }
 )
 
-export function getReviewViewState(s: ReviewQuerySnapshot): ReviewViewState {
+export function getActionViewState(s: ActionQuerySnapshot): ActionViewState {
   const busy = s.isFetching
   // 회차가 없다는 명시적인 응답은 캐시가 있어도 이전 결과를 보여 주지 않는다. (분석 결과와 같은 정책)
   const sessionMissing =
     s.isError && isApiError(s.error) && s.error.status === 404 && s.error.code === ERROR_CODE.SCAN_SESSION_NOT_FOUND
   if (sessionMissing) return { body: 'error', busy }
   if (!s.data) return { body: s.isPending ? 'loading' : 'error', busy }
-  // 건수는 응답의 summary를 그대로 쓴다. 목록은 한 페이지뿐이라 길이로 계산하지 않는다.
-  return { body: 'result', busy, summary: s.data.summary, refreshError: s.isError }
+  return { body: 'result', busy, summary: s.data, refreshError: s.isError }
 }
 
 /** 진행 막대의 채움 비율(0~100). 대상이 없으면 막대를 그리지 않으므로 호출하지 않는다. */
-export function reviewProgressPercent({ reviewed, totalRequired }: ReviewSummary): number {
-  return totalRequired > 0 ? (reviewed / totalRequired) * 100 : 0
+export function progressPercent(done: number, total: number): number {
+  return total > 0 ? (done / total) * 100 : 0
 }
 
+/** 아직 조치하지 않은 도서 수. 검토 필요와 오배치는 겹치지 않는다. */
+export const remainingActions = ({ review, misplaced }: ActionSummary) => review.remaining + misplaced.remaining
+
 /** 다시 시도. 유효하지 않은 ID는 요청하지 않고, 조회 중에 다시 눌러도 요청이 중복되지 않는다. */
-export function retryScanReviews(
+export function retryActionSummary(
   sessionId: number,
   refetch: (options: { cancelRefetch: boolean }) => Promise<unknown>,
 ): void {
@@ -51,14 +54,17 @@ export function retryScanReviews(
 }
 
 export const FINALIZE_GUIDE = {
-  /** 검토 현황을 아직 모르거나 마지막 조회가 실패한 상태 */
-  unknown: '검토 현황을 확인한 뒤 회차를 확정할 수 있습니다.',
-  remaining: '필수 검토 완료 후 회차를 확정할 수 있습니다.',
-  done: '모든 필수 검토가 완료되었습니다.',
-  empty: '바로 회차를 확정할 수 있습니다.',
-  /** 실제 Backend 연동에서 확정을 보류한 상태. 검토 결과와 상관없이 확정할 수 없다. */
-  onHold: '실제 데이터의 회차 확정은 아직 지원하지 않습니다.',
-} as const
+  /** 조치 현황을 아직 모르거나 마지막 조회가 실패한 상태 */
+  unknown: '조치 현황을 확인한 뒤 회차를 확정할 수 있습니다.',
+  done: '모든 1차 조치가 완료되었습니다.',
+  empty: '조치할 도서가 없어 바로 확정할 수 있습니다.',
+  /** 남은 조치가 없는데 서버가 확정할 수 없다고 한다. */
+  blocked: '지금은 확정할 수 없는 상태입니다. 회차 상태를 확인해 주세요.',
+  remaining: ({ review, misplaced }: ActionSummary) =>
+    `${[review.remaining > 0 && `검토 필요 ${review.remaining}권`, misplaced.remaining > 0 && `오배치 ${misplaced.remaining}권`]
+      .filter(Boolean)
+      .join(', ')}의 조치를 마치면 회차를 확정할 수 있습니다.`,
+}
 
 export interface FinalizeState {
   /** 확정을 시작할 수 있는가 (본문의 확정 버튼과 모달의 확정 버튼이 함께 쓴다) */
@@ -66,23 +72,28 @@ export interface FinalizeState {
   guide: string
 }
 
-/** 확정 조건: 보류 아님, REVIEW 회차, 성공한 최신 검토 조회, 미처리 0건, 진행 중인 확정 요청 없음. 분석 조회는 보지 않는다. */
+/**
+ * 확정 가능 여부는 서버의 finalizable을 따른다. 여기서는 그 값이 최신인지(성공한 조회, 갱신 중 아님)와 REVIEW 회차인지,
+ * 진행 중인 확정 요청이 없는지만 확인한다.
+ */
 export function getFinalizeState(input: {
   status: ScanSessionStatus
-  review: ReviewViewState
+  actions: ActionViewState
   /** 이 회차의 확정 요청이 진행 중인가 */
   submitting: boolean
-  /** 확정 자체를 보류한 상태인가 (api/scanSessions.ts의 isFinalizeOnHold) */
-  onHold?: boolean
 }): FinalizeState {
-  const { status, review, submitting, onHold } = input
-  if (onHold) return { enabled: false, guide: FINALIZE_GUIDE.onHold }
-  if (review.body !== 'result' || review.refreshError) return { enabled: false, guide: FINALIZE_GUIDE.unknown }
+  const { status, actions, submitting } = input
+  if (actions.body !== 'result' || actions.refreshError) return { enabled: false, guide: FINALIZE_GUIDE.unknown }
 
-  const { totalRequired, remaining } = review.summary
-  const guide =
-    remaining > 0 ? FINALIZE_GUIDE.remaining : totalRequired === 0 ? FINALIZE_GUIDE.empty : FINALIZE_GUIDE.done
-  return { enabled: status === 'REVIEW' && !review.busy && !submitting && remaining === 0, guide }
+  const { summary } = actions
+  const guide = summary.finalizable
+    ? summary.review.total + summary.misplaced.total === 0
+      ? FINALIZE_GUIDE.empty
+      : FINALIZE_GUIDE.done
+    : remainingActions(summary) > 0
+      ? FINALIZE_GUIDE.remaining(summary)
+      : FINALIZE_GUIDE.blocked
+  return { enabled: status === 'REVIEW' && !actions.busy && !submitting && summary.finalizable, guide }
 }
 
 /**
@@ -131,7 +142,8 @@ export function handleDialogClose(
 
 export const FINALIZE_ERROR_TEXT = {
   offline: '네트워크 연결을 확인한 후 다시 시도해 주세요.',
-  incomplete: '검토가 끝나지 않은 항목이 있어 확정할 수 없습니다.',
+  incomplete: '검토가 끝나지 않은 도서가 있어 확정할 수 없습니다.',
+  misplacementIncomplete: '정상 배치 서가로 이동 완료되지 않은 오배치 도서가 있어 확정할 수 없습니다.',
   notFinalizable: '이미 확정되었거나 확정할 수 없는 상태의 회차입니다.',
   notFound: '장서점검 회차를 찾을 수 없습니다.',
   generic: '회차를 확정하지 못했습니다. 잠시 후 다시 시도해 주세요.',
@@ -141,10 +153,13 @@ export const FINALIZE_ERROR_TEXT = {
 
 /** 확정 실패 안내. Backend 메시지 원문은 쓰지 않는다. */
 export function describeFinalizeError(error: unknown): string {
+  const blocked = describeBlocked(error)
+  if (blocked) return blocked
   if (isOutcomeUnknown(error)) return FINALIZE_ERROR_TEXT.unknown
   if (isForbidden(error)) return FINALIZE_ERROR_TEXT.forbidden
   const code = isApiError(error) ? error.code : undefined
   if (code === ERROR_CODE.SCAN_REVIEW_INCOMPLETE) return FINALIZE_ERROR_TEXT.incomplete
+  if (code === ERROR_CODE.SCAN_MISPLACEMENT_INCOMPLETE) return FINALIZE_ERROR_TEXT.misplacementIncomplete
   if (code === ERROR_CODE.SCAN_SESSION_NOT_FINALIZABLE) return FINALIZE_ERROR_TEXT.notFinalizable
   if (code === ERROR_CODE.SCAN_SESSION_NOT_FOUND) return FINALIZE_ERROR_TEXT.notFound
   return FINALIZE_ERROR_TEXT.generic

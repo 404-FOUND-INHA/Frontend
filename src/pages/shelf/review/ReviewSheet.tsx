@@ -21,6 +21,8 @@ import { ReviewAccessNotice, ReviewRecord } from './ReviewParts'
 import {
   OUTCOME_UNKNOWN_TEXT,
   PENDING_LOCATION_TEXT,
+  PREVIEW_TEXT,
+  previewJudgement,
   REVIEW_CHANGED_TEXT,
   reviewErrorText,
   specialStates,
@@ -68,6 +70,9 @@ interface ReviewSheetProps extends StepProps {
  * 이전에 식별 불가·제외로 남긴 기록은 도서를 골라 확정하거나 취소할 수 있다. 저장은 덮어쓰기라 기존 도서와 메모를
  * 채워 두고, 보내기 직전에 서버의 검토 기록이 시작할 때와 같은지 확인한다. 식별 확정을 누르기 전에는 아무것도
  * 저장하지 않는다.
+ *
+ * 도서를 고르면 정상 배치 서가로 예상 판정을 보여 준다. 최종 판정은 저장 응답이며, 오배치면 같은 시트가 오배치
+ * 조치(MisplacedSheet)로 이어진다. 식별을 저장하는 것만으로 이동 조치를 하지 않는다.
  */
 export default function ReviewSheet({
   sessionId,
@@ -97,7 +102,6 @@ export default function ReviewSheet({
   const [text, setText] = useState('')
   const [keyword, setKeyword] = useState('')
   const book = useBook(bookId ?? Number.NaN)
-
   const pending = save.isPending || remove.isPending
   const succeeded = save.isSuccess || remove.isSuccess
   const unknown = save.outcomeUnknown || remove.outcomeUnknown
@@ -123,6 +127,9 @@ export default function ReviewSheet({
   const dirty =
     baseReview === null || bookId !== (baseReview.finalBook?.bookId ?? null) || comment !== baseReview.comment
   const bookChosen = !picking && bookId !== null && bookReady && (states.length === 0 || confirmed)
+  // 저장하기 전의 예상 판정. 최종 판정은 검토 저장의 응답이다.
+  const selectedBook = !picking && bookId !== null && bookReady ? book.data : undefined
+  const preview = selectedBook ? previewJudgement(selectedBook, shelfId) : null
 
   const queryClient = useQueryClient()
   const reviewsFetching = useIsFetching({ queryKey: scanKeys.sessionReviews(sessionId) }) > 0
@@ -161,6 +168,13 @@ export default function ReviewSheet({
   }
 
   const review = currentReview ?? baseReview
+
+  const badge: ReviewSheetProps['status'] =
+    showForm && !cancelling && preview
+      ? preview === 'MISPLACED'
+        ? { text: '오배치', tone: 'misplaced' }
+        : { text: '정상', tone: 'normal' }
+      : status
 
   if (unknown) {
     return (
@@ -273,7 +287,7 @@ export default function ReviewSheet({
   )
 
   return (
-    <ActionSheet status={status} notice={notice} onClose={onClose} footer={footer} {...step}>
+    <ActionSheet status={badge} notice={notice} onClose={onClose} footer={footer} {...step}>
       {onBackToMisplaced && (
         <button type="button" className="scan-detail-btn action-sub" disabled={pending} onClick={onBackToMisplaced}>
           ← 오배치 조치로 돌아가기
@@ -329,6 +343,7 @@ export default function ReviewSheet({
                     rows={[
                       { label: '등록번호', value: book.data.registrationNo },
                       { label: '저자', value: book.data.author ?? '정보 없음' },
+                      { label: '발견 서가', value: `${shelfCode} 서가` },
                       {
                         label: '정상 배치 서가',
                         value: book.data.expectedShelf ? `${book.data.expectedShelf.shelfCode} 서가` : '미지정',
@@ -369,6 +384,11 @@ export default function ReviewSheet({
                 </div>
               )}
             </section>
+          )}
+          {selectedBook && (
+            <p className="review-hint" role="status">
+              {PREVIEW_TEXT[preview ?? 'unknown']}
+            </p>
           )}
           <MemoField value={memo} disabled={pending} onChange={setMemo} />
           <p className="review-hint">{PENDING_LOCATION_TEXT}</p>

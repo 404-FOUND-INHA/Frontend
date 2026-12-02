@@ -6,8 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, ERROR_CODE } from '@/api/ApiError'
 import { scanKeys } from '@/hooks/scan/queryKeys'
 import { disposalCandidatesInfiniteQueryOptions } from '@/hooks/scan/useDisposalCandidates'
+import { evaluationStatusQueryOptions } from '@/hooks/scan/useEvaluationStatus'
 import { missingCandidatesInfiniteQueryOptions } from '@/hooks/scan/useMissingCandidates'
-import { scanReviewsQueryOptions } from '@/hooks/scan/useScanReviews'
+import { actionSummaryQueryOptions } from '@/hooks/scan/useActionSummary'
 import { scanSessionQueryOptions } from '@/hooks/scan/useScanSession'
 import { loadMoreScanSessions } from '@/hooks/scan/useScanSessions'
 import { getScanStore, resetScanStore } from '@/mocks/scan/store'
@@ -16,6 +17,8 @@ import { DisposalCandidateItem, MissingCandidateItem } from './CandidateItems'
 import CandidateSheet from './CandidateSheet'
 import ScanDetailPage from './ScanDetailPage'
 import { getResultViewState, getSheetFooterState } from './scanResultsView'
+import { finalizableSeed, relocateAll } from '@/test/relocate'
+import { createSeedData } from '@/mocks/scan/seed'
 
 // 실제 상세 화면을 정적 마크업으로 렌더링해, 후보 조회 상태에 따른 화면을 확인한다.
 // 정적 렌더링은 요청을 보내지 않으므로 필요한 상태는 캐시에 먼저 만든다. 시트 열기·닫기는 브라우저에서 확인한다.
@@ -23,7 +26,7 @@ import { getResultViewState, getSheetFooterState } from './scanResultsView'
 let client: QueryClient
 
 beforeEach(() => {
-  resetScanStore({ now: () => Date.parse('2026-11-26T03:00:00Z') })
+  resetScanStore({ now: () => Date.parse('2026-11-26T03:00:00Z'), data: finalizableSeed(createSeedData()) })
   client = new QueryClient({
     defaultOptions: { queries: { retry: false, retryOnMount: false, refetchOnMount: false, staleTime: 60_000 } },
   })
@@ -51,7 +54,11 @@ const renderPage = (id: number) =>
 
 const loadSession = (id: number) => client.fetchQuery(scanSessionQueryOptions(id))
 const loadMissing = (id: number) => client.fetchInfiniteQuery(missingCandidatesInfiniteQueryOptions(id))
-const loadDisposal = (id: number) => client.fetchInfiniteQuery(disposalCandidatesInfiniteQueryOptions(id))
+const loadDisposal = async (id: number) => {
+  // 가치평가 상태도 함께 받아 둔다. 상태를 모르면 결과가 없다고 단정하지 않는다.
+  await client.fetchQuery(evaluationStatusQueryOptions(id))
+  return client.fetchInfiniteQuery(disposalCandidatesInfiniteQueryOptions(id))
+}
 async function load(id: number) {
   await loadSession(id)
   await Promise.all([loadMissing(id), loadDisposal(id)])
@@ -82,7 +89,7 @@ const sessionMissing = new ApiError(404, { code: ERROR_CODE.SCAN_SESSION_NOT_FOU
 describe('회차 상태별 결과 영역', () => {
   it.each([1, 2])('확정 전 회차 %i: 결과 영역이 없고 후보를 조회하지 않는다', async (id) => {
     await loadSession(id)
-    if (id === 2) await client.fetchQuery(scanReviewsQueryOptions(id))
+    if (id === 2) await client.fetchQuery(actionSummaryQueryOptions(id))
     const reads = [vi.spyOn(getScanStore(), 'getMissingCandidates'), vi.spyOn(getScanStore(), 'getDisposalCandidates')]
     const html = renderPage(id)
 
@@ -96,11 +103,11 @@ describe('회차 상태별 결과 영역', () => {
 
   it('완료 회차: 분석, 검토 현황, 최종 결과, 가치평가, 배치도 버튼 순서다', async () => {
     await load(5)
-    await client.fetchQuery(scanReviewsQueryOptions(5))
+    await client.fetchQuery(actionSummaryQueryOptions(5))
     const html = renderPage(5)
     const positions = [
       '자동 분석 결과',
-      '이상 도서 검토 현황',
+      '1차 조치 현황',
       '최종 점검 결과',
       '도서 가치평가 결과',
       '서가 배치도 보러가기',
@@ -226,11 +233,13 @@ describe('결과 카드', () => {
   })
 
   it('확정한 직후의 화면은 새 후보 건수를 보여 준다', async () => {
+    relocateAll(getScanStore(), 3)
     getScanStore().finalizeSession(3)
     await load(3)
 
     expect(textOf(missingOf(renderPage(3)))).toContain('소재불명 후보 21 권')
-    expect(textOf(disposalOf(renderPage(3)))).toContain('가치평가 결과가 없습니다.')
+    // 확정과 함께 가치평가가 시작되므로 결과가 없다고 단정하지 않는다.
+    expect(textOf(disposalOf(renderPage(3)))).toContain('가치평가 결과가 아직 없습니다. 가치평가가 진행 중입니다.')
   })
 })
 
