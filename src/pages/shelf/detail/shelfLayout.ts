@@ -1,8 +1,8 @@
 import type { ObservationItem } from '@/types/scan/analysis'
 
 // 3단 서가의 도서 배치(순수 함수). 길이의 단위는 기본 배율의 화면 px이고 서가 안쪽 왼쪽 끝이 0이다.
-// 폭과 간격은 책을 구분하고 고르기 위한 화면 값으로, 실제 크기나 위치를 뜻하지 않는다. 가로 위치는 인식 순서로만
-// 정하며 xPositionCm은 쓰지 않는다. 책이 많으면 줄이지 않고 서가를 가로로 늘린다.
+// 폭과 간격은 책을 구분하고 고르기 위한 화면 값이다. 가로 위치는 이동 조치를 반영한 순서로 정한다.
+// 책이 많으면 줄이지 않고 서가를 가로로 늘린다.
 // 선반 단수 정보가 없어 가운데 단에만 관측 도서를 놓는다. 가운데라는 자리는 실제로 발견한 단이 아니며,
 // 위·아래 단은 장식이라 도서 식별자가 없다. 책의 높이와 색 번호도 관측 값이 아니라 모양을 위한 값이다.
 
@@ -60,6 +60,7 @@ export interface ShelfScene {
 
 export type LayoutObservation = Pick<ObservationItem, 'observationId' | 'detectedOrder'> & {
   matchedBook: { bookWidthCm: number | null } | null
+  displayOrder?: number
 }
 
 /** 화면에 그리는 책의 폭. 두께를 모르면 기본 두께로 정한다. */
@@ -76,7 +77,7 @@ const looksOf = (seed: number) => ({
 })
 
 /**
- * 관측 도서 전부를 한 단에 놓는다. 순서는 detectedOrder, 같으면 관측 ID다.
+ * 관측 도서 전부를 한 단에 놓는다. 표시 순서를 지정하지 않으면 촬영 순서를 따른다.
  * 예상 위치는 관측 도서의 순서를 바꾸지 않고 그 사이에 자리를 만든다.
  */
 export function placeObservations(
@@ -84,7 +85,8 @@ export function placeObservations(
   inserts: readonly ExpectedInsert[] = [],
 ): { books: ObservedSlot[]; expected: ExpectedSlot[]; width: number } {
   const sorted = [...observations].sort(
-    (a, b) => a.detectedOrder - b.detectedOrder || a.observationId - b.observationId,
+    (a, b) =>
+      (a.displayOrder ?? a.detectedOrder) - (b.displayOrder ?? b.detectedOrder) || a.observationId - b.observationId,
   )
   const books: ObservedSlot[] = []
   const expected: ExpectedSlot[] = []

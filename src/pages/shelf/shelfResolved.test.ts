@@ -15,6 +15,7 @@ import { getScanStore, resetScanStore } from '@/mocks/scan/store'
 import BookActions from './actions/BookActions'
 import { useActionSheet } from './actions/useActionSheet'
 import type { ShelfBook, ShelfDetailModel } from './detail/shelfDetailModel'
+import { browseOrder } from './detail/shelfLayout'
 import { useShelfDetail } from './detail/useShelfDetail'
 import { buildShelfMapModel, type ShelfMapModel } from './shelfMapModel'
 import { useShelfRoundData } from './useShelfRoundData'
@@ -70,6 +71,7 @@ async function view(sessionId: number, code: string) {
     counts: detail.entry.counts!,
     markers: detail.entry.markers,
     books,
+    displayIds: browseOrder(detail.scene).filter((item) => item.kind === 'book').map((item) => item.id),
     book: (observationId: number) => books.find((b) => b.observationId === observationId)!,
   }
 }
@@ -98,6 +100,60 @@ function sheetActive(book: ShelfBook) {
 }
 
 describe('자동 판정 오배치의 이동 완료', () => {
+  function seedShelfOrder(rows: { call: string; copy?: string; misplaced?: boolean; title?: string }[]) {
+    const data = createSeedData()
+    const shelf = data.shelves.find((s) => s.shelfCode === 'E-01')!
+    const sessionId = 900
+    data.sessions.push({ ...data.sessions.find((s) => s.id === 2)!, id: sessionId, zone: shelf.zone })
+    data.sessionShelves.push({ sessionId, shelfId: shelf.id, scanStatus: 'RESULT_RECEIVED' })
+    const ids = rows.map(({ call, copy, misplaced, title }, i) => {
+      const id = 100_000 + i
+      data.books.push({
+        ...data.books[0], id, registrationNo: String(id), title: title ?? call, callNumber: call,
+        copyNumber: copy ?? null, expectedShelfId: shelf.id, currentShelfId: shelf.id,
+      })
+      data.observations.push({
+        ...data.observations[0], id, sessionId, shelfId: shelf.id, detectedOrder: i + 1, bookId: id,
+        analysisStatus: misplaced ? 'MISPLACED' : 'NORMAL', statusReason: null,
+      })
+      return id
+    })
+    resetScanStore({ data })
+    return { sessionId, ids, read: () => view(sessionId, shelf.shelfCode) }
+  }
+
+  it('E-01에서 세 번째로 촬영된 Applied C++를 정상 처리하면 23번째로 이동하고 다시 조회해도 유지된다', async () => {
+    const rows = Array.from({ length: 22 }, (_, i) => ({ call: `005.133 문${40 + i}파` }))
+    const { sessionId, ids, read } = seedShelfOrder([
+      ...rows.slice(0, 2), { call: '055.133 문77어', title: 'Applied C++', misplaced: true }, ...rows.slice(2),
+    ])
+    const applied = ids[2]
+    expect((await read()).displayIds).toEqual(ids)
+    relocate(sessionId, applied)
+    const expected = [...ids.filter((id) => id !== applied), applied]
+    const after = await read()
+    expect(after.displayIds).toEqual(expected)
+    expect(after.books.map((b) => b.observationId)).toEqual(expected)
+    expect(after.book(applied)).toMatchObject({ status: 'NORMAL', observation: { detectedOrder: 3 } })
+    expect((await read()).displayIds).toEqual(expected)
+  })
+
+  it('여러 권을 하나씩 처리하면 처리한 복본만 옮기고 미조치 도서의 상대 순서를 지킨다', async () => {
+    const call = '005.133 목66파'
+    const { sessionId, ids, read } = seedShelfOrder([
+      { call, copy: 'c.10', misplaced: true }, { call }, { call: '099 미조치', misplaced: true },
+      { call, copy: 'c.3' }, { call: `${call} C.02`, misplaced: true },
+    ])
+    const [ten, first, pending, three, two] = ids
+    relocate(sessionId, ten)
+    expect((await read()).displayIds).toEqual([first, pending, three, ten, two])
+    relocate(sessionId, two)
+    const after = await read()
+    expect(after.displayIds.filter((id) => id !== pending)).toEqual([first, two, three, ten])
+    expect(after.displayIds.filter((id) => id !== two && id !== ten)).toEqual([first, pending, three])
+    expect(after.book(pending).status).toBe('MISPLACED')
+  })
+
   it('그 도서만 정상 색으로 바꾸고 미조치 건수에서 빼며, 카드에 조치 기록을 보여 준다', async () => {
     const before = await view(2, 'B-01')
     const [first, second] = before.books.filter((b) => b.status === 'MISPLACED')
