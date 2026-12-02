@@ -30,6 +30,7 @@ export interface ScanRoomResponse {
   zone: string
   floorNo: number | null
   shelfCount: number
+  captureShelfCode?: string | null
   hasOpenSession: boolean
 }
 

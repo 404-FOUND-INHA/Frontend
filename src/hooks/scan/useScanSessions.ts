@@ -5,6 +5,9 @@ import {
 } from '@tanstack/react-query'
 import { getScanSessions } from '@/api/scanSessions'
 import type { PageResponse, ScanSessionStatus } from '@/types/scan/api'
+import { apiMode } from '@/config/env'
+import { isRejected } from '@/api/outcome'
+import { SESSION_POLL_INTERVAL } from './useScanSession'
 import { scanKeys } from './queryKeys'
 
 export const SCAN_SESSIONS_PAGE_SIZE = 20
@@ -25,6 +28,11 @@ export const scanSessionsInfiniteQueryOptions = (
     // 요청도 확정된 키에서 조회 조건을 읽는다. 원본 배열을 다시 읽지 않으므로 키와 요청 조건이 어긋날 수 없다.
     queryFn: ({ queryKey: [, , , filter], pageParam }) =>
       getScanSessions({ status: filter.status, page: pageParam, size: filter.size }),
+    staleTime: apiMode() === 'http' ? 0 : undefined,
+    refetchInterval: (query) => {
+      const waiting = query.state.data?.pages.some((page) => page.content.some((s) => s.status === 'IN_PROGRESS'))
+      return waiting && apiMode() === 'http' && !isRejected(query.state.error) ? SESSION_POLL_INTERVAL : false
+    },
     initialPageParam: 0,
     getNextPageParam: getNextScanSessionsPage,
   })

@@ -702,19 +702,23 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
       const rooms = new Map<string, MapRoom>()
       function add(zone: string, floorNo: number | null, id: number | null) {
         const key = JSON.stringify([zone, floorNo])
-        if (!rooms.has(key)) rooms.set(key, { id, zone, floorNo, latestSessionId: null })
+        if (!rooms.has(key)) rooms.set(key, { id, zone, floorNo, latestSessionId: null, shelfSessions: {} })
         return rooms.get(key)!
       }
       for (const f of floors) add(f.zone, f.floorNo, f.id)
       const byShelf = new Map(data.shelves.filter((s) => s.zone?.trim()).map((s) => [s.id, add(s.zone!, s.floorNo, null)]))
-      const sessions = new Map(data.sessions.filter((s) => s.status === 'COMPLETED').map((s) => [s.id, s]))
-      const compare = (a: number | null, b: number | null) =>
-        (sessions.get(b ?? -1)?.finalizedAt ?? '').localeCompare(sessions.get(a ?? -1)?.finalizedAt ?? '') || (b ?? -1) - (a ?? -1)
-      for (const { shelfId, sessionId } of data.sessionShelves) {
+      const sessions = new Map(data.sessions.map((s) => [s.id, s]))
+      const date = (id: number | null) => {
+        const session = sessions.get(id ?? -1)
+        return session?.finalizedAt ?? session?.startedAt ?? session?.createdAt ?? ''
+      }
+      const compare = (a: number | null, b: number | null) => date(b).localeCompare(date(a)) || (b ?? -1) - (a ?? -1)
+      for (const { shelfId, sessionId, scanStatus } of data.sessionShelves) {
         const room = byShelf.get(shelfId)
-        if (room && sessions.get(sessionId)?.zone === room.zone && compare(sessionId, room.latestSessionId) < 0) {
-          room.latestSessionId = sessionId
-        }
+        if (!room || scanStatus !== 'RESULT_RECEIVED' || sessions.get(sessionId)?.zone !== room.zone) continue
+        const byShelfId = room.shelfSessions!
+        if (compare(sessionId, byShelfId[shelfId] ?? null) < 0) byShelfId[shelfId] = sessionId
+        if (compare(sessionId, room.latestSessionId) < 0) room.latestSessionId = sessionId
       }
       return [...rooms.values()].sort((a, b) => compare(a.latestSessionId, b.latestSessionId) ||
         a.zone.localeCompare(b.zone, 'ko') || (a.floorNo ?? Infinity) - (b.floorNo ?? Infinity))

@@ -10,13 +10,12 @@ import { useScanPermission } from '@/hooks/scan/useScanPermission'
 import { useShelf } from '@/hooks/scan/useShelf'
 import { parseSessionId } from '@/pages/scan/scanDetailView'
 import RoomSelect from './RoomSelect'
-import { toDisplayDate } from '@/pages/scan/scanListView'
 import ShelfMapView, { ShelfMapActions, ShelfMapToolbar, type MapBasis, type MapProblem } from './ShelfMapView'
-import { BASIS_DATE_TEXT } from './shelfMapText'
+import { BASIS_DATE_TEXT, latestInspectionText } from './shelfMapText'
 import { roomParams, shelfPaths } from './shelfPaths'
 import './shelfMap.css'
 
-/** 서가 탭의 배치도. 선택한 자료실의 최근 확정 회차를 기준으로 한다. */
+/** 서가 탭의 배치도. 선택한 서가 또는 자료실에서 결과를 받은 최근 회차를 표시한다. */
 export default function ShelfMapPage() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [params, setParams] = useSearchParams()
@@ -34,8 +33,12 @@ export default function ShelfMapPage() {
   const defaultRoom = zoneParam && rooms.isFetching ? undefined : rooms.data?.[0]
   const room = targetId === null ? requested ?? defaultRoom : targetRoom
   const registered = options.find((r) => r.zone === room?.zone && r.floorNo === room.floorNo)
-  const latest = useScanSession(registered?.latestSessionId ?? Number.NaN)
   const selection = room && roomParams(room).toString()
+  const selectionKey = `${selection}:${targetId ?? ''}:${targetId === null ? '' : location.key}`
+  const [choice, setChoice] = useState<{ key: string; shelfId: number | null }>()
+  const selectedId = choice?.key === selectionKey ? choice.shelfId : targetId
+  const latestId = (selectedId === null ? null : registered?.shelfSessions?.[selectedId]) ?? registered?.latestSessionId
+  const latest = useScanSession(latestId ?? Number.NaN)
   useEffect(() => {
     if (targetId === null && (!zoneParam || requested) && selection && selection !== params.toString()) {
       setParams(selection, { replace: true })
@@ -44,7 +47,7 @@ export default function ShelfMapPage() {
 
   const basis: MapBasis = latest.data ? { status: 'ready', session: latest.data }
     : latest.isError || (rooms.isError && !rooms.data) ? { status: 'error' }
-    : rooms.isPending || registered?.latestSessionId != null ? { status: 'loading' } : { status: 'none' }
+    : rooms.isPending || latestId != null ? { status: 'loading' } : { status: 'none' }
 
   const problems: MapProblem[] = []
   if (latest.isError) {
@@ -85,13 +88,13 @@ export default function ShelfMapPage() {
               }
               dateText={
                 basis.status === 'ready'
-                  ? `최근 점검: ${toDisplayDate(basis.session.finalizedAt) ?? '날짜 없음'}`
+                  ? latestInspectionText(basis.session)
                   : BASIS_DATE_TEXT[basis.status]
               }
             />
             <ShelfMapView
-              key={`${selection}:${targetId === null ? '' : location.key}:${basis.status === 'ready' ? basis.session.id : ''}`}
-              initialShelfId={targetId}
+              key={selectionKey}
+              selection={{ id: selectedId, onSelect: (shelfId) => setChoice({ key: selectionKey, shelfId }) }}
               floorNo={room.floorNo}
               zone={room.zone}
               basis={basis}
