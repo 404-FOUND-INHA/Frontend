@@ -21,16 +21,16 @@ import './disposalEvidence.css'
 const toId = (value: string | undefined) => (value && /^\d+$/.test(value) ? Number(value) : Number.NaN)
 
 /** 폐기 후보 세부 근거: 종합 점수와 평가 지표별 점수·반영 비중·평가 근거. 서가 상세의 "세부 근거"에서 들어온다. */
-export default function DisposalEvidencePage() {
-  const back = useBack('/shelf')
+export default function DisposalEvidencePage({ catalog = false }: { catalog?: boolean }) {
   const params = useParams()
   const sessionId = toId(params.sessionId)
   const bookId = toId(params.bookId)
+  const back = useBack(catalog ? (Number.isFinite(bookId) ? `/books/${bookId}` : '/books') : '/shelf')
   const evaluation = useBookEvaluation(sessionId, bookId)
   const settings = useEvaluationSettings()
 
   return (
-    <Page title="폐기 후보 세부 근거" onBack={back}>
+    <Page title={catalog ? '가치평가 상세' : '폐기 후보 세부 근거'} onBack={back}>
       <div className="ev">
         {evaluation.data ? (
           <Evidence detail={evaluation.data} threshold={thresholdOf(evaluation.data.composite, settings.data)} />

@@ -2,6 +2,7 @@ import { mutationOptions, queryOptions, useMutation, useQuery, useQueryClient, t
 import { ApiError, ERROR_CODE, isApiError } from '@/api/ApiError'
 import { findDisposalDecision, getBookEvaluation, saveDisposalDecision } from '@/api/disposalDecisions'
 import { isRejected } from '@/api/outcome'
+import { bookKeys } from '@/hooks/book/queryKeys'
 import { recheckPermissionIfForbidden } from '@/hooks/scan/changeOnce'
 import { invalidateEvaluationStatus } from '@/hooks/scan/invalidate'
 import { assertAuthSession, assertCanChangeScan, changeNetworkMode, sendCheckFor } from '@/hooks/scan/mutationGuard'
@@ -88,6 +89,7 @@ export const saveDisposalDecisionMutationOptions = (queryClient: QueryClient) =>
         .invalidateQueries({ queryKey: disposalKeys.allDecisions(), predicate: (query) => query.queryKey[2] !== 'of' })
         .catch(() => {})
       void queryClient.invalidateQueries({ queryKey: ['home'] })
+      void queryClient.invalidateQueries({ queryKey: bookKeys.catalog() })
     },
     // 저장됐을 수 있거나 서버의 값이 달라졌으면 조치를 다시 받는다.
     onError: (error, { sessionId }) => {

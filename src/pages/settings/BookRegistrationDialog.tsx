@@ -19,7 +19,7 @@ function registrationError(error: unknown) {
   return error instanceof Error ? error.message : '도서 등록에 실패했습니다.'
 }
 
-export default function BookRegistrationDialog({ onClose }: { onClose: () => void }) {
+export default function BookRegistrationDialog({ onClose, initialShelfCode }: { onClose: () => void; initialShelfCode?: string }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const submitting = useRef(false)
   const [mode, setMode] = useState<'single' | 'csv'>('single')
@@ -87,7 +87,8 @@ export default function BookRegistrationDialog({ onClose }: { onClose: () => voi
             </label>
           ))}
           <label>배치 서가<small>선택</small>
-            <select name="shelfCode" defaultValue=""><option value="">서가 미지정</option>
+            <select key={shelves.data ? 'ready' : 'loading'} name="shelfCode" defaultValue={initialShelfCode ?? ''}>
+              <option value="">서가 미지정</option>
               {shelves.data?.map((shelf) => (
                 <option key={shelf.id} value={shelf.shelfCode}>
                   {[shelf.zone, shelf.floorNo != null && `${shelf.floorNo}층`, shelf.shelfCode].filter(Boolean).join(' · ')}

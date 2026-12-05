@@ -1,13 +1,13 @@
 import type { ReactElement } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { ClipboardCheckIcon, DocumentListIcon, HomeIcon, SettingsIcon } from '@/components/common/icons'
+import { ClipboardCheckIcon, DocumentListIcon, HomeIcon, ShelfIcon } from '@/components/common/icons'
 import { NAV_ITEMS, getActiveNavKey, type NavKey } from './navigation'
 
 const ICONS: Record<NavKey, ReactElement> = {
   home: <HomeIcon />,
   scan: <ClipboardCheckIcon />,
-  shelf: <DocumentListIcon />,
-  settings: <SettingsIcon />,
+  shelf: <ShelfIcon />,
+  books: <DocumentListIcon />,
 }
 
 /** 하단 고정 탭. 활성 탭은 경로로 정하고, 아직 연결되지 않은 탭은 이동·포커스되지 않는 disabled 버튼이다. */

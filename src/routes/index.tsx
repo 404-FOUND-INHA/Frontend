@@ -7,6 +7,8 @@ import ScanCreatePage from '@/pages/scan/ScanCreatePage'
 import ScanDetailPage from '@/pages/scan/ScanDetailPage'
 import ScanListPage from '@/pages/scan/ScanListPage'
 import SettingsPage from '@/pages/settings/SettingsPage'
+import CatalogPage from '@/pages/books/CatalogPage'
+import BooksDashboard from '@/pages/books/BooksDashboard'
 import MyPage from '@/pages/me/MyPage'
 import LibrarianRequestsPage from '@/pages/me/LibrarianRequestsPage'
 import SessionShelfDetailPage from '@/pages/shelf/SessionShelfDetailPage'
@@ -49,7 +51,12 @@ export const router = createBrowserRouter([
       { path: 'shelf/books/:bookId', element: <BookDetailPage /> },
       { path: 'shelf/evidence/:sessionId/:bookId', element: <DisposalEvidencePage /> },
       { path: 'shelf/:shelfId', element: <ShelfDetailPage /> },
-      { path: 'settings', element: <SettingsPage /> },
+      { path: 'books', element: <BooksDashboard /> },
+      { path: 'books/list', element: <CatalogPage /> },
+      { path: 'books/settings', element: <SettingsPage /> },
+      { path: 'books/:bookId', element: <BookDetailPage catalog /> },
+      { path: 'books/:bookId/evaluation/:sessionId', element: <DisposalEvidencePage catalog /> },
+      { path: 'settings', loader: () => redirect('/books/settings') },
       { path: 'me', element: <MyPage /> },
       { path: 'me/librarian-requests', element: <LibrarianRequestsPage /> },
       { path: '*', element: <NotFoundPage /> },

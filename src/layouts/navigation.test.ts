@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { NAV_ITEMS, getActiveNavKey } from './navigation'
 
 describe('NAV_ITEMS', () => {
-  it('홈, 점검, 서가, 설정 순서다', () => {
-    expect(NAV_ITEMS.map((item) => item.label)).toEqual(['홈', '점검', '서가', '설정'])
+  it('홈, 점검, 서가, 도서 관리 순서다', () => {
+    expect(NAV_ITEMS.map((item) => item.label)).toEqual(['홈', '점검', '서가', '도서 관리'])
   })
 
   it('모든 탭에 이동 경로가 있다', () => {
@@ -11,7 +11,7 @@ describe('NAV_ITEMS', () => {
       ['home', '/'],
       ['scan', '/scan'],
       ['shelf', '/shelf'],
-      ['settings', '/settings'],
+      ['books', '/books'],
     ])
   })
 })
@@ -46,8 +46,8 @@ describe('getActiveNavKey', () => {
     expect(getActiveNavKey('/scan/3/shelf-map')).toBe('scan')
   })
 
-  it.each(['/settings', '/settings/'])('설정 탭은 %s 에서 활성이다', (pathname) => {
-    expect(getActiveNavKey(pathname)).toBe('settings')
+  it.each(['/books', '/books/1', '/books/settings', '/settings', '/settings/'])('도서 관리 탭은 %s 에서 활성이다', (pathname) => {
+    expect(getActiveNavKey(pathname)).toBe('books')
   })
 
   it.each(['/없는경로', '/login', '/shelves', '/settings-old', ''])(

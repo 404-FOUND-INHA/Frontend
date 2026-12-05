@@ -5,7 +5,6 @@ import {
   CheckIcon,
   EqualsIcon,
   LockIcon,
-  PlusIcon,
   RotateCcwIcon,
   TrendingDownIcon,
   TrendingUpIcon,
@@ -17,7 +16,7 @@ import { useUpdateEvaluationSettings } from '@/hooks/evaluation/useUpdateEvaluat
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { CRITERION_TYPES, type CriterionType, type EvaluationSettingsResponse } from '@/types/evaluation/settings'
 import SettingsSaveDialog from './SettingsSaveDialog'
-import BookRegistrationDialog from './BookRegistrationDialog'
+import { useBack } from '@/pages/me/useBack'
 import {
   BOOK_CATEGORIES,
   CRITERION_LABEL,
@@ -45,8 +44,9 @@ import './settings.css'
 const fill = (value: number): CSSProperties => ({ '--fill': `${value}%` }) as CSSProperties
 
 function SettingsFrame({ footer, children }: { footer?: ReactNode; children: ReactNode }) {
+  const back = useBack('/books')
   return (
-    <Page title="설정" tone="gray" footer={footer}>
+    <Page title="평가 설정" tone="gray" onBack={back} footer={footer}>
       {children}
     </Page>
   )
@@ -115,7 +115,6 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
   /** 편집 중인 분류. null 이면 전체 공통 */
   const [category, setCategory] = useState<CategoryCode | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
-  const [registerOpen, setRegisterOpen] = useState(false)
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
   const mutation = useUpdateEvaluationSettings()
   // 근로생은 기준을 볼 수만 있다(저장은 사서 전용). 역할을 모르면(조회 중·실패) 편집을 막지 않고 저장 시 Backend가 판단한다.
@@ -363,15 +362,6 @@ function SettingsEditor({ settings }: { settings: EvaluationSettingsResponse }) 
           retrying={previewQuery.isFetching}
           onRetry={() => void previewQuery.refetch()}
         />
-
-        {role === 'LIBRARIAN' && (
-          <>
-            <button type="button" className="st-btn st-btn--ghost" onClick={() => setRegisterOpen(true)}>
-              <PlusIcon size={18} />새 도서 추가
-            </button>
-            {registerOpen && <BookRegistrationDialog onClose={() => setRegisterOpen(false)} />}
-          </>
-        )}
 
         {dialogOpen && !readOnly && (
           <SettingsSaveDialog

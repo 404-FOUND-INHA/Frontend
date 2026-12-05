@@ -97,6 +97,7 @@ function toResponse(data: MockData, d: StoredDecision): DisposalDecisionResponse
 }
 
 export interface DisposalDecisionStore {
+  byEvaluation(data: MockData): Map<number, DisposalDecision>
   list(data: MockData, params?: DisposalDecisionListParams): DisposalDecisionPage
   /**
    * 폐기 검토 후보(종합 평가)에 조치를 저장한다. 처음이면 만들고 있으면 바꾼다(Backend DisposalDecisionService.decide).
@@ -116,6 +117,9 @@ export interface DisposalDecisionStore {
 export function createDisposalDecisionStore(decisions: readonly StoredDecision[]): DisposalDecisionStore {
   const records = decisions.map((d) => ({ ...d }))
   return {
+    byEvaluation(data) {
+      return new Map(records.map((d) => [toResponse(data, d).evaluationId, d.decision]))
+    },
     list(data, params = {}) {
       const { decision, zone } = params
       if (decision !== undefined && !DISPOSAL_DECISIONS.includes(decision)) throw invalidInput('decision', 'invalid value')
