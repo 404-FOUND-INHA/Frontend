@@ -128,8 +128,9 @@ body:has(.app) { background: #fff; color-scheme: light; overflow: hidden; }
 
 /* 활성 탭 배경(알약)은 아이콘과 라벨을 함께 감싼다 */
 .app-tab-in {
-  width: 50px;
-  padding: 5px 0 4px;
+  min-width: 50px;
+  padding-inline: 6px;
+  padding-block: 5px 4px;
   border-radius: 12px;
   display: flex;
   flex-direction: column;

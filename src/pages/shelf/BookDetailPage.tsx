@@ -5,15 +5,15 @@ import Page from '@/components/common/Page'
 import { getBook } from '@/api/books'
 import { isApiError } from '@/api/ApiError'
 import { useBack } from '@/pages/me/useBack'
+import InspectionHistory from '@/pages/books/InspectionHistory'
+import { callNumberText, lifecycleLabels, loanLabels } from '@/pages/books/bookText'
 import { parseSessionId } from '@/pages/scan/scanDetailView'
 import { shelfPaths } from './shelfPaths'
 import './books.css'
 
-const loanLabel = { AVAILABLE: '대출 가능', ON_LOAN: '대출 중', RESERVED: '예약', LOST: '분실' }
-
-export default function BookDetailPage() {
+export default function BookDetailPage({ catalog = false }: { catalog?: boolean }) {
   const id = parseSessionId(useParams().bookId)
-  const back = useBack('/shelf')
+  const back = useBack(catalog ? '/books/list' : '/shelf')
   const query = useQuery({
     queryKey: ['books', 'detail', id],
     queryFn: id === null ? skipToken : ({ signal }) => getBook(id, signal),
@@ -29,7 +29,12 @@ export default function BookDetailPage() {
       </div>
     )
   } else if (query.data) {
-    content = <BookInformation book={query.data} />
+    content = (
+      <>
+        <BookInformation book={query.data} />
+        {catalog && <InspectionHistory bookId={query.data.id} />}
+      </>
+    )
   } else {
     content = <p role="status">도서 정보를 불러오는 중…</p>
   }
@@ -51,9 +56,10 @@ function BookInformation({ book }: { book: BookDetail }) {
           ? <Link to={shelfPaths.detail(book.currentShelf.id)}>{book.currentShelf.shelfCode}</Link>
           : '서가 미지정'}</dd>
         <dt>배정 서가</dt><dd>{book.expectedShelf?.shelfCode ?? '서가 미지정'}</dd>
-        <dt>청구기호</dt><dd>{book.callNumberRaw ?? '미등록'}</dd>
+        <dt>청구기호</dt><dd>{callNumberText(book)}</dd>
         <dt>등록번호</dt><dd>{book.registrationNo}</dd>
-        <dt>대출 상태</dt><dd>{loanLabel[book.loanStatus]}</dd>
+        <dt>도서 상태</dt><dd>{lifecycleLabels[book.lifecycleStatus]}</dd>
+        <dt>대출 상태</dt><dd>{loanLabels[book.loanStatus]}</dd>
         <dt>저자</dt><dd>{book.author ?? '미등록'}</dd>
         <dt>출판사</dt><dd>{book.publisher ?? '미등록'}</dd>
         <dt>발행연도</dt><dd>{book.publishedYear ?? '미등록'}</dd>

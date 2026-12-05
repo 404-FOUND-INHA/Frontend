@@ -1,6 +1,6 @@
 import { matchPath } from 'react-router-dom'
 
-export type NavKey = 'home' | 'scan' | 'shelf' | 'settings'
+export type NavKey = 'home' | 'scan' | 'shelf' | 'books'
 
 export interface NavItem {
   key: NavKey
@@ -17,7 +17,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { key: 'home', label: '홈', to: '/', end: true, related: ['/disposed'] }, // 폐기 확정 도서 목록은 홈에서 들어간다
   { key: 'scan', label: '점검', to: '/scan' }, // /scan, /scan/new, /scan/:sessionId 모두에서 활성
   { key: 'shelf', label: '서가', to: '/shelf' },
-  { key: 'settings', label: '설정', to: '/settings' },
+  { key: 'books', label: '도서 관리', to: '/books', related: ['/settings'] },
 ]
 
 /** 현재 경로에서 활성이어야 하는 탭. 어느 탭에도 해당하지 않으면(예: 404) null */
