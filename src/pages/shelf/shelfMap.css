@@ -92,22 +92,27 @@
 
 .shelf-map-unplaced { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--app-border); font-size: 12px; color: #64748b; }
 
-/* 지도: 옅은 회색 위의 흰 카드. 지도 영역에서만 브라우저의 스크롤·확대 제스처를 끈다. */
-.shelf-map-area { flex: 1 0 340px; display: flex; padding: 14px; background: #f8fafc; }
-.shelf-map-card { position: relative; flex: 1; min-width: 0; overflow: hidden; border: 1px solid var(--app-nav-border); border-radius: 16px; background: #fff; }
+/* 지도: 지도 영역에서만 브라우저의 스크롤·확대 제스처를 끈다. */
+.shelf-map-area { flex: 1 0 340px; display: flex; padding: 10px; background: #fff; }
+.shelf-map-card { position: relative; flex: 1; min-width: 0; overflow: hidden; background: #f3f5f7; }
 .shelf-map-surface { position: absolute; inset: 0; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
 .shelf-map-surface:active { cursor: grabbing; }
 .shelf-map-svg { position: absolute; top: 0; left: 0; display: block; }
 .shelf-map-empty { margin: 0; padding: 48px 16px; font-size: 14px; color: #64748b; text-align: center; }
 
 .shelf-node { cursor: pointer; outline: none; -webkit-tap-highlight-color: transparent; }
-.shelf-box { stroke: #b8956a; stroke-width: 2; }
-.shelf-ring { fill: none; stroke: var(--app-primary); stroke-width: 3; }
-.shelf-node--inactive .shelf-box { fill: #eef2f6; stroke: #a8b4c2; }
+.floor-outline { fill: #fbf9f4; stroke: #505862; stroke-width: 8; }
+.floor-trim { fill: none; stroke: #d5dfe6; stroke-width: 5; }
+.shelf-box { fill: #dae1e8; stroke: #343b45; stroke-width: 1.5; filter: drop-shadow(4px 5px 1px rgb(65 55 46 / 13%)); }
+.shelf-face { fill: #f3f8fc; stroke: #c3cdd7; stroke-width: 1; }
+.shelf-node--inactive .shelf-box { fill: #e7eaec; stroke: #a8b4c2; }
+.shelf-node--inactive .shelf-face { fill: #f3f4f5; stroke: #dcdfe2; }
+.shelf-ring { fill: none; stroke: #be3139; stroke-width: 1.8; stroke-dasharray: 5 3; }
+.shelf-node--selected .shelf-box { fill: #f5d3d0; stroke: #763d41; }
+.shelf-node--selected .shelf-face { fill: #ffebea; stroke: #edbfbc; }
 .shelf-node--unsized .shelf-box { stroke-dasharray: 6 4; }
-.shelf-node:focus-visible .shelf-box { stroke: #111; stroke-width: 3; }
-.shelf-code { fill: #1e293b; font-weight: 700; }
-.shelf-node--selected .shelf-code { fill: var(--app-primary); }
+.shelf-node:focus-visible .shelf-box { stroke-width: 2.5; }
+.shelf-code { fill: #19212d; font-weight: 700; }
 .shelf-state { fill: #64748b; font-size: 10px; }
 .shelf-mark--normal { fill: #22a565; }
 .shelf-mark--misplaced { fill: #f4c430; }
@@ -116,18 +121,18 @@
 .shelf-mark--disposal { fill: #f28c28; }
 
 /* 지도 아래에 겹치는 영역: 확대 버튼은 오른쪽, 요약 카드는 그 아래. 빈 자리는 지도 조작을 막지 않는다. */
-.shelf-map-overlay { position: absolute; left: 8px; right: 8px; bottom: 8px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
+.shelf-map-overlay { position: absolute; left: 16px; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; pointer-events: none; }
 .shelf-map-overlay > * { pointer-events: auto; }
 .shelf-map-summary { align-self: stretch; }
 .shelf-map-summary:empty { display: none; }
-.shelf-map-zoom { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--app-nav-border); border-radius: 10px; background: #fff; box-shadow: 0 2px 8px rgb(15 23 42 / 10%); }
-.shelf-map-zoom button { width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 0; background: #fff; font-size: 18px; font-weight: 700; color: #475569; cursor: pointer; }
-.shelf-map-zoom button + button { border-top: 1px solid var(--app-nav-border); }
+.shelf-map-zoom { display: flex; overflow: hidden; border: 1px solid var(--app-nav-border); border-radius: 10px; background: #fff; box-shadow: 0 2px 8px rgb(15 23 42 / 10%); }
+.shelf-map-zoom button { width: 34px; height: 34px; display: grid; place-items: center; padding: 0; border: 0; background: #fff; font-size: 18px; font-weight: 700; color: #475569; cursor: pointer; }
+.shelf-map-zoom button + button { border-left: 1px solid var(--app-nav-border); }
 .shelf-map-zoom button:disabled { color: #cbd5e1; cursor: not-allowed; }
 
 .shelf-card { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border: 1px solid var(--app-nav-border); border-radius: 16px; background: #fff; box-shadow: 0 4px 16px rgb(15 23 42 / 14%); }
 .shelf-card-body { min-width: 0; }
-.shelf-card-title { margin: 0; font-size: 16px; font-weight: 700; line-height: 1.4; letter-spacing: 0; color: #0f172a; }
+.shelf-card-title { overflow-wrap: anywhere; margin: 0; font-size: 16px; font-weight: 700; line-height: 1.4; letter-spacing: 0; color: #0f172a; }
 .shelf-card-detail { flex: none; display: inline-flex; align-items: center; gap: 4px; min-height: 40px; padding: 6px 12px 6px 16px; border-radius: 999px; background: var(--app-primary); font-size: 13px; font-weight: 700; line-height: 1.25; color: #fff; }
 .shelf-card-detail:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
 .shelf-card-items { display: flex; flex-direction: column; gap: 1px; margin: 4px 0 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.45; color: #475569; }

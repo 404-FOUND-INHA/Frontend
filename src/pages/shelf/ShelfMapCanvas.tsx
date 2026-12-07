@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
   MAX_ZOOM,
   areaCenter,
@@ -15,6 +15,7 @@ import {
   type View,
 } from './mapGeometry'
 import type { ShelfInspection, ShelfMapEntry, ShelfMarker } from './shelfMapModel'
+import { shelfLabelLayout } from './shelfLabelLayout'
 import { useMapGestures } from './useMapGestures'
 
 export interface PlacedShelf {
@@ -27,9 +28,6 @@ export interface PlacedShelf {
 /** 화면 크기를 재기 전에 쓰는 값 (390px 폭 기준) */
 const INITIAL_SIZE: Size = { width: 358, height: 520 }
 const ZOOM_STEP = 1.4
-const MARK = 12
-const GAP = 3
-const PAD = 6
 
 const STATE_LABEL: Partial<Record<ShelfInspection, string>> = {
   waiting: '수신 대기',
@@ -52,7 +50,6 @@ export default function ShelfMapCanvas({ shelves, selectedId, onSelect, children
   const [size, setSize] = useState(INITIAL_SIZE)
   // null이면 맞춤 상태다. 화면 크기가 바뀌면 다시 맞춘다.
   const [userView, setUserView] = useState<View | null>(null)
-  const idBase = useId()
 
   useLayoutEffect(() => {
     const element = ref.current
@@ -72,6 +69,7 @@ export default function ShelfMapCanvas({ shelves, selectedId, onSelect, children
   const bounds = boundsOf(shelves.map((s) => s.shape))
   const fit = fitView(bounds, size)
   const view = userView ? clampView(userView, bounds, size) : fit
+  const ratio = view.scale / fit.scale
 
   const update = (change: (current: View) => View) =>
     setUserView((old) => {
@@ -152,16 +150,18 @@ export default function ShelfMapCanvas({ shelves, selectedId, onSelect, children
           aria-label="서가 배치도"
           data-scale={view.scale.toFixed(4)}
         >
-          <defs>
-            <linearGradient id={`${idBase}-wood`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#f1dfc3" />
-              <stop offset="1" stopColor="#e4c8a2" />
-            </linearGradient>
-            <linearGradient id={`${idBase}-picked`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#f9efdf" />
-              <stop offset="1" stopColor="#efdcbf" />
-            </linearGradient>
-          </defs>
+          {/* 맞춤 화면의 테두리도 서가와 같은 비율로 확대·이동한다. */}
+          <g
+            pointerEvents="none"
+            aria-hidden="true"
+            transform={`translate(${view.x - fit.x * ratio} ${view.y - fit.y * ratio}) scale(${ratio})`}
+          >
+            <rect className="floor-outline" x="4" y="4" width={size.width - 8} height={size.height - 8} />
+            <path
+              className="floor-trim"
+              d={`M16 4H${size.width - 16} M30 ${size.height - 4}H${size.width - 30}`}
+            />
+          </g>
           {shelves.map(({ entry, shape, label }) => {
             const selected = entry.shelfId === selectedId
             const inactive = entry.inspection === 'notTargeted'
@@ -174,7 +174,6 @@ export default function ShelfMapCanvas({ shelves, selectedId, onSelect, children
               inactive && 'shelf-node--inactive',
               shape.sizeUnknown && 'shelf-node--unsized',
             ]
-            const fill = inactive ? undefined : `url(#${idBase}-${selected ? 'picked' : 'wood'})`
             return (
               <g
                 key={entry.shelfId}
@@ -194,9 +193,12 @@ export default function ShelfMapCanvas({ shelves, selectedId, onSelect, children
               >
                 <g transform={`rotate(${shape.rotation})`}>
                   {selected && (
-                    <rect className="shelf-ring" x={-width / 2 - 4} y={-depth / 2 - 4} width={width + 8} height={depth + 8} rx={9} />
+                    <rect className="shelf-ring" x={-width / 2 - 4} y={-depth / 2 - 4} width={width + 8} height={depth + 8} rx={1} />
                   )}
-                  <rect className="shelf-box" x={-width / 2} y={-depth / 2} width={width} height={depth} rx={6} fill={fill} />
+                  <rect className="shelf-box" x={-width / 2} y={-depth / 2} width={width} height={depth} />
+                  {Math.min(width, depth) > 12 && (
+                    <rect className="shelf-face" x={4 - width / 2} y={4 - depth / 2} width={width - 8} height={depth - 8} />
+                  )}
                 </g>
                 <ShelfLabel
                   code={entry.shelfCode}
@@ -240,7 +242,7 @@ export default function ShelfMapCanvas({ shelves, selectedId, onSelect, children
   )
 }
 
-/** 서가 코드, 상태 글, 색 표시. 서가를 돌려도 글과 표시는 바로 선다. */
+/** 서가 코드, 상태 글, 색 표시. 좁은 세로형에서는 이름만 서가의 긴 방향으로 돌린다. */
 function ShelfLabel({
   code,
   state,
@@ -254,44 +256,47 @@ function ShelfLabel({
   width: number
   height: number
 }) {
-  const wide = width > height * 1.8
-  const fontSize = Math.max(10, Math.min(15, Math.floor((width - 8) / (code.length * 0.65))))
-  // 이름은 항상 중심에 두고, 오른쪽 여백이 좁으면 상태 표시를 이름 위로 올린다.
-  const sideSpace = (width - code.length * fontSize) / 2 - PAD - GAP
-  const marksBeside = wide && sideSpace >= MARK
-  const space = marksBeside ? sideSpace : width - PAD * 2
-  const columns = Math.max(1, Math.min(markers.length, Math.floor((space + GAP) / (MARK + GAP))))
-  const rows = Math.ceil(markers.length / columns)
-  const markerHeight = rows * MARK + Math.max(0, rows - 1) * GAP
-  const top = marksBeside ? -markerHeight / 2 : Math.min(-height / 2 + PAD, -fontSize / 2 - GAP - markerHeight)
+  const { text, textLength, fontSize, rotate, wide, left, top, columns, mark, gap, pad } =
+    shelfLabelLayout(code, width, height, markers.length)
+  const sideSpace = (width - textLength) / 2 - pad - 3
 
   return (
-    <g className="shelf-label">
-      <text className="shelf-code" textAnchor="middle" dominantBaseline="central" fontSize={fontSize}>
-        {code}
+    <g className="shelf-label" pointerEvents="none">
+      <text
+        className="shelf-code"
+        textAnchor="middle"
+        dominantBaseline="central"
+        fontSize={fontSize}
+        textLength={textLength}
+        lengthAdjust="spacingAndGlyphs"
+        transform={rotate ? 'rotate(-90)' : undefined}
+      >
+        {text}
       </text>
-      {state &&
-        (wide ? (
-          markers.length === 0 &&
-          sideSpace >= 44 && (
-            <text className="shelf-state" x={width / 2 - PAD} textAnchor="end" dy="0.35em">
+      {state && !rotate && (
+        wide ? (
+          markers.length === 0 && sideSpace >= 44 && (
+            <text className="shelf-state" x={width / 2 - pad} textAnchor="end" dy="0.35em">
               {state}
             </text>
           )
         ) : (
-          <text className="shelf-state" y={fontSize + 3} textAnchor="middle" dy="0.35em">
-            {state}
-          </text>
-        ))}
+          width >= 54 && height >= 2 * (fontSize + 14) && (
+            <text className="shelf-state" y={fontSize + 3} textAnchor="middle" dy="0.35em">
+              {state}
+            </text>
+          )
+        )
+      )}
       {markers.map((marker, index) => (
         <rect
           key={marker}
           className={`shelf-mark shelf-mark--${marker}`}
-          x={width / 2 - PAD - MARK - (columns - 1 - (index % columns)) * (MARK + GAP)}
-          y={top + Math.floor(index / columns) * (MARK + GAP)}
-          width={MARK}
-          height={MARK}
-          rx={2}
+          x={left + (index % columns) * (mark + gap)}
+          y={top + Math.floor(index / columns) * (mark + gap)}
+          width={mark}
+          height={mark}
+          rx={1}
         />
       ))}
     </g>

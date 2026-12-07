@@ -85,13 +85,12 @@ export interface Size {
   height: number
 }
 
-/** 아래 여백은 요약 카드와 확대 버튼이 놓이는 자리다. 낮은 화면의 맞춤에서는 높이의 30%까지만 비운다. */
-export const MAP_INSETS = { top: 16, right: 16, bottom: 124, left: 16 }
-const MAX_BOTTOM_RATIO = 0.3
+/** 맞춤 화면 하단에는 가로로 놓인 확대 버튼 자리만 비운다. */
+export const MAP_INSETS = { top: 26, right: 26, bottom: 64, left: 26 }
 /** 맞춤 배율의 몇 배까지 확대할 수 있는가. 맞춤보다 작게는 줄이지 않는다. */
 export const MAX_ZOOM = 5
 
-function usableArea({ width, height }: Size, bottom = Math.min(MAP_INSETS.bottom, height * MAX_BOTTOM_RATIO)) {
+function usableArea({ width, height }: Size, bottom = MAP_INSETS.bottom) {
   return {
     left: MAP_INSETS.left,
     top: MAP_INSETS.top,
@@ -163,7 +162,7 @@ const COVER_GAP = 8
  * 옮길 필요가 없으면 같은 객체다.
  */
 export function revealView(view: View, shape: ShelfShape, bounds: Bounds, size: Size, covers: Covers = {}): View {
-  // 카드 높이를 모르면 낮은 화면에서도 기본 카드 자리를 모두 비운다.
+  // 선택 후에는 실제 요약 카드 높이를 반영한다.
   const area = usableArea(size, covers.bottom === undefined ? MAP_INSETS.bottom : covers.bottom + COVER_GAP)
   const extent = extentOf(shape)
   const width = extent.width * view.scale

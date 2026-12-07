@@ -49,6 +49,7 @@ import { applyFinalization, collectFindings, planFinalization } from './finalize
 import { buildMissingCandidatePage, restoreFoundBook, toResponse as missingResponse } from './missingCandidates'
 import { buildReviewList, reviewResult, reviewSummaryOf } from './review'
 import { createSeedData } from './seed'
+import { addMapDemo } from './seedMapDemo'
 import { SEED_LIBRARIAN } from './seedReview'
 import {
   invalidateMisplacement,
@@ -957,7 +958,11 @@ export function createScanStore(initial: MockData, options: ScanStoreOptions = {
 let current: ScanStore | null = null
 
 export function getScanStore(): ScanStore {
-  current ??= createScanStore(createSeedData({ identifyAll: true, relocateCompleted: true }))
+  if (!current) {
+    const data = createSeedData({ identifyAll: true, relocateCompleted: true })
+    if (import.meta.env.MODE === 'development') addMapDemo(data)
+    current = createScanStore(data)
+  }
   return current
 }
 
