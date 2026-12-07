@@ -7,8 +7,6 @@ import { timeKey } from '@/utils/localDateTime'
 
 // 홈 화면의 순수 로직. 알 수 없는 값(아직 산출되지 않았거나 받지 못한 값)은 0으로 쓰지 않고 null로 둔다.
 
-export const TREND_SESSION_COUNT = 3
-
 /**
  * 홈의 기준 자료실. 서가 탭과 같이 가장 최근에 확정한 회차의 자료실을 우선하고,
  * 확정 이력이 없으면 진행 중 회차가 있는 첫 자료실, 그것도 없으면 첫 자료실이다. 자료실이 없으면 null.
@@ -27,17 +25,15 @@ export function pickRoom(
   )
 }
 
-/** 자료실의 확정 회차 중 최근 n개를 오래된 순으로. 확정 시각이 같으면 ID 순이다. */
-export function recentFinalizedSessions(
+/** 자료실의 확정 회차를 오래된 순으로. 확정 시각이 같으면 ID 순이다. */
+export function finalizedRoomSessions(
   sessions: readonly ScanSessionResponse[],
   zone: string,
-  count: number = TREND_SESSION_COUNT,
 ): ScanSessionResponse[] {
   const keyOf = (session: ScanSessionResponse) => timeKey(session.finalizedAt ?? '') ?? ''
   return sessions
     .filter((session) => session.status === 'COMPLETED' && session.zone === zone)
     .sort((a, b) => keyOf(a).localeCompare(keyOf(b)) || a.id - b.id)
-    .slice(-count)
 }
 
 /** 차트 축 이름. 회차명의 "2026년 1학기"를 "26년 1학기"로 줄이고, 형식이 다르면 확정일, 그것도 없으면 회차명이다. */
@@ -160,23 +156,13 @@ export function homeSummary(open: SessionList, completed: SessionList): HomeSumm
   return { kind: 'empty' }
 }
 
-/** 이상 장서(정상이 아닌 상태)의 차트 표시 순서. 위에서 아래로 쌓는다. */
-export const ISSUE_MARKERS: readonly Exclude<ShelfMarker, 'normal'>[] = ['disposal', 'reviewRequired', 'missing', 'misplaced']
-
-/** 막대 높이(px). 0이 아닌 값은 보이도록 최소 높이를 둔다. max가 0이면 모두 0이다. */
-export function barHeight(value: number | null, max: number, maxPx: number, minPx = 3): number {
-  if (value === null || value <= 0 || max <= 0) return 0
-  return Math.max(minPx, Math.round((value / max) * maxPx))
-}
-
-/** 차트 세로축의 최댓값: 모든 회차의 정상 권수와 이상 장서 합계 중 가장 큰 값 */
-export function chartMax(counts: readonly StatusCounts[]): number {
-  let max = 0
-  for (const c of counts) {
-    const issues = ISSUE_MARKERS.reduce((sum, key) => sum + (c[key] ?? 0), 0)
-    max = Math.max(max, c.normal ?? 0, issues)
-  }
-  return max
+/** 직전 회차와 최신 회차가 모두 확인된 경우만 증감을 표시한다. */
+export function trendDelta(values: readonly (number | null)[]): string {
+  const [previous, latest] = values.slice(-2)
+  if (previous == null || latest == null) return '—'
+  const delta = latest - previous
+  if (delta === 0) return '동일'
+  return (delta > 0 ? '+' : '−') + Math.abs(delta).toLocaleString('ko-KR') + '권'
 }
 
 /** 권수 표시. 알 수 없으면 대시 */

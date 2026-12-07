@@ -22,7 +22,7 @@ import {
   homeSummary,
   pickRoom,
   LIST_NOTE,
-  recentFinalizedSessions,
+  finalizedRoomSessions,
   type HomeSummary,
 } from './homeView'
 import './home.css'
@@ -89,7 +89,7 @@ export default function HomePage() {
     )
   }
 
-  const trend = recentFinalizedSessions(completed.data, room.zone)
+  const trend = finalizedRoomSessions(completed.data, room.zone)
   const roomName = formatRoomName(room)
   const lists = [
     { query: open, sessions: open.data, invalidated: openInvalidated },
