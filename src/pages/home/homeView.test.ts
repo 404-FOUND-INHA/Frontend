@@ -2,14 +2,13 @@ import { describe, expect, it } from 'vitest'
 import type { ScanAnalysisResponse } from '@/types/scan/analysis'
 import type { ScanRoomResponse, ScanSessionResponse } from '@/types/scan/api'
 import {
-  barHeight,
-  chartMax,
+  trendDelta,
   countOpenSessions,
   createBlockedNote,
   formatCount,
   homeSummary,
   pickRoom,
-  recentFinalizedSessions,
+  finalizedRoomSessions,
   sessionListState,
   sessionShortLabel,
   statusCounts,
@@ -60,7 +59,7 @@ describe('기준 자료실', () => {
 })
 
 describe('최근 확정 회차', () => {
-  it('자료실의 확정 회차 중 최근 3개를 오래된 순으로 돌려준다', () => {
+  it('자료실의 확정 회차를 오래된 순으로 돌려준다', () => {
     const sessions = [
       session(1, { finalizedAt: '2025-06-18T17:30:00' }),
       session(2, { finalizedAt: '2026-06-20T17:30:00' }),
@@ -69,7 +68,7 @@ describe('최근 확정 회차', () => {
       session(5, { finalizedAt: '2027-01-01T00:00:00', zone: 'B실' }),
       session(6, { status: 'REVIEW', finalizedAt: null }),
     ]
-    expect(recentFinalizedSessions(sessions, 'A실').map((s) => s.id)).toEqual([1, 4, 2])
+    expect(finalizedRoomSessions(sessions, 'A실').map((s) => s.id)).toEqual([3, 1, 4, 2])
   })
 
   it('확정 시각 표기가 달라도(소수 초) 시간 순으로 비교하고, 같으면 ID 순이다', () => {
@@ -78,7 +77,7 @@ describe('최근 확정 회차', () => {
       session(1, { finalizedAt: '2026-01-01T00:00:00.500000' }),
       session(3, { finalizedAt: '2026-01-01T00:00:00' }),
     ]
-    expect(recentFinalizedSessions(sessions, 'A실').map((s) => s.id)).toEqual([3, 1, 2])
+    expect(finalizedRoomSessions(sessions, 'A실').map((s) => s.id)).toEqual([3, 1, 2])
   })
 })
 
@@ -197,22 +196,14 @@ describe('회차 목록의 상태', () => {
   })
 })
 
-describe('차트 크기', () => {
-  it('최댓값은 정상 권수와 이상 장서 합계 중 큰 값이다', () => {
-    expect(
-      chartMax([
-        { normal: 90, misplaced: 1, missing: 1, reviewRequired: 1, disposal: 1 },
-        { normal: 20, misplaced: 40, missing: 30, reviewRequired: null, disposal: 30 },
-      ]),
-    ).toBe(100)
-    expect(chartMax([])).toBe(0)
+describe('직전 대비 증감', () => {
+  it('직전 또는 최근 값이 없으면 비교하지 않는다', () => {
+    for (const values of [[], [5], [1, null, 3], [3, null]]) expect(trendDelta(values)).toBe('—')
   })
 
-  it('막대 높이는 비례하고, 0보다 큰 값은 최소 높이를 보장한다', () => {
-    expect(barHeight(50, 100, 140)).toBe(70)
-    expect(barHeight(1, 1000, 140)).toBe(3)
-    expect(barHeight(0, 100, 140)).toBe(0)
-    expect(barHeight(null, 100, 140)).toBe(0)
-    expect(barHeight(5, 0, 140)).toBe(0)
+  it('최근 두 회차만 비교하며 0권도 포함한다', () => {
+    expect(trendDelta([7, 0, 3])).toBe('+3권')
+    expect(trendDelta([0, 0])).toBe('동일')
+    expect(trendDelta([3, 0])).toBe('−3권')
   })
 })

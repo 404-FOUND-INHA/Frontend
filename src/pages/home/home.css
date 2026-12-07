@@ -70,14 +70,6 @@
 .home-cta--disabled { flex-direction: column; gap: 2px; padding: 8px 16px; background: #e2e8f0; color: #64748b; }
 .home-cta-note { font-size: 12px; font-weight: 500; }
 
-/* 상태 색 (서가 배치도 범례와 같다) */
-.home-swatch { flex: none; display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
-.home-swatch--normal { background: #22a565; }
-.home-swatch--misplaced { background: #f4c430; }
-.home-swatch--missing { background: #e5484d; }
-.home-swatch--reviewRequired { background: #222; }
-.home-swatch--disposal { background: #f28c28; }
-
 /* 추이 카드 */
 .home-card {
   padding: 20px 18px 16px;
@@ -92,33 +84,48 @@
 .home-card-room { margin: 4px 0 0; font-size: 13px; font-weight: 600; color: #475569; }
 .home-card-sub { margin: 2px 0 0; font-size: 13px; color: #94a3b8; }
 
-.home-legend {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 4px 10px;
-  margin: 14px 0 0;
-  padding: 8px 10px;
-  border-radius: 8px;
+.home-trend-toolbar { align-items: center; flex-wrap: wrap; gap: 6px; }
+.home-trend-count {
+  min-height: 34px;
+  padding: 0 6px;
+  border: 1px solid var(--app-border);
+  border-radius: 9px;
   background: #f8fafc;
-  list-style: none;
+  font: inherit;
   font-size: 12px;
-  color: #334155;
+  font-weight: 600;
+  color: #475569;
+  cursor: pointer;
 }
-.home-legend li { display: flex; align-items: center; gap: 5px; }
-
-.home-chart { display: flex; justify-content: space-around; margin-top: 20px; border-bottom: 1px solid var(--app-border); }
-.home-chart[data-loading] { opacity: 0.5; }
-.home-col { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; min-width: 0; }
-.home-bars { display: flex; align-items: flex-end; gap: 6px; }
-.home-bar-wrap { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; height: 100%; }
-.home-bar-value { font-size: 13px; font-weight: 600; color: #334155; font-variant-numeric: tabular-nums; }
-.home-bar { display: block; width: 26px; border-radius: 4px 4px 0 0; }
-.home-bar--normal { background: #22a565; }
-.home-stack { display: flex; flex-direction: column; gap: 2px; width: 13px; }
-.home-seg { display: block; width: 100%; border-radius: 2px; }
-.home-stack .home-seg:last-child { border-radius: 2px 2px 0 0; }
-.home-col-label { margin: 8px 0 6px; font-size: 13px; color: #475569; white-space: nowrap; }
+.home-trend-count:disabled { cursor: default; }
+.home-trend-scroll { overflow-x: auto; scrollbar-width: thin; }
+.home-trends { margin-top: 16px; font-variant-numeric: tabular-nums; }
+.home-trend-grid { display: grid; grid-template-columns: 5em minmax(0, 1fr) minmax(4em, auto) minmax(4.4em, auto); gap: 4px; width: 100%; align-items: center; text-align: right; font-size: 14px; }
+.home-trend-grid > :first-child { text-align: left; }
+.home-trend-head { padding-bottom: 8px; color: #64748b; }
+.home-trend-head span { font-size: 12px; }
+.home-trend-head span:nth-child(2) { text-align: center; }
+.home-trend { border-top: 1px solid var(--app-border); }
+.home-trend--normal { --trend-color: #22a565; }
+.home-trend--misplaced { --trend-color: #d59c03; }
+.home-trend--missing { --trend-color: #e5484d; }
+.home-trend--reviewRequired { --trend-color: #222; }
+.home-trend--disposal { --trend-color: #e98119; }
+.home-trend button { min-height: 52px; padding: 0; border: none; background: transparent; font-family: inherit; font-weight: 500; color: var(--app-text); cursor: pointer; }
+.home-trend button:hover, .home-trend button[aria-expanded=true] { color: var(--app-primary); background: #f5f9ff; }
+.home-trend button:focus-visible { outline: 2px solid var(--app-primary); }
+.home-trend strong { font-size: 15px; }
+.home-mini-line, .home-detail-line { display: block; color: var(--trend-color); overflow: visible; }
+.home-delta { color: #475569; font-size: 13px; }
+.home-trend-detail { background: #f5f9ff; padding: 8px 0 12px; border-radius: 0 0 10px 10px; }
+.home-detail-line text { font-size: 12px; font-weight: 700; fill: #1e293b; }
+.home-trend-dates { display: flex; font-size: 12px; color: #475569; text-align: center; }
+.home-trend-dates > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.home-trend-note { font-size: 12px; color: #64748b; margin: 8px 0 0; overflow-wrap: anywhere; }
+@media (max-width: 374px) {
+  .home-trend-grid { font-size: 12px; gap: 2px; }
+  .home-trend strong, .home-delta { font-size: 12px; }
+}
 .home-chart-note { margin: 10px 0 0; font-size: 12px; color: #94a3b8; }
 .home-chart-empty { margin: 20px 0 4px; font-size: 14px; color: #64748b; text-align: center; }
 
