@@ -7,7 +7,7 @@ import type { CriterionType } from './settings'
 /** Backend CandidateStatus. UNDECIDED는 JEV 원본 결과에만 있다. */
 export type EvaluationCandidateStatus = 'KEEP' | 'DISPOSAL_REVIEW' | 'NOT_EVALUABLE' | 'UNDECIDED'
 
-/** JEV: JEV 원본 결과(희소성·내용 유효성), BACKEND: Backend 계산(수요성·중복성·물리적 상태) */
+/** JEV: JEV 원본 결과(희소성·내용 유효성), BACKEND: Backend 계산(수요성·중복성) */
 export type EvaluatorType = 'JEV' | 'BACKEND'
 
 export interface EvaluationDetailBook {

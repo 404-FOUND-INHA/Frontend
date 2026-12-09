@@ -69,7 +69,7 @@ describe('폐기 후보 세부 근거 화면', () => {
     expect(html).toContain('평가 기준선(60점) 초과 시 폐기 위험도도 상승')
     expect(html).toContain('반영 비중 및 평가 근거')
     for (const name of ['수요성', '중복성', '희소성', '내용 유효성']) expect(html).toContain(`>${name}<`)
-    expect(html).toContain('20% 반영')
+    expect(html).toContain('25% 반영')
     expect(html).toContain('최근 3년 대출 0건')
     expect(html).toContain('AI 평가')
     // 그래프는 막대 값을 접근 가능한 설명으로도 준다.

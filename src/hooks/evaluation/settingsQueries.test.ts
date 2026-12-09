@@ -13,8 +13,7 @@ const REQUEST: EvaluationSettingsUpdateRequest = {
     { criterion: 'DEMAND', weight: 0.35 },
     { criterion: 'RARITY', weight: 0.2 },
     { criterion: 'DUPLICATION', weight: 0.15 },
-    { criterion: 'CONTENT_VALIDITY', weight: 0.15 },
-    { criterion: 'PHYSICAL_CONDITION', weight: 0.15 },
+    { criterion: 'CONTENT_VALIDITY', weight: 0.3 },
   ],
 }
 

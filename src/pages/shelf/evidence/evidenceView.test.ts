@@ -29,7 +29,7 @@ describe('세부 근거 평가축', () => {
         contribution('CONTENT_VALIDITY', 68, 0.2),
         contribution('DEMAND', 82, 0.35, '최근 3년 대출 0건'),
         contribution('DUPLICATION', 85, 0.2),
-        contribution('PHYSICAL_CONDITION', 10, 0), // 가중치 0이라 종합 점수에 반영되지 않음
+        contribution('PHYSICAL_CONDITION' as CriterionType, 10, 0.2), // 이전 응답에서도 숨긴다.
       ],
     })
     expect(rows.map((r) => r.name)).toEqual(['수요성', '중복성', '희소성', '내용 유효성'])

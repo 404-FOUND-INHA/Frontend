@@ -14,10 +14,9 @@ const JEV_AXES: readonly CriterionType[] = ['RARITY', 'CONTENT_VALIDITY']
 /** 종합 점수에서의 차이. 기본 가중치로 합치면 0이라 종합 점수와 어긋나 보이지 않는다. */
 const OFFSET: Record<CriterionType, number> = {
   DEMAND: 4,
-  RARITY: -3,
-  DUPLICATION: -3,
+  RARITY: -4,
+  DUPLICATION: -4,
   CONTENT_VALIDITY: 4,
-  PHYSICAL_CONDITION: -4,
 }
 const BASE_WITHOUT_SCORE = 40
 /** 종합 평가 뒤에 JEV 결과가 저장된 도서: [회차 ID, 도서 ID, 저장 시각] */
@@ -69,7 +68,6 @@ const BASIS: Record<CriterionType, (axis: EvaluationAxis) => string> = {
   RARITY: (a) => `JEV 단계 ${a.selectedGrade ?? 0}, 신뢰도 ${(a.confidence ?? 0).toFixed(4)}`,
   DUPLICATION: () => '같은 청구기호의 도서 3권',
   CONTENT_VALIDITY: (a) => `JEV 단계 ${a.selectedGrade ?? 0}, 신뢰도 ${(a.confidence ?? 0).toFixed(4)}`,
-  PHYSICAL_CONDITION: () => '오손 기록 없음',
 }
 /** 시험 값: 모든 평가축을 같은 가중치로 본다(기본 설정과 같다). */
 const MOCK_WEIGHT = 1 / CRITERION_TYPES.length

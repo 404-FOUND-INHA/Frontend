@@ -3,7 +3,7 @@
 // CriterionWeight, CriterionType을 따른다. BigDecimal(가중치, 기준 점수)은 JSON 숫자다.
 
 /** 폐기 평가 기준(평가축). 응답의 weights도 이 순서다. */
-export const CRITERION_TYPES = ['DEMAND', 'RARITY', 'DUPLICATION', 'CONTENT_VALIDITY', 'PHYSICAL_CONDITION'] as const
+export const CRITERION_TYPES = ['DEMAND', 'RARITY', 'DUPLICATION', 'CONTENT_VALIDITY'] as const
 
 export type CriterionType = (typeof CRITERION_TYPES)[number]
 
