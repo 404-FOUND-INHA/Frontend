@@ -16,11 +16,10 @@ describe('평가 설정 API', () => {
     const saved = await updateEvaluationSettings({
       disposalThreshold: 55,
       weights: [
-        { criterion: 'DEMAND', weight: 0.2 },
-        { criterion: 'RARITY', weight: 0.2 },
-        { criterion: 'DUPLICATION', weight: 0.2 },
-        { criterion: 'CONTENT_VALIDITY', weight: 0.2 },
-        { criterion: 'PHYSICAL_CONDITION', weight: 0.2 },
+        { criterion: 'DEMAND', weight: 0.25 },
+        { criterion: 'RARITY', weight: 0.25 },
+        { criterion: 'DUPLICATION', weight: 0.25 },
+        { criterion: 'CONTENT_VALIDITY', weight: 0.25 },
       ],
     })
     expect(saved.profileVersion).toBe('v2')

@@ -4,15 +4,14 @@ import { scoreText } from '../detail/disposalReviewView'
 
 // 폐기 후보 세부 근거 화면의 표시 값(순수 함수).
 
-/** 화면의 평가축 순서(수요성, 중복성, 희소성, 내용 유효성, 물리적 상태). */
-const DISPLAY_ORDER: readonly CriterionType[] = ['DEMAND', 'DUPLICATION', 'RARITY', 'CONTENT_VALIDITY', 'PHYSICAL_CONDITION']
+/** 화면의 평가축 순서(수요성, 중복성, 희소성, 내용 유효성). */
+const DISPLAY_ORDER: readonly CriterionType[] = ['DEMAND', 'DUPLICATION', 'RARITY', 'CONTENT_VALIDITY']
 
 export const AXIS_NAME: Record<CriterionType, string> = {
   DEMAND: '수요성',
   DUPLICATION: '중복성',
   RARITY: '희소성',
   CONTENT_VALIDITY: '내용 유효성',
-  PHYSICAL_CONDITION: '물리적 상태',
 }
 
 export const STATUS_LABEL: Record<EvaluationCandidateStatus, string> = {
@@ -40,7 +39,7 @@ export function evidenceRows(detail: Pick<EvaluationDetailResponse, 'contributio
   const rows: EvidenceRow[] = []
   if (detail.contributions.length > 0) {
     for (const c of detail.contributions) {
-      if (c.score === null || c.weight === 0) continue
+      if (!CRITERION_TYPES.includes(c.criterionType) || c.score === null || c.weight === 0) continue
       rows.push({ type: c.criterionType, name: AXIS_NAME[c.criterionType], score: c.score, weight: c.weight, basis: c.basis })
     }
   } else {

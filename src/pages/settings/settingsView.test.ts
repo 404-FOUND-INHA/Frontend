@@ -30,7 +30,7 @@ const SEED_RESPONSE: EvaluationSettingsResponse = {
 
 const SEED_DRAFT: SettingsDraft = {
   threshold: 60,
-  weights: { DEMAND: 3000, RARITY: 2000, DUPLICATION: 2000, CONTENT_VALIDITY: 1500, PHYSICAL_CONDITION: 1500 },
+  weights: { DEMAND: 3000, RARITY: 2000, DUPLICATION: 2000, CONTENT_VALIDITY: 3000 },
 }
 
 describe('초안 변환', () => {
@@ -43,9 +43,18 @@ describe('초안 변환', () => {
     expect(toRequest(SEED_DRAFT)).toStrictEqual({ disposalThreshold: 60, weights: SEED_RESPONSE.weights })
   })
 
+  it('이전 설정에서 제외된 지표의 비중은 남은 네 항목에 비례 배분한다', () => {
+    const previous = { ...SEED_RESPONSE, weights: [
+      ...SEED_RESPONSE.weights.map((w) => ({ ...w, weight: w.weight * 0.8 })),
+      { criterion: 'PHYSICAL_CONDITION', weight: 0.2 },
+    ] } as EvaluationSettingsResponse
+    expect(toDraft(previous)).toEqual(SEED_DRAFT)
+    expect(toRequest(toDraft(previous)).weights).toEqual(SEED_RESPONSE.weights)
+  })
+
   it('응답에 없는 평가축은 0이다', () => {
     const draft = toDraft({ ...SEED_RESPONSE, weights: [{ criterion: 'DEMAND', weight: 1 }] })
-    expect(draft.weights).toStrictEqual({ DEMAND: 10000, RARITY: 0, DUPLICATION: 0, CONTENT_VALIDITY: 0, PHYSICAL_CONDITION: 0 })
+    expect(draft.weights).toStrictEqual({ DEMAND: 10000, RARITY: 0, DUPLICATION: 0, CONTENT_VALIDITY: 0 })
   })
 
   it('슬라이더 단위에 맞지 않는 값도 반올림하지 않고 보존한다', () => {
@@ -57,7 +66,6 @@ describe('초안 변환', () => {
         { criterion: 'RARITY', weight: 0.3333 },
         { criterion: 'DUPLICATION', weight: 0.3334 },
         { criterion: 'CONTENT_VALIDITY', weight: 0 },
-        { criterion: 'PHYSICAL_CONDITION', weight: 0 },
       ],
     }
     const draft = toDraft(response)
@@ -79,8 +87,7 @@ describe('초안 변환', () => {
         { criterion: 'DEMAND', weight: 0.2049 },
         { criterion: 'RARITY', weight: 0.1951 },
         { criterion: 'DUPLICATION', weight: 0.2 },
-        { criterion: 'CONTENT_VALIDITY', weight: 0.2 },
-        { criterion: 'PHYSICAL_CONDITION', weight: 0.2 },
+        { criterion: 'CONTENT_VALIDITY', weight: 0.4 },
       ],
     }
     const saved = toDraft(response)
@@ -101,25 +108,25 @@ describe('초안 변환', () => {
 describe('상대 중요도와 반영 비율', () => {
   const center = strengthsFromWeights(DEFAULT_DRAFT.weights)
 
-  it('기본값에서는 모든 슬라이더가 중앙이고 각 비율은 20%다', () => {
-    expect(Object.values(center)).toEqual([50, 50, 50, 50, 50])
+  it('기본값에서는 모든 슬라이더가 중앙이고 각 비율은 25%다', () => {
+    expect(Object.values(center)).toEqual([50, 50, 50, 50])
     expect(weightsFromStrengths(center)).toEqual(DEFAULT_DRAFT.weights)
   })
 
   it('한 축만 두 배로 높여도 모든 비율을 정규화하고 반올림 잔여를 처리한다', () => {
     const weights = weightsFromStrengths({ ...center, DEMAND: 100 })
-    expect(Object.values(weights)).toEqual([3333, 1667, 1667, 1667, 1666])
+    expect(Object.values(weights)).toEqual([4000, 2000, 2000, 2000])
     expect(Object.values(weights).reduce((sum, value) => sum + value)).toBe(10000)
   })
 
   it('모두 최소인 경우 균등 비율을 사용하고 한 축만 양수이면 해당 축에 100%를 준다', () => {
-    const zero = { DEMAND: 0, RARITY: 0, DUPLICATION: 0, CONTENT_VALIDITY: 0, PHYSICAL_CONDITION: 0 }
+    const zero = { DEMAND: 0, RARITY: 0, DUPLICATION: 0, CONTENT_VALIDITY: 0 }
     expect(weightsFromStrengths(zero)).toEqual(DEFAULT_DRAFT.weights)
     expect(weightsFromStrengths({ ...zero, RARITY: 1 })).toEqual({ ...zero, RARITY: 10000 })
   })
 
   it('높은 비율과 소수점이 있는 기존 설정도 범위 안에 표시하고 정확하게 복원한다', () => {
-    const weights = { ...DEFAULT_DRAFT.weights, DEMAND: 8701, RARITY: 1298, DUPLICATION: 1, CONTENT_VALIDITY: 0, PHYSICAL_CONDITION: 0 }
+    const weights = { ...DEFAULT_DRAFT.weights, DEMAND: 8701, RARITY: 1298, DUPLICATION: 1, CONTENT_VALIDITY: 0 }
     const strengths = strengthsFromWeights(weights)
     expect(Math.max(...Object.values(strengths))).toBe(100)
     expect(weightsFromStrengths(strengths)).toEqual(weights)
@@ -133,7 +140,7 @@ describe('변경 내역', () => {
   })
 
   it('바뀐 기준 점수와 평가축만 평가축 순서로 돌려준다', () => {
-    const next = { threshold: 55, strengths: { ...saved.strengths, DEMAND: 80, DUPLICATION: 45 } }
+    const next = { threshold: 55, strengths: { ...saved.strengths, DEMAND: 65, DUPLICATION: 35 } }
     expect(diffScores(saved, next)).toStrictEqual({
       threshold: { from: 60, to: 55 },
       weights: [
@@ -180,7 +187,7 @@ describe('저장 시각 표시', () => {
 })
 
 describe('분류별 세부 가중치', () => {
-  const common = { DEMAND: 50, RARITY: 50, DUPLICATION: 50, CONTENT_VALIDITY: 50, PHYSICAL_CONDITION: 50 }
+  const common = { DEMAND: 50, RARITY: 50, DUPLICATION: 50, CONTENT_VALIDITY: 50 }
 
   it('따로 정하기 시작한 분류, 값을 바꾼 분류, 공통으로 되돌린 분류를 분류 순서대로 찾는다', () => {
     const saved = { '800': common, '900': common }

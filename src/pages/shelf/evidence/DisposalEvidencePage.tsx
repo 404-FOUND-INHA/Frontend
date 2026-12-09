@@ -101,6 +101,9 @@ function Evidence({ detail, threshold }: { detail: EvaluationDetailResponse; thr
           <h2 id="ev-chart-title">{rows.length > 0 ? `${rows.length}대 ` : ''}평가 지표별 점수</h2>
           <span className="ev-chip">가중합산</span>
         </div>
+        {composite.reason?.includes('- 물리적 상태 ') && (
+          <p className="ev-sub">종합 점수는 평가 당시 기준이며, 아래에는 현재 사용하는 지표만 표시합니다.</p>
+        )}
         {rows.length === 0 ? (
           <p className="ev-empty">평가 지표별 점수가 없습니다.</p>
         ) : (

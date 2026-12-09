@@ -265,7 +265,6 @@ describe('평가 근거 상세', () => {
       ['RARITY', 'JEV'],
       ['DUPLICATION', 'BACKEND'],
       ['CONTENT_VALIDITY', 'JEV'],
-      ['PHYSICAL_CONDITION', 'BACKEND'],
     ])
     expect(detail.jev!.evaluatedAt < detail.composite.evaluatedAt).toBe(true)
     for (const axis of detail.axes) {
@@ -278,11 +277,11 @@ describe('평가 근거 상세', () => {
     const without = getMockEvaluationDetail(store.snapshot(), COMPLETED_LATEST, find(store, 'NOT_EVALUABLE', 222).bookId)
     expect(without.jev).toBeNull()
     expect(without.composite.finalScore).toBeNull()
-    expect(without.axes).toHaveLength(3)
+    expect(without.axes).toHaveLength(2)
 
     const late = getMockEvaluationDetail(store.snapshot(), COMPLETED_LATEST, 293)
     expect(late.composite.finalScore).toBeNull()
-    expect(late.axes).toHaveLength(5)
+    expect(late.axes).toHaveLength(4)
     expect(late.jev!.evaluatedAt > late.composite.evaluatedAt).toBe(true)
   })
 

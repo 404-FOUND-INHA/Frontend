@@ -11,8 +11,7 @@ const VALID: EvaluationSettingsUpdateRequest = {
     { criterion: 'DEMAND', weight: 0.35 },
     { criterion: 'RARITY', weight: 0.2 },
     { criterion: 'DUPLICATION', weight: 0.15 },
-    { criterion: 'CONTENT_VALIDITY', weight: 0.15 },
-    { criterion: 'PHYSICAL_CONDITION', weight: 0.15 },
+    { criterion: 'CONTENT_VALIDITY', weight: 0.3 },
   ],
 }
 
@@ -35,7 +34,7 @@ describe('평가 설정 조회', () => {
     const store = createEvaluationSettingsStore([])
     expect(store.getActive()).toStrictEqual(DEFAULT_SETTINGS)
     expect(DEFAULT_SETTINGS).toMatchObject({ profileVersion: null, isDefault: true, disposalThreshold: 50, configuredBy: null })
-    expect(DEFAULT_SETTINGS.weights.map((w) => w.weight)).toStrictEqual([0.2, 0.2, 0.2, 0.2, 0.2])
+    expect(DEFAULT_SETTINGS.weights.map((w) => w.weight)).toStrictEqual([0.25, 0.25, 0.25, 0.25])
   })
 
   it('시드는 v1이 활성 상태다', () => {
@@ -72,19 +71,18 @@ describe('평가 설정 저장', () => {
       'RARITY',
       'DUPLICATION',
       'CONTENT_VALIDITY',
-      'PHYSICAL_CONDITION',
     ])
   })
 
   it('부동소수 오차가 있는 합계(0.1 + 0.2 …)도 정확히 1.0으로 판단한다', () => {
-    const weights = [0.1, 0.2, 0.3, 0.3, 0.1]
+    const weights = [0.1, 0.2, 0.3, 0.4]
     const request = { disposalThreshold: 50, weights: VALID.weights.map((w, i) => ({ ...w, weight: weights[i] })) }
     expect(storeWithSeed().update(request).profileVersion).toBe('v2')
   })
 
   it.each([
-    ['합계가 1.0을 넘으면', [0.4, 0.2, 0.2, 0.15, 0.15], '가중치의 합은 1.0 이어야 합니다. (현재 1.1)'],
-    ['합계가 1.0보다 작으면', [0.2, 0.2, 0.2, 0.15, 0.15], '가중치의 합은 1.0 이어야 합니다. (현재 0.9)'],
+    ['합계가 1.0을 넘으면', [0.4, 0.2, 0.2, 0.3], '가중치의 합은 1.0 이어야 합니다. (현재 1.1)'],
+    ['합계가 1.0보다 작으면', [0.2, 0.2, 0.2, 0.3], '가중치의 합은 1.0 이어야 합니다. (현재 0.9)'],
   ])('%s EVAL_001이고 저장하지 않는다', (_, weights, message) => {
     const store = storeWithSeed()
     const error = catchError(() =>

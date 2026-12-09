@@ -14,7 +14,6 @@ export const CRITERION_LABEL: Record<CriterionType, { name: string; hint: string
   RARITY: { name: '희소성', hint: '대체 불가성' },
   DUPLICATION: { name: '중복성', hint: '복본 현황' },
   CONTENT_VALIDITY: { name: '내용 유효성', hint: '시의성' },
-  PHYSICAL_CONDITION: { name: '물리적 상태', hint: '훼손도' },
 }
 
 /** 편집 중인 기준. threshold는 점(0~100, 소수 둘째 자리), weights는 만분율 정수(0~10000)다. */
@@ -23,10 +22,10 @@ export interface SettingsDraft {
   weights: Record<CriterionType, number>
 }
 
-/** Backend 기본값(EvaluationSettingsService.defaults): 기준 50점, 모든 평가축 20% */
+/** Backend 기본값(EvaluationSettingsService.defaults): 기준 50점, 모든 평가축 25% */
 export const DEFAULT_DRAFT: Readonly<SettingsDraft> = {
   threshold: 50,
-  weights: { DEMAND: 2000, RARITY: 2000, DUPLICATION: 2000, CONTENT_VALIDITY: 2000, PHYSICAL_CONDITION: 2000 },
+  weights: { DEMAND: 2500, RARITY: 2500, DUPLICATION: 2500, CONTENT_VALIDITY: 2500 },
 }
 
 /** 소수 둘째 자리로 맞춘다(부동소수 오차 제거). */
@@ -49,7 +48,7 @@ export function weightsFromStrengths(strengths: Record<CriterionType, number>): 
   const total = CRITERION_TYPES.reduce((sum, type) => sum + strengths[type], 0)
   if (total === 0) return { ...DEFAULT_DRAFT.weights }
 
-  const weights = { ...strengths }
+  const weights = { ...DEFAULT_DRAFT.weights }
   let remaining = WEIGHT_SCALE
   const remainders = CRITERION_TYPES.map((type) => {
     const exact = strengths[type] * WEIGHT_SCALE / total
@@ -74,7 +73,9 @@ export function toDraft(settings: EvaluationSettingsResponse): SettingsDraft {
     const item = settings.weights.find((w) => w.criterion === type)
     weights[type] = item ? Math.round(item.weight * WEIGHT_SCALE) : 0
   }
-  return { threshold: round2(settings.disposalThreshold), weights }
+  // 배포 전 응답이 캐시에 남아 있으면 현재 사용하는 항목끼리만 비율을 다시 맞춘다.
+  const legacy = settings.weights.some((w) => !CRITERION_TYPES.includes(w.criterion))
+  return { threshold: round2(settings.disposalThreshold), weights: legacy ? weightsFromStrengths(weights) : weights }
 }
 
 export function toRequest(draft: SettingsDraft): EvaluationSettingsUpdateRequest {

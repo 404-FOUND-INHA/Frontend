@@ -56,7 +56,7 @@ const TOP_CONTRIBUTION = '기여도가 가장 큰 평가축:'
 export function reasonSummary(reason: string | null): string | null {
   const lines = reason?.split('\n').map((line) => line.trim()).filter(Boolean) ?? []
   const top = lines.find((line) => line.startsWith(TOP_CONTRIBUTION))
-  if (top) return `가장 큰 영향: ${top.slice(TOP_CONTRIBUTION.length).trim()}`
+  if (top && !top.includes('물리적 상태')) return `가장 큰 영향: ${top.slice(TOP_CONTRIBUTION.length).trim()}`
   return lines[0] ?? null
 }
 
