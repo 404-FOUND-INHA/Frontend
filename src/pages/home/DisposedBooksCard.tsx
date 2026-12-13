@@ -7,9 +7,9 @@ import { disposedListPath } from './disposedPaths'
 /** 홈에 보여 줄 최근 폐기 확정 도서 수 */
 export const DISPOSED_PREVIEW_SIZE = 5
 
-/** 자료실에서 사서가 "폐기 대상으로 선정"한 도서(폐기 확정)의 최근 목록과 전체 권수 */
-export default function DisposedBooksCard({ zone, roomName }: { zone: string; roomName?: string }) {
-  const query = useDisposalDecisions({ decision: 'DISPOSE', zone, size: DISPOSED_PREVIEW_SIZE }, { staleTime: 0 })
+/** 전체 서가의 폐기 확정 도서 수와 최근 확정 목록 */
+export default function DisposedBooksCard() {
+  const query = useDisposalDecisions({ decision: 'DISPOSE', size: DISPOSED_PREVIEW_SIZE }, { staleTime: 0 })
   const total = query.data?.totalElements
 
   return (
@@ -20,8 +20,7 @@ export default function DisposedBooksCard({ zone, roomName }: { zone: string; ro
         </h3>
         <span className="home-card-meta">{total === undefined ? '' : `총 ${total}권`}</span>
       </div>
-      {roomName && <p className="home-card-room">{roomName}</p>}
-      <p className="home-card-sub">폐기 검토 후보 중 사서가 폐기 대상으로 선정한 도서</p>
+      <p className="home-card-sub">전체 서가 기준 · 최근 확정 순</p>
 
       {query.isPending ? (
         <p className="home-chart-empty">불러오는 중…</p>
@@ -46,7 +45,6 @@ export default function DisposedBooksCard({ zone, roomName }: { zone: string; ro
           )}
         </>
       )}
-      {/* 상세보기는 모든 자료실의 폐기 확정 도서를 보여 준다. 이 자료실에 없어도 다른 자료실을 볼 수 있게 항상 둔다. */}
       <Link to={disposedListPath()} className="home-more">
         상세보기
         <ChevronRightIcon size={16} />

@@ -12,7 +12,7 @@ import type { DisposalDecisionResponse } from '@/types/disposal/decision'
 import DisposedBooksCard, { DISPOSED_PREVIEW_SIZE } from './DisposedBooksCard'
 import DisposedBooksPage from './DisposedBooksPage'
 import { DIRECT_ENTRY_STATE, disposedListPath, isDirectEntry } from './disposedPaths'
-import { DISPOSED_VISIBLE_STEP, disposedCountText, searchDisposed } from './disposedView'
+import { DISPOSED_VISIBLE_STEP, disposedCountText, disposedOptions, readDisposedFilters, searchDisposed } from './disposedView'
 
 let client: QueryClient
 
@@ -69,6 +69,59 @@ describe('폐기 확정 도서 검색', () => {
   })
 })
 
+describe('폐기 확정 도서 상세 필터', () => {
+  const items = [
+    { ...book('다', '003', 'EM03'), sessionId: 4, sessionName: '정기', shelf: null, memo: '  ',
+      finalScore: null, decidedAt: '2026-11-02T09:00:00' },
+    { ...book('가', '001', 'EM01'), sessionId: 3, sessionName: '정기', shelf: { shelfId: 7, shelfCode: 'A-10' },
+      memo: '훼손', finalScore: 80.25, decidedAt: '2026-11-01T23:59:59.999999' },
+    { ...book('나', '002', 'EM02'), sessionId: 3, sessionName: '정기', shelf: { shelfId: 8, shelfCode: 'A-2' },
+      memo: null, finalScore: 0, decidedAt: '2026-11-01T00:00:00' },
+  ] as DisposalDecisionResponse[]
+  const filter = (params: string, keyword = '', sort = 'recent') =>
+    searchDisposed(items, keyword, readDisposedFilters(new URLSearchParams(params)), sort).map(b => b.title)
+
+  it('서가·회차·확정일·점수·메모와 검색어를 동시에 적용한다', () => {
+    const params = 'shelf=7&session=3&from=2026-11-01&to=2026-11-01&minScore=80.25&maxScore=80.25&memo=with'
+    expect(filter(params, 'em01')).toEqual(['가'])
+    expect(filter(params, 'em02')).toEqual([])
+    expect(filter('session=4&memo=with')).toEqual([])
+    expect(filter('session=3&shelf=8')).toEqual(['나'])
+  })
+
+  it('당일 자정부터 마지막 소수 초까지 포함하고 한쪽 범위도 적용한다', () => {
+    expect(filter('from=2026-11-01&to=2026-11-01')).toEqual(['가', '나'])
+    expect(filter('from=2026-11-02')).toEqual(['다'])
+    expect(filter('to=2026-11-01')).toEqual(['가', '나'])
+  })
+
+  it('점수 0과 미평가를 구분하고, 서가와 메모가 없는 책도 찾는다', () => {
+    expect(filter('minScore=0')).toEqual(['가', '나'])
+    expect(filter('maxScore=0')).toEqual(['나'])
+    expect(filter('memo=without')).toEqual(['다', '나'])
+    expect(filter('shelf=none')).toEqual(['다'])
+  })
+
+  it('점수 없는 도서는 점수순의 끝에 두며 원래 목록 순서는 유지한다', () => {
+    expect(filter('', '', 'high')).toEqual(['가', '나', '다'])
+    expect(filter('', '', 'low')).toEqual(['나', '가', '다'])
+    expect(filter('', '', 'title')).toEqual(['가', '나', '다'])
+    expect(filter('', '', 'oldest')).toEqual(['나', '가', '다'])
+    expect(filter('')).toEqual(['다', '가', '나'])
+  })
+
+  it('같은 이름의 회차는 번호로 구별하고 서가는 코드의 숫자 순으로 정렬한다', () => {
+    const { shelves, sessions } = disposedOptions(items)
+    expect([...sessions.values()]).toEqual(['#4 · 정기', '#3 · 정기'])
+    expect(shelves.get('none')).toBe('서가 미지정')
+    expect([...shelves.values()].filter(s => s.startsWith('A'))).toEqual(['A-2', 'A-10'])
+  })
+
+  it('주소의 잘못된 조건을 무시한다', () => {
+    expect(filter('shelf=x&from=2026-02-30&maxScore=-1&minScore=101&memo=x&session=0')).toHaveLength(3)
+  })
+})
+
 describe('폐기 확정 도서 목록 화면', () => {
   it('전체 자료실 칩과 자료실별 칩, 검색창을 보여 주고 기본은 전체다', async () => {
     await client.fetchQuery(allDisposalDecisionsQueryOptions('DISPOSE'))
@@ -101,22 +154,42 @@ describe('폐기 확정 도서 목록 화면', () => {
     expect(html.match(/class="home-disposed-item"/g)).toHaveLength(DISPOSED_VISIBLE_STEP)
     expect(html).toContain('더보기 (5권 남음)')
   })
+
+  it('더보기 이전에도 전체 목록에서 조건을 만족한 도서를 찾고 해제 버튼을 표시한다', async () => {
+    const many = Array.from({ length: 110 }, (_, i) => ({ ...SEED_DECISIONS[0], id: i + 1, memo: i === 0 ? '보존 기한' : null }))
+    resetDisposalDecisionStore(many)
+    await client.fetchQuery(allDisposalDecisionsQueryOptions('DISPOSE'))
+    const html = render('/disposed?memo=with')
+    expect(html).toContain('보존 기한')
+    expect(html).toContain('검색 결과 1권 / 총 110권')
+    expect(html).toContain('메모 있음 해제')
+    expect(html).toContain('전체 초기화')
+    expect(html).not.toContain('더보기')
+  })
 })
 
 describe('홈의 폐기 확정 도서 카드', () => {
-  const renderCard = (zone: string) =>
+  const renderCard = () =>
     renderToStaticMarkup(
       createElement(
         QueryClientProvider,
         { client },
-        createElement(MemoryRouter, null, createElement(DisposedBooksCard, { zone })),
+        createElement(MemoryRouter, null, createElement(DisposedBooksCard)),
       ),
     )
 
-  it('이 자료실에 폐기 확정 도서가 없어도 전체 목록으로 가는 상세보기를 보여 준다', async () => {
-    const zone = '폐기 도서 없는 자료실'
-    await client.fetchQuery(disposalDecisionsQueryOptions({ decision: 'DISPOSE', zone, size: DISPOSED_PREVIEW_SIZE }))
-    const html = renderCard(zone)
+  it('자료실 필터 없이 전체 권수와 최근 확정 도서 다섯 권을 보여 준다', async () => {
+    await client.fetchQuery(disposalDecisionsQueryOptions({ decision: 'DISPOSE', size: DISPOSED_PREVIEW_SIZE }))
+    const html = renderCard()
+    expect(html).toContain(`총 ${SEED_DECISIONS.filter(d => d.decision === 'DISPOSE').length}권`)
+    expect(html.match(/class="home-disposed-item"/g)).toHaveLength(DISPOSED_PREVIEW_SIZE)
+    expect(html).toMatch(/href="\/disposed"[^>]*>상세보기/)
+  })
+
+  it('폐기 확정 도서가 없어도 전체 목록으로 가는 상세보기를 보여 준다', async () => {
+    resetDisposalDecisionStore([])
+    await client.fetchQuery(disposalDecisionsQueryOptions({ decision: 'DISPOSE', size: DISPOSED_PREVIEW_SIZE }))
+    const html = renderCard()
     expect(html).toContain('폐기 확정된 도서가 없습니다')
     expect(html).toMatch(/href="\/disposed"[^>]*>상세보기/)
   })

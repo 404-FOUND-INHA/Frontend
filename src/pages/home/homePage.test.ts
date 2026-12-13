@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearTokens } from '@/auth/tokenStore'
 import { COMPLETED_SESSION_STATUSES, homeKeys, OPEN_SESSION_STATUSES } from '@/hooks/home/homeQueries'
 import { readAuthSession, scanMeQueryOptions } from '@/hooks/scan/authSession'
+import { memoryStorage } from '@/test/memoryStorage'
 import { signIn, storeTokens } from '@/test/scanAuth'
 import type { ScanSessionResponse, ScanSessionStatus } from '@/types/scan/api'
 import HomePage from './HomePage'
@@ -15,6 +16,7 @@ import HomePage from './HomePage'
 let client: QueryClient
 
 beforeEach(() => {
+  vi.stubGlobal('sessionStorage', memoryStorage())
   client = new QueryClient({
     defaultOptions: { queries: { retry: false, retryOnMount: false, refetchOnMount: false, staleTime: 60_000 } },
   })
@@ -23,6 +25,7 @@ beforeEach(() => {
 afterEach(() => {
   client.clear()
   clearTokens()
+  vi.unstubAllGlobals()
   vi.unstubAllEnvs()
 })
 
@@ -159,13 +162,46 @@ describe.each(['mock', 'http'] as const)('%s 모드의 진행 현황', (mode) =>
     expect(html).toContain('최근 1개 회차')
   })
 
-  it('추이와 폐기 확정 도서 카드에 각각 기준 자료실을 보이고, 제목 아래에는 없다', () => {
+  it('추이만 최근 확정 자료실을 기본 선택하고 폐기 확정은 전체 서가 기준이다', () => {
     signInIfHttp()
     seed([session(1, 'IN_PROGRESS', 'A'), session(4, 'COMPLETED', 'B')])
     const html = render()
 
-    expect(html.split('<p class="home-card-room">B (1층)</p>')).toHaveLength(3)
+    expect(html).toContain('aria-label="점검 추이 자료실"')
+    expect(html).toContain('<option value="B" selected="">B (1층)</option>')
+    expect(html).toContain('<option value="A">A (1층)</option>')
+    expect(html).toContain('<option value="C">C (1층)</option>')
+    expect(html).toContain('전체 서가 기준')
     expect(html).toContain('장서점검 한눈에 보기</h2></header>')
+  })
+
+  it('홈에 다시 진입하면 마지막 선택 자료실의 확정 회차만 조회한다', () => {
+    signInIfHttp()
+    seed([session(1, 'COMPLETED', 'A'), session(2, 'COMPLETED', 'B'), session(3, 'REVIEW', 'C')])
+    sessionStorage.setItem('libsync:home-trend-zone', 'A')
+    const html = render()
+    expect(html).toContain('<option value="A" selected="">A (1층)</option>')
+    expect(html).toContain('<th scope="row">회차 1</th>')
+    expect(client.getQueryState(homeKeys.analysis(2))).toBeUndefined()
+    expect(stats(html)).toEqual([['진행 중', '0개'], ['검토 중', '1개']])
+  })
+
+  it('저장된 자료실이 사라지면 최근 확정 자료실로 돌아간다', () => {
+    signInIfHttp()
+    seed([session(1, 'COMPLETED', 'B')])
+    sessionStorage.setItem('libsync:home-trend-zone', '삭제한 자료실')
+    expect(render()).toContain('<option value="B" selected="">B (1층)</option>')
+  })
+
+  it('점검할 수 있는 자료실이 없어도 전체 서가의 폐기 확정 내역을 볼 수 있다', () => {
+    signInIfHttp()
+    seed([])
+    client.setQueryData(homeKeys.rooms(), [])
+    const html = render()
+    expect(html).toContain('점검할 수 있는 자료실이 없습니다')
+    expect(html).not.toContain('새 점검 시작하기')
+    expect(html).toContain('폐기 확정 도서')
+    expect(html).toContain('href="/disposed"')
   })
 })
 

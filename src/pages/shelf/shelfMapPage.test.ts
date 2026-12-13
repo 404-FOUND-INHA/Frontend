@@ -18,6 +18,7 @@ import { shelfQueryOptions } from '@/hooks/scan/useShelf'
 import { shelvesQueryOptions } from '@/hooks/scan/useShelves'
 import { SEED_ZONES, createSeedData } from '@/mocks/scan/seed'
 import { getScanStore, resetScanStore } from '@/mocks/scan/store'
+import { memoryStorage } from '@/test/memoryStorage'
 import FloorSettingsDialog from './FloorSettingsDialog'
 import SessionShelfMapPage from './SessionShelfMapPage'
 import ShelfMapPage from './ShelfMapPage'
@@ -34,6 +35,7 @@ import { resetDisposalDecisionStore } from '@/mocks/disposal/decisionStore'
 let client: QueryClient
 
 beforeEach(() => {
+  vi.stubGlobal('sessionStorage', memoryStorage())
   resetDisposalDecisionStore([])
   resetScanStore({ now: () => Date.parse('2026-11-26T03:00:00Z') })
   client = new QueryClient({
@@ -44,6 +46,7 @@ beforeEach(() => {
 afterEach(() => {
   client.clear()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 const render = (path: string, route: string, element: ReactNode) =>
@@ -126,7 +129,7 @@ const markersOf = (html: string) =>
   )
 
 describe('서가 탭', () => {
-  it('배치도가 기본이고 픽셀 뷰는 직접 선택한 경우에만 열린다', async () => {
+  it('저장된 선택이 없으면 배치도가 기본이고 주소로 픽셀 뷰를 열 수 있다', async () => {
     await loadTab(SEED_ZONES.HUMANITIES, 5)
     const initial = renderTab(SEED_ZONES.HUMANITIES)
     expect(initial).toContain('class="shelf-node"')
@@ -135,6 +138,16 @@ describe('서가 탭', () => {
     const pixel = render('/shelf?zone=인문과학정보실&floor=3&view=pixel', '/shelf', createElement(ShelfMapPage))
     expect(pixel).not.toContain('class="shelf-node"')
     expect(pixel).toMatch(/aria-pressed="true"><svg[^]*?<\/svg>픽셀 뷰<\/button>/)
+  })
+
+  it('서가 탭을 다시 열면 마지막 보기 방식을 사용하고 직접 지정한 주소를 우선한다', async () => {
+    await loadTab(SEED_ZONES.PERIODICALS, 4)
+    sessionStorage.setItem('libsync:shelf-view', 'pixel')
+    expect(renderTab()).not.toContain('class="shelf-node"')
+    expect(renderTab()).toMatch(/aria-pressed="true"><svg[^]*?<\/svg>픽셀 뷰<\/button>/)
+    sessionStorage.setItem('libsync:shelf-view', 'map')
+    expect(renderTab()).toContain('class="shelf-node"')
+    expect(render('/shelf?view=pixel', '/shelf', createElement(ShelfMapPage))).not.toContain('class="shelf-node"')
   })
 
   it('설정 팝업에서 현재 자료실을 기본 선택하고 동명의 다른 층도 선택지로 표시한다', () => {

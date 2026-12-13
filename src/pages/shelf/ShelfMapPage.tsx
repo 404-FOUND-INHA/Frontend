@@ -9,6 +9,7 @@ import Page from '@/components/common/Page'
 import { useScanSession } from '@/hooks/scan/useScanSession'
 import { useScanPermission } from '@/hooks/scan/useScanPermission'
 import { useShelf } from '@/hooks/scan/useShelf'
+import { useViewPreference } from '@/hooks/useViewPreference'
 import { parseSessionId } from '@/pages/scan/scanDetailView'
 import RoomSelect from './RoomSelect'
 import ShelfMapView, { ShelfMapActions, ShelfMapToolbar, type MapBasis, type MapProblem } from './ShelfMapView'
@@ -21,7 +22,8 @@ export default function ShelfMapPage() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [params, setParams] = useSearchParams()
   const location = useLocation()
-  const pixel = params.get('view') === 'pixel'
+  const [savedView, saveView] = useViewPreference('shelf-view')
+  const pixel = (params.get('view') ?? savedView) === 'pixel'
   const targetId = parseSessionId(params.get('shelfId') ?? undefined)
   const target = useShelf(targetId ?? Number.NaN)
   const { permission } = useScanPermission()
@@ -51,6 +53,7 @@ export default function ShelfMapPage() {
 
   function changeView(showPixel: boolean) {
     if (pixel === showPixel) return
+    saveView(showPixel ? 'pixel' : 'map')
     const next = new URLSearchParams(params)
     if (showPixel) next.set('view', 'pixel')
     else next.delete('view')
