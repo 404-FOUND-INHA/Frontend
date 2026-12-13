@@ -1,19 +1,23 @@
 import { motion } from 'motion/react'
-import { ArrowLeft, ArrowRight, ArrowUpRight, ArrowRightLeft, Undo2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUpRight, ArrowRightLeft, Maximize, Scan, Undo2 } from 'lucide-react'
 import { suggestedPosition } from '@/pages/shelf/detail/shelfBookOrder'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ExpectedPosition } from '@/pages/shelf/detail/missingPosition'
 import type { ShelfBook } from '@/pages/shelf/detail/shelfDetailModel'
 import { bookStatusLabel } from '@/pages/shelf/detail/shelfDetailText'
 import type { BrowseTarget } from '@/pages/shelf/detail/shelfLayout'
+import { useShelfCapture } from '@/hooks/scan/useShelfCapture'
+import ShelfPhoto from './ShelfPhoto'
 
 interface Props {
+  sessionId: number
   shelfId: number
   books: ShelfBook[]
   expected: ExpectedPosition[]
   order: BrowseTarget[]
   current?: BrowseTarget
   onChoose: (target: BrowseTarget) => void
+  onClear: () => void
   children: ReactNode
 }
 
@@ -32,8 +36,9 @@ function describeBook(book: ShelfBook) {
 }
 
 /** Both views use the viewer's ordered targets. A missing candidate is an estimate, never an observation. */
-export default function MonitorShelf({ shelfId, books, expected, order, current, onChoose, children }: Props) {
+export default function MonitorShelf({ sessionId, shelfId, books, expected, order, current, onChoose, onClear, children }: Props) {
   const [showFront, setShowFront] = useState(false)
+  const [fullPhoto, setFullPhoto] = useState(false)
   const [previewId, setPreviewId] = useState<number | null>(null)
   const strip = useRef<HTMLDivElement>(null)
   const observed = new Map(books.map((book, index) => [
@@ -56,6 +61,9 @@ export default function MonitorShelf({ shelfId, books, expected, order, current,
   // Preview only the front view. The observation order, review state and viewer stay untouched.
   const canPreview = front && selected >= 0 && position !== null
   const moving = canPreview && previewId === current?.id
+  const { capture, loading, failed, retry } = useShelfCapture(sessionId, shelfId, front && books.length > 0)
+  const photo = !moving && capture?.spines.some(region => observed.has(region.observationId)) ? capture : null
+  const showStrip = !photo && !loading
   if (previewId !== null && !moving) setPreviewId(null)
   const displayed = [...entries]
   if (moving) {
@@ -71,7 +79,7 @@ export default function MonitorShelf({ shelfId, books, expected, order, current,
     observer.observe(panel)
     if (panel.firstElementChild) observer.observe(panel.firstElementChild)
     return () => observer.disconnect()
-  }, [entries.length])
+  }, [entries.length, showStrip])
 
   function scroll(direction: number) {
     const panel = strip.current
@@ -88,16 +96,19 @@ export default function MonitorShelf({ shelfId, books, expected, order, current,
     if (left < panel.scrollLeft || left + button.offsetWidth > panel.scrollLeft + panel.clientWidth) {
       panel.scrollLeft = left + (button.offsetWidth - panel.clientWidth) / 2
     }
-  }, [activeIndex, front])
+  }, [activeIndex, front, showStrip])
   return (
     <>
-      <div className="shelf-views">
+      <div className="shelf-views" data-photo={front && !!photo}>
         {/* Keep the viewer mounted even while the book list is loading. */}
         <div className="shelf-view" inert={front}>{children}</div>
         {hasBooks && (
           <>
             <div className="shelf-view" inert={!front}>
-              <motion.div layoutScroll className="book-strip" ref={strip} role="group"
+              {photo && <ShelfPhoto key={photo.url} capture={photo} full={fullPhoto} observed={observed} current={current}
+                onChoose={onChoose} onClear={onClear} />}
+              {!photo && loading && <div className="capture-loading" role="status">촬영 사진 불러오는 중…</div>}
+              {showStrip && <motion.div layoutScroll className="book-strip" ref={strip} role="group"
                 aria-label={moving ? '이동 후 예상 순서' : '서가 배치 순서'}>
                 <div className="spines">
                   {displayed.map(({ target, title, code, label, tone, number }, index) => (
@@ -112,7 +123,10 @@ export default function MonitorShelf({ shelfId, books, expected, order, current,
                     </motion.button>
                   ))}
                 </div>
-              </motion.div>
+              </motion.div>}
+              {showStrip && failed && !moving && (
+                <button type="button" className="capture-retry" onClick={() => void retry()}>촬영 사진 다시 불러오기</button>
+              )}
             </div>
             <button
               type="button"
@@ -130,18 +144,24 @@ export default function MonitorShelf({ shelfId, books, expected, order, current,
         )}
         {front && (
           <div className="shelf-move">
-            {canPreview && (
+            {canPreview && !loading && (
               <>
                 <span role="status">{moving ? '이동 후 예상 순서' : '청구기호 기준'}
                   <strong>{selected + 1}번째 → {position}번째</strong>
                 </span>
                 <button type="button" className="move-toggle" onClick={() => setPreviewId(moving ? null : entries[selected].target.id)}>
                   {moving ? <Undo2 size={16} aria-hidden /> : <ArrowRightLeft size={16} aria-hidden />}
-                  {moving ? '원래 순서로' : '이동 미리보기'}
+                  {moving ? (capture ? '사진으로 돌아가기' : '원래 순서로') : '이동 미리보기'}
                 </button>
               </>
             )}
-            {overflow && (
+            {photo && (
+              <button type="button" className="capture-fit" onClick={() => setFullPhoto(value => !value)}>
+                {fullPhoto ? <Scan size={16} aria-hidden /> : <Maximize size={16} aria-hidden />}
+                {fullPhoto ? '책등 확대' : '전체 사진'}
+              </button>
+            )}
+            {showStrip && overflow && (
               <>
                 <button type="button" aria-label="왼쪽 도서 보기" onClick={() => scroll(-1)}><ArrowLeft size={17} /></button>
                 <button type="button" aria-label="오른쪽 도서 보기" onClick={() => scroll(1)}><ArrowRight size={17} /></button>

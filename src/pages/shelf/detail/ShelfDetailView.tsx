@@ -88,7 +88,9 @@ function notesOf({ books, entry, observationStatus, disposal, expected }: ShelfM
     notes.push('소재불명·폐기 검토 후보는 확정 후 산출됩니다.')
   }
   if (basis.status === 'ready' && basis.session.status === 'REVIEW') notes.push(PENDING_LOCATION_TEXT)
-  if (expected.length > 0) notes.push('빨간 점선은 소재불명 도서의 예상 배치 위치입니다.')
+  if (expected.length > 0) notes.push(monitor
+    ? '소재불명 도서의 예상 위치는 2D · 3D 보기에서 빨간 점선으로 표시됩니다.'
+    : '빨간 점선은 소재불명 도서의 예상 배치 위치입니다.')
   if (entry.inspection === 'observed') {
     if (books === null) {
       notes.push(observationStatus === 'loading' ? '도서를 불러오는 중…' : '도서 목록을 확인할 수 없습니다.')
@@ -265,7 +267,7 @@ function ShelfDetailBoard({
 
   const notes = notesOf(model, basis, monitor)
   const unlocated = model.unlocated?.length ? model.unlocated : null
-  // 조치 시트가 열려 있으면 서가 영역을 넓히도록 안내와 아래의 목록을 감춘다.
+  // 모바일에서는 조치 시트를 위해 안내를 감춘다. 모니터에서는 사진과 선택 영역의 위치를 유지한다.
   const acting = action.active
   const unlocatedOpen = !acting && unlocated !== null && openUnlocated
   // 펼친 목록이 서가를 밀어 줄이지 않도록, 펼치기 직전의 높이를 지키고 본문을 스크롤한다.
@@ -307,7 +309,7 @@ function ShelfDetailBoard({
         </ul>
       </div>
 
-      {!acting && notes.length > 0 && (
+      {(!acting || monitor) && notes.length > 0 && (
         <ul className="shelf-detail-notes">
           {notes.map((note) => (
             <li key={note}>{note}</li>
@@ -330,7 +332,8 @@ function ShelfDetailBoard({
         style={unlocatedOpen && listStageHeight !== null ? { flex: `0 0 ${listStageHeight}px` } : undefined}
       >
         {monitor ? (
-          <MonitorShelf shelfId={entry.shelfId} books={books} expected={model.expected} order={order} current={current} onChoose={jumpTo}>
+          <MonitorShelf sessionId={sessionId} shelfId={entry.shelfId} books={books} expected={model.expected}
+            order={order} current={current} onChoose={jumpTo} onClear={() => open(null)}>
             {viewer}
           </MonitorShelf>
         ) : viewer}
