@@ -1,8 +1,10 @@
 import { lazy, Suspense, useState, type PointerEvent } from 'react'
+import SearchSelect from '@/components/common/SearchSelect'
+import { formatRoomName } from '@/pages/scan/scanCreateForm'
 import type { ShelfMarker } from '@/pages/shelf/shelfMapModel'
 import { useSessionStatusQueries } from '@/hooks/home/homeQueries'
 import { LEGEND_MARKERS, MARKER_LABEL } from '@/pages/shelf/shelfMapText'
-import type { ScanSessionResponse } from '@/types/scan/api'
+import type { ScanRoomResponse, ScanSessionResponse } from '@/types/scan/api'
 import { sessionShortLabel, statusCounts, trendDelta, type StatusCounts } from './homeView'
 
 const books = (value: number | null) => value === null ? '—' : value.toLocaleString('ko-KR') + '권'
@@ -46,8 +48,9 @@ function TrendLine({ values, active, onInspect }: {
 interface TrendCardProps {
   /** 오래된 순의 확정 회차 전체 */
   sessions: ScanSessionResponse[]
-  /** 기준 자료실의 표시 이름 */
-  roomName: string
+  rooms: ScanRoomResponse[]
+  zone: string
+  onZoneChange: (zone: string) => void
 }
 
 const MAX_TREND_SESSIONS = 10
@@ -56,7 +59,7 @@ function showLatest(element: HTMLDivElement | null) {
   if (element) element.scrollLeft = element.scrollWidth
 }
 
-export default function TrendCard({ sessions: available, roomName }: TrendCardProps) {
+export default function TrendCard({ sessions: available, rooms, zone, onZoneChange }: TrendCardProps) {
   const [count, setCount] = useState(3)
   const limit = Math.min(available.length, MAX_TREND_SESSIONS)
   const sessions = available.slice(-Math.min(count, limit))
@@ -95,24 +98,34 @@ export default function TrendCard({ sessions: available, roomName }: TrendCardPr
         <h3 id="home-trend-title" className="home-card-title">
           회차별 점검 추이
         </h3>
-        {available.length > 0 && (
-          <select
-            className="home-trend-count"
-            aria-label="최근 점검 회차 수"
-            value={sessions.length}
-            disabled={limit === 1}
-            onChange={(event) => {
-              setCount(Number(event.target.value))
+        <div className="home-trend-filters">
+          <SearchSelect
+            label="점검 추이 자료실"
+            options={rooms.map((room) => ({ value: room.zone, label: formatRoomName(room) }))}
+            value={zone}
+            onChange={(next) => {
+              onZoneChange(next)
               inspect(-1)
             }}
-          >
-            {Array.from({ length: limit }, (_, i) => (
-              <option key={i + 1} value={i + 1}>최근 {i + 1}개 회차</option>
-            ))}
-          </select>
-        )}
+          />
+          {available.length > 0 && (
+            <select
+              className="home-trend-count"
+              aria-label="최근 점검 회차 수"
+              value={sessions.length}
+              disabled={limit === 1}
+              onChange={(event) => {
+                setCount(Number(event.target.value))
+                inspect(-1)
+              }}
+            >
+              {Array.from({ length: limit }, (_, i) => (
+                <option key={i + 1} value={i + 1}>최근 {i + 1}개 회차</option>
+              ))}
+            </select>
+          )}
+        </div>
       </div>
-      <p className="home-card-room">{roomName}</p>
 
       {sessions.length === 0 ? (
         <p className="home-chart-empty">확정한 점검 회차가 없습니다</p>

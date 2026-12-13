@@ -12,7 +12,7 @@ import {
 } from '@/hooks/home/homeQueries'
 import { latestFinalizedSession } from '@/hooks/scan/useLatestCompletedSession'
 import { useScanPermission } from '@/hooks/scan/useScanPermission'
-import { formatRoomName } from '@/pages/scan/scanCreateForm'
+import { useViewPreference } from '@/hooks/useViewPreference'
 import { SESSION_STATUS_LABEL, STATUS_QUERY_PARAM } from '@/pages/scan/scanListView'
 import { scanPaths } from '@/pages/scan/scanPaths'
 import DisposedBooksCard from './DisposedBooksCard'
@@ -39,8 +39,9 @@ function HomeFrame({ children }: { children: ReactNode }) {
   )
 }
 
-/** 홈: 전체 자료실의 장서점검 진행 현황과 기준 자료실의 최근 확정 회차 상태 추이 */
+/** 진행 현황과 폐기 확정은 전체 기준이고, 점검 추이만 선택한 자료실 기준이다. */
 export default function HomePage() {
+  const [trendZone, setTrendZone] = useViewPreference('home-trend-zone')
   const rooms = useHomeRooms()
   const completed = useCompletedSessions()
   const open = useOpenSessions()
@@ -72,17 +73,8 @@ export default function HomePage() {
     )
   }
 
-  const room = pickRoom(rooms.data, latestFinalizedSession(completed.data), open.data)
-  if (!room) {
-    return (
-      <HomeFrame>
-        <p className="home-state">점검할 수 있는 자료실이 없습니다</p>
-      </HomeFrame>
-    )
-  }
-
-  const trend = finalizedRoomSessions(completed.data, room.zone)
-  const roomName = formatRoomName(room)
+  const room = rooms.data.find((r) => r.zone === trendZone)
+    ?? pickRoom(rooms.data, latestFinalizedSession(completed.data), open.data)
   const lists = [
     { query: open, sessions: open.data, invalidated: openInvalidated },
     { query: completed, sessions: completed.data, invalidated: completedInvalidated },
@@ -110,9 +102,20 @@ export default function HomePage() {
         {summary.kind === 'progress' && (
           <ProgressCard {...summary} busy={open.isFetching || completed.isFetching} retry={retry} />
         )}
-        {summary.kind === 'empty' && <EmptyHeroCard />}
-        <TrendCard sessions={trend} roomName={roomName} />
-        <DisposedBooksCard zone={room.zone} roomName={roomName} />
+        {room && summary.kind === 'empty' && <EmptyHeroCard />}
+        {room ? (
+          <TrendCard
+            sessions={finalizedRoomSessions(completed.data, room.zone)}
+            rooms={rooms.data}
+            zone={room.zone}
+            onZoneChange={setTrendZone}
+          />
+        ) : (
+          <div className="home-card">
+            <p className="home-chart-empty">점검할 수 있는 자료실이 없습니다</p>
+          </div>
+        )}
+        <DisposedBooksCard />
       </div>
     </HomeFrame>
   )

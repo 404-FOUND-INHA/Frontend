@@ -282,7 +282,7 @@
     box-shadow: none; border-radius: 0; border: 0; border-bottom: 1px solid var(--app-border);
     padding: 16px 0;
   }
-  .app :is(.home-trend-count,.bd-actions > *,.bd-decisions a,.catalog-add,.catalog-search,
+  .app :is(.bd-actions > *,.bd-decisions a,.catalog-add,.catalog-search,
     .catalog-filters select,.filter-open,.catalog-list,.st-card,.home-cta) { border-radius: 5px; }
   .home:has(.home-hero), .app .book-dashboard, .scan-list .scan-cards { padding-block: 0; gap: 0; }
   .home:has(.home-hero) .home-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

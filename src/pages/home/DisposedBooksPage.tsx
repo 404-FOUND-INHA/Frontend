@@ -1,18 +1,26 @@
-import { useId, useState } from 'react'
+import { SlidersHorizontal } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import Page from '@/components/common/Page'
 import { SearchIcon } from '@/components/common/icons'
 import { useAllDisposalDecisions } from '@/hooks/disposal/useDisposalDecisions'
 import { useHomeRooms } from '@/hooks/home/homeQueries'
 import DisposedBookItem from './DisposedBookItem'
+import DisposedFilterDialog from './DisposedFilterDialog'
 import { DIRECT_ENTRY_STATE, isDirectEntry } from './disposedPaths'
-import { DISPOSED_VISIBLE_STEP, disposedCountText, searchDisposed } from './disposedView'
+import {
+  DISPOSED_SORTS,
+  DISPOSED_VISIBLE_STEP,
+  disposedCountText,
+  disposedOptions,
+  disposedTags,
+  EMPTY_DISPOSED_FILTERS,
+  readDisposedFilters,
+  searchDisposed,
+} from './disposedView'
 import './home.css'
 
-/**
- * 폐기 확정 도서 목록(홈의 폐기 확정 도서 카드의 상세보기). 자료실을 고르고 제목·청구기호·등록번호로 찾는다.
- * 고른 자료실은 주소(?zone=)에 남겨 뒤로 가기와 새로고침에도 유지한다. 없으면 전체 자료실이다.
- */
+/** 자료실·상세 필터·정렬은 주소에 남기고 검색어는 한글 조합을 끊지 않도록 화면에서만 관리한다. */
 export default function DisposedBooksPage() {
   const navigate = useNavigate()
   const direct = isDirectEntry(useLocation())
@@ -22,17 +30,39 @@ export default function DisposedBooksPage() {
   const zone = params.get('zone')?.trim() || undefined
   const [keyword, setKeyword] = useState('')
   const [visible, setVisible] = useState(DISPOSED_VISIBLE_STEP)
-  const searchId = useId()
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const page = useRef<HTMLDivElement>(null)
 
   const rooms = useHomeRooms()
   const query = useAllDisposalDecisions('DISPOSE', zone)
   const data = query.data
-  const matched = data ? searchDisposed(data.items, keyword) : []
+  const filters = readDisposedFilters(params)
+  const requestedSort = params.get('sort')
+  const sort = requestedSort && Object.hasOwn(DISPOSED_SORTS, requestedSort) ? requestedSort : 'recent'
+  const options = useMemo(() => disposedOptions(data?.items ?? []), [data])
+  const tags = disposedTags(filters, options)
+  const matched = data ? searchDisposed(data.items, keyword, filters, sort) : []
+  const filtering = !!keyword.trim() || tags.length > 0
+
+  function resetResults() {
+    setVisible(DISPOSED_VISIBLE_STEP)
+    page.current?.scrollIntoView({ block: 'start' })
+  }
+
+  function update(changes: Record<string, string>) {
+    const next = new URLSearchParams(params)
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) next.set(key, value)
+      else next.delete(key)
+    }
+    setParams(next, { replace: true, flushSync: true, state: direct ? DIRECT_ENTRY_STATE : undefined })
+    resetResults()
+  }
 
   const selectZone = (next: string | undefined) => {
     if (next === zone) return
-    setParams(next ? { zone: next } : {}, { replace: true, state: direct ? DIRECT_ENTRY_STATE : undefined })
-    setVisible(DISPOSED_VISIBLE_STEP)
+    // 서가와 회차 선택지는 자료실마다 다르다.
+    update({ zone: next ?? '', shelf: '', session: '' })
   }
   // 주소로 들어온 자료실이 목록에 없어도(이름 변경 등) 칩으로 보여 준다.
   const zones = [...(rooms.data?.map((room) => room.zone) ?? [])]
@@ -40,54 +70,78 @@ export default function DisposedBooksPage() {
 
   return (
     <Page title="폐기 확정 도서" tone="gray" onBack={back}>
-      <div className="home disposed-page">
+      <div ref={page} className="home disposed-page">
         <div className="disposed-controls">
-          <div className="disposed-zones" role="group" aria-label="자료실 선택">
-            {[undefined, ...zones].map((value) => (
-              <button
-                key={value ?? 'all'}
-                type="button"
-                className={value === zone ? 'disposed-zone disposed-zone--on' : 'disposed-zone'}
-                aria-pressed={value === zone}
-                onClick={() => selectZone(value)}
-              >
-                {value ?? '전체'}
-              </button>
-            ))}
+          <div className="disposed-rooms">
+            <div className="disposed-zones" role="group" aria-label="자료실 선택">
+              {[undefined, ...zones].map((value) => (
+                <button
+                  key={value ?? ''}
+                  type="button"
+                  className={value === zone ? 'disposed-zone disposed-zone--on' : 'disposed-zone'}
+                  aria-pressed={value === zone}
+                  onClick={() => selectZone(value)}
+                >
+                  {value ?? '전체'}
+                </button>
+              ))}
+            </div>
+            {rooms.isError && (
+              <p className="disposed-note" role="alert">
+                자료실 목록을 불러오지 못했습니다.{' '}
+                <button type="button" className="disposed-link" disabled={rooms.isFetching} onClick={() => void rooms.refetch()}>
+                  다시 시도
+                </button>
+              </p>
+            )}
           </div>
-          {rooms.isError && (
-            <p className="disposed-note" role="alert">
-              자료실 목록을 불러오지 못했습니다.{' '}
-              <button type="button" className="disposed-link" disabled={rooms.isFetching} onClick={() => void rooms.refetch()}>
-                다시 시도
-              </button>
-            </p>
-          )}
-          <label className="disposed-search" htmlFor={searchId}>
-            <SearchIcon size={18} />
-            <input
-              id={searchId}
-              type="search"
-              placeholder="제목, 청구기호, 등록번호로 검색"
-              value={keyword}
-              onChange={(event) => {
-                setKeyword(event.target.value)
-                setVisible(DISPOSED_VISIBLE_STEP)
-              }}
-            />
-          </label>
+          <div className="catalog-tools disposed-tools">
+            <label className="disposed-search">
+              <SearchIcon size={18} />
+              <input
+                aria-label="폐기 확정 도서 검색"
+                type="search"
+                placeholder="제목, 청구기호, 등록번호로 검색"
+                value={keyword}
+                onChange={(event) => {
+                  setKeyword(event.target.value)
+                  resetResults()
+                }}
+              />
+            </label>
+            <button type="button" className="filter-open" aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}>
+              <SlidersHorizontal size={17} aria-hidden />
+              상세 필터{tags.length > 0 && <b>{tags.length}</b>}
+            </button>
+          </div>
         </div>
 
         <section className="home-card disposed-card" aria-labelledby="disposed-title">
-          <div className="home-card-head">
+          <div className="disposed-heading">
             <h2 id="disposed-title" className="home-card-title">
               {zone ?? '전체 자료실'}
             </h2>
             <span className="home-card-meta" aria-live="polite">
-              {data ? disposedCountText(data.total, matched.length, keyword) : ''}
+              {data ? disposedCountText(data.total, matched.length, keyword, tags.length > 0) : ''}
             </span>
+            <select aria-label="폐기 확정 도서 정렬" value={sort}
+              onChange={e => update({ sort: e.target.value === 'recent' ? '' : e.target.value })}>
+              {Object.entries(DISPOSED_SORTS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
           </div>
-          <p className="home-card-sub">사서가 폐기 대상으로 선정한 도서 (최근 확정 순)</p>
+          {(filtering || zone || sort !== 'recent') && (
+            <div className="catalog-tags disposed-tags">
+              {tags.map(({ label, clear }) => (
+                <button key={Object.keys(clear)[0]} type="button" onClick={() => update(clear)} aria-label={`${label} 해제`}>
+                  {label}<span aria-hidden>×</span>
+                </button>
+              ))}
+              <button type="button" className="disposed-reset" onClick={() => {
+                setKeyword('')
+                update({ ...EMPTY_DISPOSED_FILTERS, zone: '', sort: '' })
+              }}>전체 초기화</button>
+            </div>
+          )}
 
           {!data ? (
             query.isError ? (
@@ -102,7 +156,7 @@ export default function DisposedBooksPage() {
             )
           ) : matched.length === 0 ? (
             <p className="home-chart-empty">
-              {keyword.trim() && data.total > 0 ? '검색어와 일치하는 도서가 없습니다' : '폐기 확정된 도서가 없습니다'}
+              {filtering ? '조건에 맞는 도서가 없습니다' : '폐기 확정된 도서가 없습니다'}
             </p>
           ) : (
             <>
@@ -124,6 +178,12 @@ export default function DisposedBooksPage() {
           )}
         </section>
       </div>
+      {filtersOpen && <DisposedFilterDialog filters={filters} options={options}
+        onClose={() => setFiltersOpen(false)}
+        onApply={(next) => {
+          update(next)
+          setFiltersOpen(false)
+        }} />}
     </Page>
   )
 }

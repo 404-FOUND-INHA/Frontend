@@ -40,12 +40,17 @@ function render(count: number) {
     createElement(
       QueryClientProvider,
       { client },
-      createElement(TrendCard, { sessions: finalizedRoomSessions(completed, 'A'), roomName: 'A자료실 (1층)' }),
+      createElement(TrendCard, {
+        sessions: finalizedRoomSessions(completed, 'A'),
+        rooms: [{ zone: 'A', floorNo: 1, shelfCount: 1, hasOpenSession: false }],
+        zone: 'A',
+        onZoneChange: () => {},
+      }),
     ),
   )
 }
 
-const meta = (html: string) => /<option [^>]*selected=""[^>]*>([^<]*)<\/option>/.exec(html)?.[1] ?? null
+const meta = (html: string) => /<option [^>]*selected=""[^>]*>(최근 [^<]*)<\/option>/.exec(html)?.[1] ?? null
 /** 표에 실린 회차 이름(표시 순서) */
 const rows = (html: string) => [...html.matchAll(/<th scope="row">([^<]*)<\/th>/g)].map((m) => m[1])
 const series = (html: string) => html.split('class="home-mini-line"').length - 1
@@ -53,11 +58,12 @@ const series = (html: string) => html.split('class="home-mini-line"').length - 1
 const EMPTY = '확정한 점검 회차가 없습니다'
 
 describe('회차별 상태 추이', () => {
-  it('완료 회차가 없으면 회차 수 문구 없이 안내만 보인다', () => {
+  it('완료 회차가 없어도 자료실 선택은 유지하고 회차 수 선택만 숨긴다', () => {
     const html = render(0)
 
     expect(meta(html)).toBeNull()
-    expect(html).not.toContain('<select')
+    expect(html).toContain('aria-label="점검 추이 자료실"')
+    expect(html).not.toContain('aria-label="최근 점검 회차 수"')
     expect(html).toContain(EMPTY)
     expect(series(html)).toBe(0)
   })
@@ -90,14 +96,14 @@ describe('회차별 상태 추이', () => {
 
   it('처음에는 최근 세 회차만 조회한다', () => {
     const html = render(6)
-    expect(html.match(/<option /g)).toHaveLength(6)
+    expect(html.match(/>최근 \d+개 회차<\/option>/g)).toHaveLength(6)
     expect(html).toContain('최근 6개 회차')
     expect(client.getQueryState(homeKeys.analysis(3))).toBeUndefined()
     expect(client.getQueryState(homeKeys.analysis(4))).toBeDefined()
   })
 
   it.each([0, 3])('완료 회차 %i개: 기준 자료실 이름을 카드 안에 보인다', (count) => {
-    expect(render(count)).toContain('<p class="home-card-room">A자료실 (1층)</p>')
+    expect(render(count)).toContain('<option value="A" selected="">A (1층)</option>')
   })
 
   it('받은 상태별 권수를 그래프와 표에 보인다', () => {
