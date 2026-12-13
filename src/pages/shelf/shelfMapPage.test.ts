@@ -126,6 +126,17 @@ const markersOf = (html: string) =>
   )
 
 describe('서가 탭', () => {
+  it('배치도가 기본이고 픽셀 뷰는 직접 선택한 경우에만 열린다', async () => {
+    await loadTab(SEED_ZONES.HUMANITIES, 5)
+    const initial = renderTab(SEED_ZONES.HUMANITIES)
+    expect(initial).toContain('class="shelf-node"')
+    expect(initial).toContain('aria-label="서가 보기 방식"')
+    expect(initial).toMatch(/aria-pressed="true"><svg[^]*?<\/svg>배치도<\/button>/)
+    const pixel = render('/shelf?zone=인문과학정보실&floor=3&view=pixel', '/shelf', createElement(ShelfMapPage))
+    expect(pixel).not.toContain('class="shelf-node"')
+    expect(pixel).toMatch(/aria-pressed="true"><svg[^]*?<\/svg>픽셀 뷰<\/button>/)
+  })
+
   it('설정 팝업에서 현재 자료실을 기본 선택하고 동명의 다른 층도 선택지로 표시한다', () => {
     client.setQueryData(floorListOptions.queryKey, [
       { id: 1, zone: '공학자료실', floorNo: 3, revision: 0 },

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { searchBooks } from '@/api/books'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import './books.css'
@@ -43,6 +43,8 @@ export default function BookSearchDialog({ onClose }: { onClose: () => void }) {
 
 function SearchResults({ keyword, onClose }: { keyword: string; onClose: () => void }) {
   const [page, setPage] = useState(0)
+  const [params] = useSearchParams()
+  const view = params.get('view') === 'pixel' ? '&view=pixel' : ''
   const query = useQuery({
     queryKey: ['books', 'search', keyword, page],
     queryFn: ({ signal }) => searchBooks(keyword, page, signal),
@@ -69,7 +71,7 @@ function SearchResults({ keyword, onClose }: { keyword: string; onClose: () => v
           )
           return (
             <li key={book.id}>
-              {shelf ? <Link to={`/shelf?shelfId=${shelf.id}`} onClick={onClose}>{label}</Link>
+              {shelf ? <Link to={`/shelf?shelfId=${shelf.id}${view}`} onClick={onClose}>{label}</Link>
                 : <div className="book-search-unassigned">{label}</div>}
             </li>
           )

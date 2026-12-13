@@ -5,8 +5,8 @@ import { buildShelfMapModel, type ShelfMapEntry } from '@/pages/shelf/shelfMapMo
 import { MARKER_LABEL } from '@/pages/shelf/shelfMapText'
 import { useShelfRoundData } from '@/pages/shelf/useShelfRoundData'
 import { FROM_MAP_STATE, shelfPaths } from '@/pages/shelf/shelfPaths'
-import ReviewLibrarian from './ReviewLibrarian'
-import { renderRoom, layoutRoom, ROOM_HEIGHT, ROOM_WIDTH, type Layout } from './roomPixels'
+import RoomArtwork from './RoomArtwork'
+import { layoutRoom, ROOM_HEIGHT, ROOM_WIDTH, type Layout } from './roomPixels'
 import './scanRoom.css'
 
 // Reuse the shelf tab's unresolved counts, including changes made since the scan.
@@ -134,12 +134,6 @@ function RoomScene({
   sessionId: number
   actor: 'camera' | 'librarian' | null
 }) {
-  const waiting = actor === 'camera'
-  const canvas = useRef<HTMLCanvasElement>(null)
-  useLayoutEffect(() => {
-    if (canvas.current) return renderRoom(canvas.current, layout, waiting)
-  }, [layout, waiting])
-
   const container = useRef<HTMLDivElement>(null)
   const [width, setWidth] = useState(0)
   const [selected, setSelected] = useState<number>()
@@ -177,8 +171,7 @@ function RoomScene({
   const extra = width && pins.length ? Math.max(0, Math.ceil(needed - minY - 12)) : 0
   return (
     <div className="room-scene" ref={container} style={{ marginTop: extra }}>
-      <canvas ref={canvas} width={ROOM_WIDTH} height={ROOM_HEIGHT} aria-hidden="true" />
-      {actor === 'librarian' && <ReviewLibrarian layout={layout} alerts={alerts} />}
+      <RoomArtwork layout={layout} actor={actor} alerts={alerts} />
       <div className="room-pins">
         {labels.map((l) => (
           <span key={l.id} className="room-label" aria-hidden="true" style={{ left: l.x + '%', top: l.y + '%' }}>

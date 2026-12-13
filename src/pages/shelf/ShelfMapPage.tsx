@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { mapRoomsOptions } from '@/api/shelfFloors'
 import { useEffect, useState } from 'react'
 import { useLocation, useSearchParams } from 'react-router-dom'
+import { Box, Grid2X2 } from 'lucide-react'
 import { SettingsIcon } from '@/components/common/icons'
 import FloorSettingsDialog from './FloorSettingsDialog'
 import Page from '@/components/common/Page'
@@ -20,6 +21,7 @@ export default function ShelfMapPage() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [params, setParams] = useSearchParams()
   const location = useLocation()
+  const pixel = params.get('view') === 'pixel'
   const targetId = parseSessionId(params.get('shelfId') ?? undefined)
   const target = useShelf(targetId ?? Number.NaN)
   const { permission } = useScanPermission()
@@ -34,16 +36,26 @@ export default function ShelfMapPage() {
   const room = targetId === null ? requested ?? defaultRoom : targetRoom
   const registered = options.find((r) => r.zone === room?.zone && r.floorNo === room.floorNo)
   const selection = room && roomParams(room).toString()
-  const selectionKey = `${selection}:${targetId ?? ''}:${targetId === null ? '' : location.key}`
-  const [choice, setChoice] = useState<{ key: string; shelfId: number | null }>()
-  const selectedId = choice?.key === selectionKey ? choice.shelfId : targetId
+  // 상세에서 돌아올 때 선택도 복원한다. 새 검색·자료실 이동은 새 기록의 선택을 따른다.
+  const choice = location.state?.selectedShelfId
+  const selectedId: number | null = choice === null || Number.isSafeInteger(choice) ? choice : targetId
   const latestId = (selectedId === null ? null : registered?.shelfSessions?.[selectedId]) ?? registered?.latestSessionId
   const latest = useScanSession(latestId ?? Number.NaN)
   useEffect(() => {
-    if (targetId === null && (!zoneParam || requested) && selection && selection !== params.toString()) {
-      setParams(selection, { replace: true })
+    if (targetId === null && (!zoneParam || requested) && selection) {
+      const next = new URLSearchParams(selection)
+      if (pixel) next.set('view', 'pixel')
+      if (next.toString() !== params.toString()) setParams(next, { replace: true, state: location.state })
     }
-  }, [selection, targetId, params, setParams, zoneParam, requested])
+  }, [selection, targetId, params, setParams, zoneParam, requested, pixel, location.state])
+
+  function changeView(showPixel: boolean) {
+    if (pixel === showPixel) return
+    const next = new URLSearchParams(params)
+    if (showPixel) next.set('view', 'pixel')
+    else next.delete('view')
+    setParams(next, { replace: true, state: location.state })
+  }
 
   const basis: MapBasis = latest.data ? { status: 'ready', session: latest.data }
     : latest.isError || (rooms.isError && !rooms.data) ? { status: 'error' }
@@ -73,7 +85,9 @@ export default function ShelfMapPage() {
           onClose={() => setSettingsOpen(false)}
           onDeleted={(deleted) => {
             setSettingsOpen(false)
-            if (!room || (deleted.zone === room.zone && deleted.floorNo === room.floorNo)) setParams({}, { replace: true })
+            if (!room || (deleted.zone === room.zone && deleted.floorNo === room.floorNo)) {
+              setParams(pixel ? { view: 'pixel' } : {}, { replace: true })
+            }
           }} />}
         {!room && settingsButton && <div className="shelf-map-toolbar">{settingsButton}</div>}
         {room ? (
@@ -82,8 +96,22 @@ export default function ShelfMapPage() {
               room={
                 <div className="shelf-map-picker">
                   <RoomSelect selected={room} rooms={registered ? options : [...options, room]}
-                    onSelect={(next) => setParams(roomParams(next), { replace: true })} />
+                    onSelect={(next) => {
+                      const query = roomParams(next)
+                      if (pixel) query.set('view', 'pixel')
+                      setParams(query, { replace: true })
+                    }} />
                   {settingsButton}
+                </div>
+              }
+              viewSwitch={
+                <div className="shelf-view-switch" role="group" aria-label="서가 보기 방식">
+                  <button type="button" aria-pressed={!pixel} onClick={() => changeView(false)}>
+                    <Grid2X2 size={16} aria-hidden />배치도
+                  </button>
+                  <button type="button" aria-pressed={pixel} onClick={() => changeView(true)}>
+                    <Box size={17} aria-hidden />픽셀 뷰
+                  </button>
                 </div>
               }
               dateText={
@@ -93,8 +121,14 @@ export default function ShelfMapPage() {
               }
             />
             <ShelfMapView
-              key={selectionKey}
-              selection={{ id: selectedId, onSelect: (shelfId) => setChoice({ key: selectionKey, shelfId }) }}
+              key={`${selection}:${targetId ?? ''}`}
+              pixel={pixel}
+              selection={{
+                id: selectedId,
+                onSelect: (selectedShelfId) => {
+                  if (selectedShelfId !== selectedId) setParams(params, { replace: true, state: { selectedShelfId } })
+                },
+              }}
               floorNo={room.floorNo}
               zone={room.zone}
               basis={basis}

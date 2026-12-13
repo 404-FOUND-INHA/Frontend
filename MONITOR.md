@@ -13,6 +13,8 @@
 
 ## 리허설
 
+[서가 배치도](http://localhost:5173/shelf?preview)에서 **픽셀 뷰**로 전환할 수 있습니다. 자료실과 서가 선택은 두 보기에서 공유합니다. [촬영 대기](http://localhost:5173/shelf?preview&zone=인문과학정보실&view=pixel) · [사서 검토](http://localhost:5173/shelf?preview&shelfId=15&view=pixel) · [서가 10개](http://localhost:5173/shelf?preview&zone=예시자료실&view=pixel)
+
 [결과 대기](http://localhost:5173/scan/1?preview) · [E-01 결과](http://localhost:5173/scan/135?preview) · [여러 서가의 알림](http://localhost:5173/scan/2?preview)
 
 샘플은 회차별로 상태가 고정됩니다. 대기 중에는 픽셀 카메라가 움직입니다. 사서 검토 단계에서는 사서가 알림이 있는 서가 앞을 오가며 메모합니다. 알림이 모두 해소되면 제자리에 서고, 회차가 확정되면 사라집니다. 결과 화면의 알림은 조치가 남은 서가를 표시하고, 하단 그래프는 조치 전 자동 분석 건수를 유지합니다.

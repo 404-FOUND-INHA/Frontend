@@ -37,6 +37,37 @@
 }
 .shelf-map-room--fixed { padding-right: 12px; background-image: none; }
 .shelf-map-basis { margin: 0 0 0 auto; font-size: 12px; line-height: 1.5; color: #64748b; white-space: nowrap; }
+.shelf-view-switch {
+  display: inline-flex; flex: none; margin-left: 14px; padding: 3px; gap: 2px;
+  background: #eef3f8; border: 1px solid #d9e2ec; border-radius: 6px;
+}
+.shelf-view-switch button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  height: 32px; padding: 0 14px; cursor: pointer; border: none; border-radius: 3px;
+  background: transparent; color: #465973; font-size: 15px; font-weight: 650; white-space: nowrap;
+}
+.shelf-view-switch button:hover { color: var(--app-primary); background: #fff9; }
+.shelf-view-switch button[aria-pressed=true] { color: white; background: var(--app-primary); }
+.shelf-view-switch button:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 2px; }
+@media (max-width: 900px) {
+  .shelf-view-switch { margin-left: 0; }
+  .shelf-view-switch button { padding: 0 9px; gap: 5px; font-size: 13px; }
+}
+@media (max-width: 767px) {
+  .shelf-map-toolbar:has(.shelf-view-switch) { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .shelf-map-toolbar:has(.shelf-view-switch) .shelf-map-basis { grid-area: 2 / 1 / 3 / 3; margin: 0; }
+  .shelf-map-picker .shelf-map-room { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .shelf-view-switch button { min-width: 54px; }
+}
+@media (max-width: 424px) {
+  .shelf-view-switch svg { display: none; }
+  .shelf-view-switch button { padding-inline: 6px; }
+}
+@media (max-width: 365px) {
+  .shelf-map-toolbar:has(.shelf-view-switch) .shelf-map-picker { grid-column: 1 / -1; }
+  .shelf-map-toolbar:has(.shelf-view-switch) .shelf-map-basis { grid-column: 1; }
+  .shelf-map:has(.shelf-view-switch) .shelf-map-area { flex-basis: 290px; }
+}
 /* 서가 탭의 "최근 점검" 날짜. 회차 배치도의 날짜에는 적용하지 않는다. */
 .shelf-map-select + .shelf-map-basis { font-size: 13px; font-weight: 600; color: #475569; }
 

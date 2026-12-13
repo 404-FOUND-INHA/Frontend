@@ -1,9 +1,10 @@
 import { useMonitor } from '@/monitor/useMonitor'
-import { useState, type ReactNode } from 'react'
+import { lazy, Suspense, useState, type ReactNode } from 'react'
 import { SearchIcon } from '@/components/common/icons'
 import { formatRoomName } from '@/pages/scan/scanCreateForm'
 import BookSearchDialog from './BookSearchDialog'
 import ShelfMapCanvas, { type PlacedShelf } from './ShelfMapCanvas'
+import type { PixelRoom } from './ShelfPixelCanvas'
 import ShelfSummaryCard from './ShelfSummaryCard'
 import { shelfShape } from './mapGeometry'
 import { buildShelfMapModel, observationShelfIds, type ShelfMapModel, type ShelfMarker } from './shelfMapModel'
@@ -15,7 +16,10 @@ import './shelfMap.css'
 
 export type { MapBasis, MapProblem }
 
+const ShelfPixelCanvas = lazy(() => import('./ShelfPixelCanvas'))
+
 interface ShelfMapViewProps {
+  pixel?: boolean
   floorNo?: number | null
   selection?: { id: number | null; onSelect: (id: number | null) => void }
   zone: string
@@ -29,7 +33,7 @@ interface ShelfMapViewProps {
  * 한 자료실의 서가 배치도. 기준 회차의 분석 결과와 후보를 조회해 서가별로 표시한다.
  * 자료실이나 기준 회차가 바뀌면 key로 새로 마운트해 선택과 확대 상태를 이어받지 않는다.
  */
-export default function ShelfMapView({ floorNo, selection, zone, basis, problems, detailPath }: ShelfMapViewProps) {
+export default function ShelfMapView({ floorNo, selection, zone, basis, problems, detailPath, pixel }: ShelfMapViewProps) {
   const { shelvesQuery, failures, retryFailed, refetchNormalSources, shelves, ...results } = useShelfRoundData(
     zone,
     basis,
@@ -105,6 +109,7 @@ export default function ShelfMapView({ floorNo, selection, zone, basis, problems
     <>
       <FailureNotice failures={[...failures, ...observed.failures, ...mismatched]} />
       <ShelfMapBoard
+        pixelRoom={pixel ? { zone, floorNo, session: basis.status === 'ready' ? basis.session : null } : undefined}
         feedback={
           <>
             {loading && <p className="shelf-map-note" role="status">점검 결과를 불러오는 중…</p>}
@@ -188,6 +193,7 @@ function RoundNotes({ basis, model }: { basis: MapBasis; model: Extract<ShelfMap
 
 /** 범례, 위치 미등록 서가, 지도와 선택한 서가의 요약 */
 function ShelfMapBoard({
+  pixelRoom,
   feedback,
   selection,
   model,
@@ -195,6 +201,7 @@ function ShelfMapBoard({
   detailPath,
   statusList,
 }: {
+  pixelRoom?: PixelRoom
   feedback: ReactNode
   selection?: ShelfMapViewProps['selection']
   model: Extract<ShelfMapModel, { kind: 'map' }>
@@ -220,6 +227,7 @@ function ShelfMapBoard({
   const summary = selected && (
     <ShelfSummaryCard entry={selected} status={status} detailTo={detailPath(selected.shelfId)} />
   )
+  const canvasProps = { shelves: placed, selectedId: selected?.shelfId ?? null, onSelect: setSelectedId }
 
   const legend = (
     <ul className="shelf-map-legend" aria-label="범례">
@@ -280,14 +288,12 @@ function ShelfMapBoard({
 
       <div className="shelf-map-area">
         <div className="shelf-map-card">
-          {placed.length > 0 ? (
-            <ShelfMapCanvas
-              shelves={placed}
-              selectedId={selected?.shelfId ?? null}
-              onSelect={setSelectedId}
-            >
-              {!monitor && summary}
-            </ShelfMapCanvas>
+          {placed.length > 0 && pixelRoom ? (
+            <Suspense fallback={<p className="shelf-map-state" role="status">픽셀 뷰를 불러오는 중…</p>}>
+              <ShelfPixelCanvas {...canvasProps} {...pixelRoom}>{!monitor && summary}</ShelfPixelCanvas>
+            </Suspense>
+          ) : placed.length > 0 ? (
+            <ShelfMapCanvas {...canvasProps}>{!monitor && summary}</ShelfMapCanvas>
           ) : (
             <>
               <p className="shelf-map-empty">
@@ -337,11 +343,12 @@ export function ShelfMapActions() {
 }
 
 /** 자료실 선택(또는 이름)과 기준 회차의 날짜 */
-export function ShelfMapToolbar({ room, dateText }: { room: ReactNode; dateText: string }) {
+export function ShelfMapToolbar({ room, dateText, viewSwitch }: { room: ReactNode; dateText: string; viewSwitch?: ReactNode }) {
   return (
     <div className="shelf-map-toolbar">
       {room}
       <p className="shelf-map-basis">{dateText}</p>
+      {viewSwitch}
     </div>
   )
 }
