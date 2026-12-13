@@ -1,6 +1,6 @@
 import { Maximize, Minus, Plus } from 'lucide-react'
 import ToolButton from '@/components/common/ToolButton'
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   MAX_ZOOM,
   areaCenter,
@@ -11,6 +11,7 @@ import {
   panBy,
   revealView,
   zoomAt,
+  type Bounds,
   type Covers,
   type ShelfShape,
   type Size,
@@ -36,7 +37,7 @@ const STATE_LABEL: Partial<Record<ShelfInspection, string>> = {
   noObservation: '관측 0권',
 }
 
-interface ShelfMapCanvasProps {
+export interface ShelfMapCanvasProps {
   shelves: readonly PlacedShelf[]
   selectedId: number | null
   onSelect: (shelfId: number | null) => void
@@ -44,8 +45,23 @@ interface ShelfMapCanvasProps {
   children?: ReactNode
 }
 
-/** SVG 배치도. 확대해도 서가 코드와 표시의 크기가 같도록 지도 좌표를 화면 좌표로 바꿔 그린다. */
-export default function ShelfMapCanvas({ shelves, selectedId, onSelect, children }: ShelfMapCanvasProps) {
+interface LayerProps {
+  view: View
+  size: Size
+  fit: View
+  ratio: number
+}
+
+function targetShelfId(target: EventTarget) {
+  const id = (target as Element).closest('[data-shelf-id]')?.getAttribute('data-shelf-id')
+  return id ? Number(id) : null
+}
+
+/** 두 보기의 선택·확대·이동·요약 카드 처리는 같고, 좌표계와 그리는 방식만 다르다. */
+export function MapViewport({ shelves, bounds, selectedId, onSelect, children, render }: ShelfMapCanvasProps & {
+  bounds: Bounds
+  render: (props: LayerProps) => ReactNode
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const zoomRef = useRef<HTMLDivElement>(null)
   const summaryRef = useRef<HTMLDivElement>(null)
@@ -56,10 +72,15 @@ export default function ShelfMapCanvas({ shelves, selectedId, onSelect, children
   useLayoutEffect(() => {
     const element = ref.current
     if (!element) return
+    let lastWidth = 0
+    let lastHeight = 0
     const measure = () => {
       const { clientWidth: width, clientHeight: height } = element
-      if (width > 0 && height > 0) {
-        setSize((old) => (old.width === width && old.height === height ? old : { width, height }))
+      if (width > 0 && height > 0 && (width !== lastWidth || height !== lastHeight)) {
+        lastWidth = width
+        lastHeight = height
+        setSize({ width, height })
+        setUserView(null)
       }
     }
     measure()
@@ -68,7 +89,6 @@ export default function ShelfMapCanvas({ shelves, selectedId, onSelect, children
     return () => observer.disconnect()
   }, [])
 
-  const bounds = boundsOf(shelves.map((s) => s.shape))
   const fit = fitView(bounds, size)
   const view = userView ? clampView(userView, bounds, size) : fit
   const ratio = view.scale / fit.scale
@@ -124,12 +144,6 @@ export default function ShelfMapCanvas({ shelves, selectedId, onSelect, children
     // 새로 고른 서가는 카드가 그려진 뒤에 옮긴다. 이미 고른 서가를 다시 누르면 바로 옮긴다.
     if (shelfId !== null && shelfId === selectedId) reveal(shelfId)
   }
-  const handleKey = (event: KeyboardEvent, shelfId: number) => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault()
-      select(shelfId)
-    } else if (event.key === 'Escape') onSelect(null)
-  }
   const zoomBy = (factor: number) => update((v) => zoomAt(v, areaCenter(size), factor, bounds, size))
 
   return (
@@ -140,10 +154,50 @@ export default function ShelfMapCanvas({ shelves, selectedId, onSelect, children
         {...gestures.handlers}
         onClick={(event) => {
           if (gestures.consumeDrag()) return
-          const id = (event.target as Element).closest('[data-shelf-id]')?.getAttribute('data-shelf-id')
-          select(id ? Number(id) : null)
+          select(targetShelfId(event.target))
+        }}
+        onKeyDown={(event) => {
+          const id = targetShelfId(event.target)
+          if (id === null) return
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            select(id)
+          } else if (event.key === 'Escape') onSelect(null)
+        }}
+        onFocus={(event) => {
+          // 눌러서 생긴 포커스에는 지도를 옮기지 않는다.
+          const id = targetShelfId(event.target)
+          if (id !== null && event.target.matches(':focus-visible')) reveal(id)
         }}
       >
+        {render({ view, size, fit, ratio })}
+      </div>
+
+      <div className="shelf-map-overlay">
+        <div ref={zoomRef} className="shelf-map-zoom" role="group" aria-label="지도 확대·축소">
+          <ToolButton label="확대" icon={Plus} disabled={view.scale >= fit.scale * MAX_ZOOM - 1e-6}
+            onClick={() => zoomBy(ZOOM_STEP)} />
+          <ToolButton label="축소" icon={Minus} disabled={view.scale <= fit.scale + 1e-6}
+            onClick={() => zoomBy(1 / ZOOM_STEP)} />
+          <ToolButton label="전체 보기" icon={Maximize} onClick={() => {
+            setUserView(null)
+            if (selectedId !== null) reveal(selectedId)
+          }} />
+        </div>
+        <div ref={summaryRef} className="shelf-map-summary">
+          {children}
+        </div>
+      </div>
+    </>
+  )
+}
+
+/** 확대해도 서가 코드와 표시의 크기가 같도록 지도 좌표를 화면 좌표로 바꿔 그린다. */
+export default function ShelfMapCanvas(props: ShelfMapCanvasProps) {
+  const { shelves, selectedId } = props
+  return (
+    <MapViewport {...props} bounds={boundsOf(shelves.map((s) => s.shape))}
+      render={({ view, size, fit, ratio }) => (
         <svg
           className="shelf-map-svg"
           width={size.width}
@@ -187,11 +241,6 @@ export default function ShelfMapCanvas({ shelves, selectedId, onSelect, children
                 tabIndex={0}
                 aria-pressed={selected}
                 aria-label={label}
-                onKeyDown={(event) => handleKey(event, entry.shelfId)}
-                onFocus={(event) => {
-                  // 눌러서 생긴 포커스에는 지도를 옮기지 않는다.
-                  if (event.currentTarget.matches(':focus-visible')) reveal(entry.shelfId)
-                }}
               >
                 <g transform={`rotate(${shape.rotation})`}>
                   {selected && (
@@ -213,24 +262,8 @@ export default function ShelfMapCanvas({ shelves, selectedId, onSelect, children
             )
           })}
         </svg>
-      </div>
-
-      <div className="shelf-map-overlay">
-        <div ref={zoomRef} className="shelf-map-zoom" role="group" aria-label="지도 확대·축소">
-          <ToolButton label="확대" icon={Plus} disabled={view.scale >= fit.scale * MAX_ZOOM - 1e-6}
-            onClick={() => zoomBy(ZOOM_STEP)} />
-          <ToolButton label="축소" icon={Minus} disabled={view.scale <= fit.scale + 1e-6}
-            onClick={() => zoomBy(1 / ZOOM_STEP)} />
-          <ToolButton label="전체 보기" icon={Maximize} onClick={() => {
-            setUserView(null)
-            if (selectedId !== null) reveal(selectedId)
-          }} />
-        </div>
-        <div ref={summaryRef} className="shelf-map-summary">
-          {children}
-        </div>
-      </div>
-    </>
+      )}
+    />
   )
 }
 

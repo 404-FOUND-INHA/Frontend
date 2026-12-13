@@ -22,19 +22,6 @@
   aspect-ratio: 320/154;
   container-type: inline-size;
 }
-.room-scene canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  image-rendering: pixelated;
-}
-.room-scene .room-librarian {
-  position: absolute;
-  left: 0;
-  top: 0;
-  height: auto;
-  pointer-events: none;
-}
 .room-pins {
   position: absolute;
   inset: 0;

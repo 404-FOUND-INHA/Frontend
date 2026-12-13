@@ -1,4 +1,4 @@
-import { extentOf, shelfShape } from '@/pages/shelf/mapGeometry'
+import { extentOf, shelfShape, type ShelfShape } from '@/pages/shelf/mapGeometry'
 import type { ShelfResponse } from '@/types/scan/shelf'
 
 type Point = { x: number; y: number }
@@ -19,6 +19,11 @@ export function layoutRoom(registered: readonly ShelfResponse[], zone: string, f
     return shape ? [{ ...shape, id: shelf.id, code: shelf.shelfCode }] : []
   })
   if (!units.length) return
+  return projectRoom(units)
+}
+
+/** 서가 탭에서는 해당 회차에 표시할 서가를 이미 골랐으므로 같은 투영만 적용한다. */
+export function projectRoom(units: readonly (ShelfShape & { id: number; code: string })[]) {
   const limits = units.map((u) => ({ ...extentOf(u), x: u.cx, y: u.cy }))
   const minX = Math.min(...limits.map((p) => p.x - p.width / 2)),
     minY = Math.min(...limits.map((p) => p.y - p.height / 2))
