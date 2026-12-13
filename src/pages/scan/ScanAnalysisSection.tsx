@@ -1,5 +1,6 @@
+import CountDistribution from '@/monitor/CountDistribution'
 import { useScanAnalysis } from '@/hooks/scan/useScanAnalysis'
-import { ANALYSIS_COUNT_UNIT, getAnalysisCards, getAnalysisViewState, retryScanAnalysis } from './scanAnalysisView'
+import { getAnalysisDistribution, getAnalysisViewState, retryScanAnalysis } from './scanAnalysisView'
 import './scanDetail.css'
 import './scanAnalysis.css'
 
@@ -16,6 +17,7 @@ export default function ScanAnalysisSection({ sessionId }: { sessionId: number }
     error: query.error,
     data: query.data,
   })
+  const distribution = view.body === 'result' ? getAnalysisDistribution(view.counts) : null
   const refreshError = (view.body === 'result' || view.body === 'notReceived') && view.refreshError
 
   const retryButton = (
@@ -31,7 +33,14 @@ export default function ScanAnalysisSection({ sessionId }: { sessionId: number }
 
   return (
     <section className="scan-analysis" aria-label="자동 분석 결과">
-      <p className="scan-section-title">자동 분석 결과</p>
+      <div className="distribution-head">
+        <p className="scan-section-title">자동 분석 결과</p>
+        {distribution && (
+          <span>
+            전체 관측 <strong>{distribution.total.toLocaleString('ko-KR')}권</strong>
+          </span>
+        )}
+      </div>
 
       {view.body === 'loading' && (
         <p className="scan-analysis-state" role="status">
@@ -61,21 +70,9 @@ export default function ScanAnalysisSection({ sessionId }: { sessionId: number }
         </div>
       )}
 
-      {view.body === 'result' && (
-        <>
-          <dl className="scan-analysis-cards">
-            {getAnalysisCards(view.counts).map((card) => (
-              <div key={card.key} className={`scan-analysis-card scan-analysis-card--${card.key}`}>
-                <dt>{card.label}</dt>
-                <dd>
-                  <strong>{card.value}</strong>
-                  <span>{ANALYSIS_COUNT_UNIT}</span>
-                </dd>
-              </div>
-            ))}
-          </dl>
-          {view.empty && <p className="scan-analysis-empty">자동 분석에서 관측된 도서가 없습니다.</p>}
-        </>
+      {distribution && <CountDistribution label="전체 관측 도서 중 분석 상태별 비율" {...distribution} />}
+      {view.body === 'result' && view.empty && (
+        <p className="scan-analysis-empty">자동 분석에서 관측된 도서가 없습니다.</p>
       )}
     </section>
   )

@@ -5,6 +5,9 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, ERROR_CODE } from '@/api/ApiError'
 import { scanKeys } from '@/hooks/scan/queryKeys'
+import { allScanReviewsQueryOptions } from '@/hooks/scan/useAllScanReviews'
+import { misplacementsQueryOptions } from '@/hooks/scan/useMisplacements'
+import { shelvesQueryOptions } from '@/hooks/scan/useShelves'
 import { scanAnalysisQueryOptions } from '@/hooks/scan/useScanAnalysis'
 import { scanSessionQueryOptions } from '@/hooks/scan/useScanSession'
 import { getScanStore, resetScanStore } from '@/mocks/scan/store'
@@ -50,11 +53,13 @@ const loadAnalysis = (id: number) => client.fetchQuery(scanAnalysisQueryOptions(
 const loadSession = (id: number) => client.fetchQuery(scanSessionQueryOptions(id))
 const analysisQuery = (id: number) => client.getQueryCache().find({ queryKey: scanKeys.analysis(id) })
 
-/** 카드 이름과 값·단위. 마크업 순서대로 */
-const cardsOf = (html: string) =>
-  [...html.matchAll(/<dt>([^<]+)<\/dt><dd><strong>([^<]+)<\/strong><span>([^<]+)<\/span><\/dd>/g)].map(
-    ([, label, value, unit]) => `${label} ${value}${unit}`,
-  )
+/** 분석 영역에서 전체와 상태별 권수를 마크업 순서대로 확인한다. */
+const countsOf = (html: string) => {
+  const section = html.match(/<section class="scan-analysis"[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? ''
+  const values = [...section.matchAll(/<strong>([^<]+)<\/strong>/g)].map(([, value]) => value)
+  const labels = [...section.matchAll(/class="distribution-label"><i[^>]*><\/i>([^<]+)<\/span>/g)]
+  return values.map((value, i) => (i === 0 ? '전체 관측' : labels[i - 1]?.[1]) + ' ' + value)
+}
 const buttonsOf = (html: string) =>
   [...html.matchAll(/<button[^>]*?( disabled="")?>([^<]*)<\/button>/g)].map(([, disabled, text]) => ({
     text,
@@ -78,12 +83,15 @@ describe('분석 결과 영역', () => {
     [3, ['전체 관측 96권', '정상 83권', '오배치 6권', '검토 필요 7권']],
     [5, ['전체 관측 112권', '정상 108권', '오배치 3권', '검토 필요 1권']],
     [7, ['전체 관측 90권', '정상 90권', '오배치 0권', '검토 필요 0권']],
-  ])('회차 %i: Mock 응답의 건수를 네 칸에 표시한다', async (id, expected) => {
+  ])('회차 %i: Mock 응답의 전체와 상태별 권수를 표시한다', async (id, expected) => {
     await loadAnalysis(id)
     const html = renderSection(id)
 
     expect(html).toContain('자동 분석 결과')
-    expect(cardsOf(html)).toEqual(expected)
+    expect(html).toContain('전체 관측 <strong>')
+    expect(countsOf(html)).toEqual(expected)
+    expect(html).toContain('class="distribution-bar"')
+    expect(html.match(/class="distribution-percent"/g)).toHaveLength(3)
     expect(html).not.toContain('관측된 도서가 없습니다')
     expect(html).not.toContain('인식 불가')
     expect(buttonsOf(html)).toEqual([])
@@ -92,26 +100,28 @@ describe('분석 결과 영역', () => {
   it('캐시가 없으면 로딩 문구만 표시한다', () => {
     const html = renderSection(2)
     expect(html).toContain('분석 결과를 불러오는 중…')
-    expect(cardsOf(html)).toEqual([])
+    expect(countsOf(html)).toEqual([])
     expect(buttonsOf(html)).toEqual([])
   })
 
-  it('수신 완료 0건: 네 칸을 0건으로 표시하고 안내한다', async () => {
+  it('수신 완료 0건: 모든 항목을 0권으로 표시하고 안내한다', async () => {
     await loadAnalysis(4)
     const html = renderSection(4)
 
-    expect(cardsOf(html)).toEqual(['전체 관측 0권', '정상 0권', '오배치 0권', '검토 필요 0권'])
+    expect(countsOf(html)).toEqual(['전체 관측 0권', '정상 0권', '오배치 0권', '검토 필요 0권'])
+    expect(html).not.toContain('class="distribution-bar"')
+    expect(html).not.toContain('class="distribution-percent"')
     expect(html).toContain('자동 분석에서 관측된 도서가 없습니다.')
     expect(html).not.toContain('분석 결과가 아직 없습니다')
   })
 
-  it('수신 전 응답: 카드 대신 안내와 다시 시도를 표시한다', async () => {
+  it('수신 전 응답: 분포 대신 안내와 다시 시도를 표시한다', async () => {
     await loadAnalysis(1)
     const html = renderSection(1)
 
     expect(html).toContain('분석 결과가 아직 없습니다.')
     expect(html).not.toContain('관측된 도서가 없습니다')
-    expect(cardsOf(html)).toEqual([])
+    expect(countsOf(html)).toEqual([])
     expect(buttonsOf(html)).toEqual([{ text: '다시 시도', disabled: false }])
   })
 
@@ -120,17 +130,17 @@ describe('분석 결과 영역', () => {
     const html = renderSection(999_999)
 
     expect(html).toContain('분석 결과를 불러오지 못했습니다.')
-    expect(cardsOf(html)).toEqual([])
+    expect(countsOf(html)).toEqual([])
     expect(buttonsOf(html)).toEqual([{ text: '다시 시도', disabled: false }])
   })
 
-  it('재조회 실패: 기존 카드를 유지하고 오류 안내와 다시 시도를 표시한다', async () => {
+  it('재조회 실패: 기존 분포를 유지하고 오류 안내와 다시 시도를 표시한다', async () => {
     await failRefetch(2)
     const html = renderSection(2)
 
     expect(html).toContain('분석 결과를 새로 불러오지 못했습니다.')
-    expect(cardsOf(html)).toHaveLength(4)
-    expect(cardsOf(html)[0]).toBe('전체 관측 128권')
+    expect(countsOf(html)).toHaveLength(4)
+    expect(countsOf(html)[0]).toBe('전체 관측 128권')
     expect(buttonsOf(html)).toEqual([{ text: '다시 시도', disabled: false }])
   })
 
@@ -143,12 +153,12 @@ describe('분석 결과 영역', () => {
     expect(buttonsOf(html)).toHaveLength(1)
   })
 
-  it('재조회가 회차 없음으로 실패하면 이전 카드를 보여 주지 않는다', async () => {
+  it('재조회가 회차 없음으로 실패하면 이전 분포를 보여 주지 않는다', async () => {
     await failRefetch(2, sessionMissing)
     const html = renderSection(2)
 
     expect(html).toContain('분석 결과를 불러오지 못했습니다.')
-    expect(cardsOf(html)).toEqual([])
+    expect(countsOf(html)).toEqual([])
     expect(buttonsOf(html)).toHaveLength(1)
   })
 
@@ -167,7 +177,7 @@ describe('분석 결과 영역', () => {
     expect(read).toHaveBeenCalledOnce()
     const html = renderSection(2)
     expect(html).not.toContain('불러오지 못했습니다')
-    expect(cardsOf(html)).toHaveLength(4)
+    expect(countsOf(html)).toHaveLength(4)
     unsubscribe()
   })
 
@@ -176,18 +186,23 @@ describe('분석 결과 영역', () => {
     const html = renderSection(3)
 
     expect(html).toContain('분석 결과를 불러오는 중…')
-    expect(cardsOf(html)).toEqual([])
+    expect(countsOf(html)).toEqual([])
     expect(html).not.toContain('128')
   })
 })
 
 describe('회차 상세 화면 연결', () => {
   it('IN_PROGRESS: 분석 영역이 없고 분석 조회를 만들지 않는다', async () => {
-    await loadSession(1)
+    const { zone } = await loadSession(1)
+    await client.fetchQuery(shelvesQueryOptions({ zone: zone!, includeInactive: true }))
     const read = vi.spyOn(getScanStore(), 'getAnalysis')
     const html = renderPage('/scan/1')
 
     expect(html).toContain('장서점검 처리 단계')
+    expect(html).toContain('data-waiting="true"')
+    expect(html).toContain('<canvas')
+    expect(html).not.toContain('class="room-librarian"')
+    expect(html).not.toContain('class="room-pin"')
     expect(html).not.toContain('자동 분석 결과')
     expect(analysisQuery(1)).toBeUndefined()
     expect(read).not.toHaveBeenCalled()
@@ -200,10 +215,53 @@ describe('회차 상세 화면 연결', () => {
     await loadSession(id)
     const html = renderPage(`/scan/${id}`)
 
-    expect(html.indexOf('자동 분석 결과')).toBeGreaterThan(html.indexOf('장서점검 진행 현황'))
+    const progress = html.slice(html.indexOf('<section class="scan-progress"'))
+    expect(progress.indexOf('class="room-wait"')).toBeGreaterThan(progress.indexOf('장서점검 진행 현황'))
+    expect(progress.indexOf('자동 분석 결과')).toBeGreaterThan(progress.indexOf('class="room-wait"'))
+    expect(progress.indexOf('자동 분석 결과')).toBeLessThan(progress.indexOf('</section>'))
+    expect(html.match(/class="scan-analysis"/g)).toHaveLength(1)
     expect(html).toContain('분석 결과를 불러오는 중…')
     expect(analysisQuery(id)).toBeDefined()
     expect(client.getQueryCache().findAll({ queryKey: ['scan', 'analysis'] })).toHaveLength(1)
+  })
+
+  it('좌표 없는 서가도 점검 알림에 회차를 지정한 서가 링크로 남긴다', async () => {
+    const { zone } = await loadSession(2)
+    const shelves = await client.fetchQuery(shelvesQueryOptions({ zone: zone!, includeInactive: true }))
+    const unplaced = shelves.find((s) => s.shelfCode === 'B-04')!
+    await Promise.all([
+      loadAnalysis(2),
+      client.fetchQuery(allScanReviewsQueryOptions(2)),
+      client.fetchQuery(misplacementsQueryOptions(2)),
+    ])
+    const html = renderPage('/scan/2')
+    expect(html.match(/class="room-librarian"/g)).toHaveLength(1)
+    expect(html).toContain('class="room-unplaced"')
+    expect(html).toContain(`href="/shelf/${unplaced.id}?session=2"`)
+    expect(html).toContain('배치도 외')
+    expect(countsOf(html)).toEqual(['전체 관측 128권', '정상 120권', '오배치 5권', '검토 필요 3권'])
+  })
+
+  it('확정한 회차는 픽셀 배치도를 유지하고 사서는 표시하지 않는다', async () => {
+    const { zone } = await loadSession(5)
+    await client.fetchQuery(shelvesQueryOptions({ zone: zone!, includeInactive: true }))
+    const html = renderPage('/scan/5')
+    expect(html).toContain('<canvas')
+    expect(html).not.toContain('class="room-librarian"')
+  })
+
+  it('배치 가능한 서가가 없으면 기존 안내와 분석 결과를 유지한다', async () => {
+    const { zone } = await loadSession(2)
+    client.setQueryData(scanKeys.shelves({ zone: zone!, includeInactive: true }), [])
+    await Promise.all([
+      loadAnalysis(2),
+      client.fetchQuery(allScanReviewsQueryOptions(2)),
+      client.fetchQuery(misplacementsQueryOptions(2)),
+    ])
+    const html = renderPage('/scan/2')
+    expect(html).not.toContain('<canvas')
+    expect(html).toContain('class="scan-notice-card"')
+    expect(countsOf(html)[0]).toBe('전체 관측 128권')
   })
 
   it('분석 조회에 실패해도 회차 요약과 진행 단계는 그대로다', async () => {
@@ -225,17 +283,20 @@ describe('회차 상세 화면 연결', () => {
       await loadSession(id)
       await loadAnalysis(id)
     }
-    expect(cardsOf(renderPage('/scan/2'))[0]).toBe('전체 관측 128권')
+    expect(countsOf(renderPage('/scan/2'))[0]).toBe('전체 관측 128권')
     const html = renderPage('/scan/5')
-    expect(cardsOf(html)[0]).toBe('전체 관측 112권')
+    expect(countsOf(html)[0]).toBe('전체 관측 112권')
     expect(html).not.toContain('128')
   })
 
-  it.each(['/scan/abc', '/scan/0', '/scan/999999'])('%s: 회차를 표시할 수 없으면 분석 조회를 만들지 않는다', async (path) => {
-    if (path === '/scan/999999') await expect(loadSession(999_999)).rejects.toBeInstanceOf(ApiError)
-    const html = renderPage(path)
+  it.each(['/scan/abc', '/scan/0', '/scan/999999'])(
+    '%s: 회차를 표시할 수 없으면 분석 조회를 만들지 않는다',
+    async (path) => {
+      if (path === '/scan/999999') await expect(loadSession(999_999)).rejects.toBeInstanceOf(ApiError)
+      const html = renderPage(path)
 
-    expect(html).not.toContain('자동 분석 결과')
-    expect(client.getQueryCache().findAll({ queryKey: ['scan', 'analysis'] })).toEqual([])
-  })
+      expect(html).not.toContain('자동 분석 결과')
+      expect(client.getQueryCache().findAll({ queryKey: ['scan', 'analysis'] })).toEqual([])
+    },
+  )
 })

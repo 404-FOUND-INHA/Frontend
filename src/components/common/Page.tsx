@@ -1,3 +1,4 @@
+import { useMonitor } from '@/monitor/useMonitor'
 import type { ReactNode } from 'react'
 import ProfileButton from './ProfileButton'
 import { ArrowLeftIcon } from './icons'
@@ -21,6 +22,8 @@ interface PageProps {
 
 /** 고정 헤더 + 본문만 스크롤 + 선택적 고정 하단 영역. 하단 탭은 MainLayout이 맡는다. */
 export default function Page({ title, onBack, right, profile = true, footer, tone, children }: PageProps) {
+  const monitor = useMonitor()
+  const showProfile = profile && !monitor
   return (
     <div className={tone === 'gray' ? 'pg pg--gray' : 'pg'}>
       <header className="pg-header">
@@ -30,10 +33,10 @@ export default function Page({ title, onBack, right, profile = true, footer, ton
           </button>
         )}
         <h1 className="pg-title">{title}</h1>
-        {(right || profile) && (
+        {(right || showProfile) && (
           <div className="pg-right">
             {right}
-            {profile && <ProfileButton />}
+            {showProfile && <ProfileButton />}
           </div>
         )}
       </header>

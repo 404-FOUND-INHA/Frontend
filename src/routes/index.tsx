@@ -1,65 +1,67 @@
+import type { ComponentType } from 'react'
 import { createBrowserRouter, redirect } from 'react-router-dom'
-import MainLayout from '@/layouts/MainLayout'
-import HomePage from '@/pages/home/HomePage'
-import DisposedBooksPage from '@/pages/home/DisposedBooksPage'
-import NotFoundPage from '@/pages/NotFoundPage'
-import ScanCreatePage from '@/pages/scan/ScanCreatePage'
-import ScanDetailPage from '@/pages/scan/ScanDetailPage'
-import ScanListPage from '@/pages/scan/ScanListPage'
-import SettingsPage from '@/pages/settings/SettingsPage'
-import CatalogPage from '@/pages/books/CatalogPage'
-import BooksDashboard from '@/pages/books/BooksDashboard'
-import MyPage from '@/pages/me/MyPage'
-import LibrarianRequestsPage from '@/pages/me/LibrarianRequestsPage'
-import SessionShelfDetailPage from '@/pages/shelf/SessionShelfDetailPage'
-import SessionShelfMapPage from '@/pages/shelf/SessionShelfMapPage'
-import BookDetailPage from '@/pages/shelf/BookDetailPage'
-import ShelfDetailPage from '@/pages/shelf/ShelfDetailPage'
-import DisposalEvidencePage from '@/pages/shelf/evidence/DisposalEvidencePage'
-import ShelfLayoutPage from '@/pages/shelf/ShelfLayoutPage'
-import ShelfMapPage from '@/pages/shelf/ShelfMapPage'
-import SplashPage from '@/pages/onboarding/SplashPage'
-import OnboardingPage from '@/pages/onboarding/OnboardingPage'
-import LoginPage from '@/pages/auth/LoginPage'
-import SignupPage from '@/pages/auth/SignupPage'
-import SignupCompletePage from '@/pages/auth/SignupCompletePage'
 import { mainEntryRedirect } from '@/auth/guard'
+import { apiMode } from '@/config/env'
+import { markOnboardingDone } from '@/utils/onboarding'
+
+// React Router가 새 화면 모듈을 준비하는 동안 현재 화면과 탐색 메뉴를 유지한다.
+function page(load: () => Promise<{ default: ComponentType }>) {
+  return async () => ({ Component: (await load()).default })
+}
+
+const bookDetail = () => import('@/pages/shelf/BookDetailPage')
+const evidence = () => import('@/pages/shelf/evidence/DisposalEvidencePage')
+
+function catalogPage(load: () => Promise<{ default: ComponentType<{ catalog: boolean }> }>) {
+  return async () => {
+    const { default: Page } = await load()
+    return { element: <Page catalog /> }
+  }
+}
 
 export const router = createBrowserRouter([
-  { path: '/splash', element: <SplashPage /> },
-  { path: '/onboarding', element: <OnboardingPage /> },
-  { path: '/login', element: <LoginPage /> },
-  { path: '/signup', element: <SignupPage /> },
-  { path: '/signup/complete', element: <SignupCompletePage /> },
   {
-    path: '/',
-    element: <MainLayout />,
-    loader: () => {
-      const to = mainEntryRedirect()
-      return to ? redirect(to) : null
-    },
+    hydrateFallbackElement: <div className="route-loading" role="status">불러오는 중…</div>,
     children: [
-      { index: true, element: <HomePage /> },
-      { path: 'disposed', element: <DisposedBooksPage /> },
-      { path: 'scan', element: <ScanListPage /> },
-      { path: 'scan/new', element: <ScanCreatePage /> },
-      { path: 'scan/:sessionId', element: <ScanDetailPage /> },
-      { path: 'scan/:sessionId/shelf-map', element: <SessionShelfMapPage /> },
-      { path: 'scan/:sessionId/shelf-map/:shelfId', element: <SessionShelfDetailPage /> },
-      { path: 'shelf', element: <ShelfMapPage /> },
-      { path: 'shelf/layout', element: <ShelfLayoutPage /> },
-      { path: 'shelf/books/:bookId', element: <BookDetailPage /> },
-      { path: 'shelf/evidence/:sessionId/:bookId', element: <DisposalEvidencePage /> },
-      { path: 'shelf/:shelfId', element: <ShelfDetailPage /> },
-      { path: 'books', element: <BooksDashboard /> },
-      { path: 'books/list', element: <CatalogPage /> },
-      { path: 'books/settings', element: <SettingsPage /> },
-      { path: 'books/:bookId', element: <BookDetailPage catalog /> },
-      { path: 'books/:bookId/evaluation/:sessionId', element: <DisposalEvidencePage catalog /> },
-      { path: 'settings', loader: () => redirect('/books/settings') },
-      { path: 'me', element: <MyPage /> },
-      { path: 'me/librarian-requests', element: <LibrarianRequestsPage /> },
-      { path: '*', element: <NotFoundPage /> },
+      { path: '/splash', lazy: page(() => import('@/pages/onboarding/SplashPage')) },
+      { path: '/onboarding', lazy: page(() => import('@/pages/onboarding/OnboardingPage')) },
+      { path: '/login', lazy: page(() => import('@/pages/auth/LoginPage')) },
+      { path: '/signup', lazy: page(() => import('@/pages/auth/SignupPage')) },
+      { path: '/signup/complete', lazy: page(() => import('@/pages/auth/SignupCompletePage')) },
+      {
+        path: '/',
+        lazy: page(() => import('@/layouts/MainLayout')),
+        loader: ({ request }) => {
+          if (import.meta.env.DEV && apiMode() === 'mock' && new URL(request.url).searchParams.has('preview')) {
+            markOnboardingDone()
+          }
+          const to = mainEntryRedirect()
+          return to ? redirect(to) : null
+        },
+        children: [
+          { index: true, lazy: page(() => import('@/pages/home/HomePage')) },
+          { path: 'disposed', lazy: page(() => import('@/pages/home/DisposedBooksPage')) },
+          { path: 'scan', lazy: page(() => import('@/pages/scan/ScanListPage')) },
+          { path: 'scan/new', lazy: page(() => import('@/pages/scan/ScanCreatePage')) },
+          { path: 'scan/:sessionId', lazy: page(() => import('@/pages/scan/ScanDetailPage')) },
+          { path: 'scan/:sessionId/shelf-map', lazy: page(() => import('@/pages/shelf/SessionShelfMapPage')) },
+          { path: 'scan/:sessionId/shelf-map/:shelfId', lazy: page(() => import('@/pages/shelf/SessionShelfDetailPage')) },
+          { path: 'shelf', lazy: page(() => import('@/pages/shelf/ShelfMapPage')) },
+          { path: 'shelf/layout', lazy: page(() => import('@/pages/shelf/ShelfLayoutPage')) },
+          { path: 'shelf/books/:bookId', lazy: page(bookDetail) },
+          { path: 'shelf/evidence/:sessionId/:bookId', lazy: page(evidence) },
+          { path: 'shelf/:shelfId', lazy: page(() => import('@/pages/shelf/ShelfDetailPage')) },
+          { path: 'books', lazy: page(() => import('@/pages/books/BooksDashboard')) },
+          { path: 'books/list', lazy: page(() => import('@/pages/books/CatalogPage')) },
+          { path: 'books/settings', lazy: page(() => import('@/pages/settings/SettingsPage')) },
+          { path: 'books/:bookId', lazy: catalogPage(bookDetail) },
+          { path: 'books/:bookId/evaluation/:sessionId', lazy: catalogPage(evidence) },
+          { path: 'settings', loader: () => redirect('/books/settings'), element: null },
+          { path: 'me', lazy: page(() => import('@/pages/me/MyPage')) },
+          { path: 'me/librarian-requests', lazy: page(() => import('@/pages/me/LibrarianRequestsPage')) },
+          { path: '*', lazy: page(() => import('@/pages/NotFoundPage')) },
+        ],
+      },
     ],
   },
 ])

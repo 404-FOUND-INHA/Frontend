@@ -1,3 +1,4 @@
+import { markOnboardingDone } from '@/utils/onboarding'
 import { useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
@@ -28,6 +29,7 @@ export default function LoginPage() {
     try {
       const tokens = await login({ email: email.trim(), password })
       saveTokens(tokens, keep)
+      markOnboardingDone()
       // 이전 사용자의 조회 결과가 남지 않도록 비운다.
       queryClient.clear()
       navigate('/', { replace: true })

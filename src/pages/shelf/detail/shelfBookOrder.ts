@@ -63,3 +63,26 @@ export function placedShelfBooks(observed: ShelfBook[], shelfId: number): ShelfB
   }
   return placed.concat(stationary.slice(cursor))
 }
+
+/** 단일 순서 오류일 때만 정면 보기에 예상 위치를 안내한다. 판정과 저장에는 쓰지 않는다. */
+export function suggestedPosition(books: ShelfBook[], shelfId: number, observationId: number) {
+  const index = books.findIndex(book => book.observationId === observationId)
+  const book = books[index]
+  if (book?.status !== 'MISPLACED' || book.bookDetail?.expectedShelfId !== shelfId) return null
+  const key = shelfKey(book)
+  if (!key) return null
+  const target = { book, key, index }
+  let previous: RankedBook | null = null
+  let position = 1
+  for (const [i, other] of books.entries()) {
+    if (i === index) continue
+    if (other.status !== 'NORMAL') return null
+    const otherKey = shelfKey(other)
+    if (!otherKey) return null
+    const item = { book: other, key: otherKey, index: i }
+    if (previous && compareRank(previous, item) > 0) return null
+    if (compareRank(item, target) < 0) position++
+    previous = item
+  }
+  return position === index + 1 ? null : position
+}

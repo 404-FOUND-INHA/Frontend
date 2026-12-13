@@ -1,5 +1,6 @@
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import Page from '@/components/common/Page'
+import { useMonitor } from '@/monitor/useMonitor'
 import {
   CheckCircleIcon,
   CheckIcon,
@@ -44,9 +45,10 @@ import './settings.css'
 const fill = (value: number): CSSProperties => ({ '--fill': `${value}%` }) as CSSProperties
 
 function SettingsFrame({ footer, children }: { footer?: ReactNode; children: ReactNode }) {
+  const monitor = useMonitor()
   const back = useBack('/books')
   return (
-    <Page title="평가 설정" tone="gray" onBack={back} footer={footer}>
+    <Page title="평가 설정" tone="gray" onBack={back} right={monitor && footer} footer={!monitor && footer}>
       {children}
     </Page>
   )

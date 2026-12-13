@@ -59,7 +59,6 @@
   flex: none;
   box-sizing: border-box;
   width: 100%;
-  max-width: 430px; /* 390×844를 기준으로 하되 크기를 강제하지 않는다 */
   margin: 0 auto;
   height: 100vh;
   height: 100dvh; /* 모바일 브라우저 주소창이 접히고 펴져도 맞는 높이 */
@@ -83,11 +82,6 @@
    .app-tab, .pg-action 같은 컴포넌트 클래스의 color 등이 항상 이기도록 한다. */
 :where(.app button) { font: inherit; color: inherit; }
 :where(.app a) { color: inherit; text-decoration: none; }
-
-/* 데스크톱에서는 430px 열이 가운데에 놓이고 좌우에 경계선이 보인다 */
-@media (min-width: 431px) {
-  .app { border-inline: 1px solid var(--app-border); }
-}
 
 body:has(.app) { background: #fff; color-scheme: light; overflow: hidden; }
 #root:has(.app) { border-inline: 0; background: #fff; }
@@ -147,3 +141,7 @@ body:has(.app) { background: #fff; color-scheme: light; overflow: hidden; }
 
 .app-tab:focus-visible { outline: none; }
 .app-tab:focus-visible .app-tab-in { outline: 2px solid var(--app-primary); outline-offset: 1px; }
+
+.app-menu { display: contents; }
+.app-nav { order: 1; }
+.monitor-brand, .monitor-user, .monitor-tools, .monitor-only { display: none; }

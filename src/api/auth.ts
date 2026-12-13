@@ -1,8 +1,7 @@
 import { apiMode } from '@/config/env'
-import { getScanStore } from '@/mocks/scan/store'
+import { simulateLatency } from '@/mocks/latency'
 import type { LoginRequest, SignupRequest, TokenResponse, UserResponse } from '@/types/auth'
 import { request } from './client'
-import { simulateLatency } from './scanSessions'
 
 // 인증·사용자 데이터 접근 계층. http 모드면 Backend를, mock 모드면 아래 Mock을 쓴다.
 // Mock은 Backend 없이 화면을 볼 수 있도록 어떤 계정으로든 로그인되는 사서 계정을 흉내 낸다.
@@ -50,6 +49,7 @@ export async function signup(body: SignupRequest): Promise<UserResponse> {
 export async function getSignupZones(): Promise<string[]> {
   if (apiMode() === 'http') return request<string[]>({ method: 'GET', url: '/api/auth/zones' })
   await simulateLatency()
+  const { getScanStore } = await import('@/mocks/scan/store')
   return getScanStore()
     .getRooms()
     .map((room) => room.zone)

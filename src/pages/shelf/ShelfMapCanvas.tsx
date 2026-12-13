@@ -1,3 +1,5 @@
+import { Maximize, Minus, Plus } from 'lucide-react'
+import ToolButton from '@/components/common/ToolButton'
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
   MAX_ZOOM,
@@ -215,24 +217,14 @@ export default function ShelfMapCanvas({ shelves, selectedId, onSelect, children
 
       <div className="shelf-map-overlay">
         <div ref={zoomRef} className="shelf-map-zoom" role="group" aria-label="지도 확대·축소">
-          <button type="button" aria-label="확대" disabled={view.scale >= fit.scale * MAX_ZOOM - 1e-6} onClick={() => zoomBy(ZOOM_STEP)}>
-            +
-          </button>
-          <button type="button" aria-label="축소" disabled={view.scale <= fit.scale + 1e-6} onClick={() => zoomBy(1 / ZOOM_STEP)}>
-            −
-          </button>
-          <button
-            type="button"
-            aria-label="전체 보기"
-            onClick={() => {
-              setUserView(null)
-              if (selectedId !== null) reveal(selectedId)
-            }}
-          >
-            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6">
-              <path d="M2 2h4v4H2zM10 2h4v4h-4zM2 10h4v4H2zM10 10h4v4h-4z" />
-            </svg>
-          </button>
+          <ToolButton label="확대" icon={Plus} disabled={view.scale >= fit.scale * MAX_ZOOM - 1e-6}
+            onClick={() => zoomBy(ZOOM_STEP)} />
+          <ToolButton label="축소" icon={Minus} disabled={view.scale <= fit.scale + 1e-6}
+            onClick={() => zoomBy(1 / ZOOM_STEP)} />
+          <ToolButton label="전체 보기" icon={Maximize} onClick={() => {
+            setUserView(null)
+            if (selectedId !== null) reveal(selectedId)
+          }} />
         </div>
         <div ref={summaryRef} className="shelf-map-summary">
           {children}

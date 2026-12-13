@@ -1,16 +1,15 @@
-import type { ReactElement } from 'react'
+import { motion } from 'motion/react'
+import { LayoutDashboard, ScanText, PanelsTopLeft, LibraryBig, type LucideIcon } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
-import { ClipboardCheckIcon, DocumentListIcon, HomeIcon, ShelfIcon } from '@/components/common/icons'
 import { NAV_ITEMS, getActiveNavKey, type NavKey } from './navigation'
 
-const ICONS: Record<NavKey, ReactElement> = {
-  home: <HomeIcon />,
-  scan: <ClipboardCheckIcon />,
-  shelf: <ShelfIcon />,
-  books: <DocumentListIcon />,
+const icons: Record<NavKey, LucideIcon> = {
+  home: LayoutDashboard,
+  scan: ScanText,
+  shelf: PanelsTopLeft,
+  books: LibraryBig,
 }
 
-/** 하단 고정 탭. 활성 탭은 경로로 정하고, 아직 연결되지 않은 탭은 이동·포커스되지 않는 disabled 버튼이다. */
 export default function BottomNav() {
   const { pathname } = useLocation()
   const active = getActiveNavKey(pathname)
@@ -18,9 +17,10 @@ export default function BottomNav() {
   return (
     <nav className="app-nav" aria-label="주 메뉴">
       {NAV_ITEMS.map((item) => {
+        const Icon = icons[item.key]
         const content = (
           <span className="app-tab-in">
-            {ICONS[item.key]}
+            <Icon size={22} aria-hidden />
             <span className="app-tab-label">{item.label}</span>
           </span>
         )
@@ -40,6 +40,7 @@ export default function BottomNav() {
             aria-current={isActive ? 'page' : undefined}
           >
             {content}
+            {isActive && <motion.span className="nav-mark" layoutId="nav-mark" aria-hidden />}
           </Link>
         )
       })}

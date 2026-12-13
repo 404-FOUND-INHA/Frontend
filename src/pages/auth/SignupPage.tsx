@@ -1,3 +1,4 @@
+import { ArrowLeft } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
@@ -75,7 +76,7 @@ export default function SignupPage() {
   return (
     <div className="au">
       <header className="au-head">
-        <button type="button" aria-label="뒤로가기" onClick={() => navigate(-1)}>←</button>
+        <button type="button" aria-label="뒤로가기" onClick={() => navigate(-1)}><ArrowLeft size={22} aria-hidden /></button>
         <h1>회원가입</h1>
       </header>
       <form className="au-form" onSubmit={(e) => void onSubmit(e)} noValidate>

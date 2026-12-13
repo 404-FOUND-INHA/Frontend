@@ -1,3 +1,4 @@
+import { BookPlus, FileSpreadsheet, Download, X } from 'lucide-react'
 import { useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
@@ -72,11 +73,17 @@ export default function BookRegistrationDialog({ onClose, initialShelfCode }: { 
     <dialog ref={dialog} className="book-register" aria-labelledby="book-register-title"
       onCancel={(event) => handleDialogCancel(event, submitting.current, onClose)}
       onClose={(event) => handleDialogClose(event.currentTarget, submitting.current, onClose)}>
-      <header><h2 id="book-register-title">새 도서 추가</h2><button type="button" onClick={onClose} disabled={pending}>닫기</button></header>
+      <header>
+        <h2 id="book-register-title">새 도서 추가</h2>
+        <button type="button" aria-label="닫기" onClick={onClose} disabled={pending}><X size={21} aria-hidden /></button>
+      </header>
       <div className="book-register-modes" role="group" aria-label="등록 방식">
         {(['single', 'csv'] as const).map((option) => (
           <button type="button" key={option} aria-pressed={mode === option} disabled={pending}
-            onClick={() => { setMode(option); clearFeedback() }}>{option === 'single' ? '한 권 등록' : 'CSV 일괄 등록'}</button>
+            onClick={() => { setMode(option); clearFeedback() }}>
+            {option === 'single' ? <BookPlus size={17} aria-hidden /> : <FileSpreadsheet size={17} aria-hidden />}
+            {option === 'single' ? '한 권 등록' : 'CSV 일괄 등록'}
+          </button>
         ))}
       </div>
       <form onSubmit={submit} onChange={clearFeedback}>
@@ -99,7 +106,7 @@ export default function BookRegistrationDialog({ onClose, initialShelfCode }: { 
         </fieldset>
         <fieldset hidden={mode !== 'csv'} disabled={pending || mode !== 'csv'}>
           <p>등록번호, 도서명, 청구기호, 분류기호, 도서기호는 필수입니다. 한 줄에 한 권씩 입력해 UTF-8 CSV로 저장하세요.</p>
-          <a className="book-register-template" href={`data:text/csv;charset=utf-8,${encodeURIComponent(CSV_TEMPLATE)}`} download="도서등록양식.csv">CSV 양식 다운로드</a>
+          <a className="book-register-template" href={`data:text/csv;charset=utf-8,${encodeURIComponent(CSV_TEMPLATE)}`} download="도서등록양식.csv"><Download size={16} aria-hidden />CSV 양식 다운로드</a>
           <label>CSV 파일<input type="file" name="csv" accept=".csv,text/csv" required /></label>
         </fieldset>
         {shelves.isError && <p>서가 목록을 불러오지 못했습니다. <button type="button" disabled={pending} onClick={() => void shelves.refetch()}>다시 시도</button></p>}

@@ -96,7 +96,12 @@ describe('회차 상태별 결과 영역', () => {
     expect(html).not.toContain('최종 점검 결과')
     expect(html).not.toContain('가치평가')
     for (const prefix of ['missingCandidates', 'disposalCandidates']) {
-      expect(client.getQueryCache().findAll({ queryKey: ['scan', prefix] })).toEqual([])
+      // 서가 배치도와 공유하는 훅은 확정 전 후보 쿼리를 ID 없이 비활성화한다.
+      for (const query of client.getQueryCache().findAll({ queryKey: ['scan', prefix] })) {
+        expect(query.queryKey[2]).toBeNaN()
+        expect(query.options).toMatchObject({ enabled: false })
+        expect(query.state.fetchStatus).toBe('idle')
+      }
     }
     for (const read of reads) expect(read).not.toHaveBeenCalled()
   })

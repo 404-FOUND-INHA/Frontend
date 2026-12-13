@@ -5,14 +5,12 @@ import { scanKeys } from '@/hooks/scan/queryKeys'
 import { useScanSession } from '@/hooks/scan/useScanSession'
 import EvaluationRunSection from './EvaluationRunSection'
 import FinalizeResultNotice from './FinalizeResultNotice'
-import ScanAnalysisSection from './ScanAnalysisSection'
 import ScanDeleteSection from './ScanDeleteSection'
 import ScanLayoutButton from './ScanLayoutButton'
 import ScanProgressSteps from './ScanProgressSteps'
 import ScanResultsSection from './ScanResultsSection'
 import ScanReviewSection from './ScanReviewSection'
 import ScanSessionSummary from './ScanSessionSummary'
-import { showsAnalysis } from './scanAnalysisView'
 import { getDetailViewState, parseSessionId } from './scanDetailView'
 import { isFromList, scanPaths } from './scanPaths'
 import { showsResults } from './scanResultsView'
@@ -88,10 +86,9 @@ export default function ScanDetailPage() {
                 </button>
               </div>
             )}
-            <ScanSessionSummary session={query.data} />
-            <ScanProgressSteps status={query.data.status} />
             {query.data.status === 'COMPLETED' && <FinalizeResultNotice sessionId={query.data.id} />}
-            {showsAnalysis(query.data.status) && <ScanAnalysisSection sessionId={query.data.id} />}
+            <ScanSessionSummary session={query.data} />
+            <ScanProgressSteps key={`progress-${query.data.id}`} session={query.data} />
             {/* key: 다른 회차로 바뀌면 모달의 열림 상태와 확정 오류를 이어받지 않는다. */}
             {showsReview(query.data.status) && <ScanReviewSection key={query.data.id} session={query.data} />}
             {/* key: 다른 회차로 바뀌면 후보 목록의 열림 상태를 이어받지 않는다. */}

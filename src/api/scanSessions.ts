@@ -1,5 +1,6 @@
 import type { AxiosRequestTransformer } from 'axios'
 import { apiMode } from '@/config/env'
+import { simulateLatency } from '@/mocks/latency'
 import { getScanStore } from '@/mocks/scan/store'
 import type {
   PageResponse,
@@ -16,14 +17,7 @@ import { withSendCheck } from './sendCheck'
 // 함수 시그니처와 반환 타입은 실제 API의 data(응답 봉투를 벗긴 값)와 같고, 실패하면 상태 코드와 Backend 에러 코드를
 // 가진 ApiError를 던진다. http 모드의 응답 없는 실패(네트워크 오류, 시간 초과)는 원래 오류이며 Mock으로 대체하지 않는다.
 
-const MOCK_LATENCY_MS = 300
-
-// 화면에서 로딩 상태가 보이도록 지연시키되, 테스트에서는 지연하지 않는다.
-// 지연 후에 저장소를 읽고 바꾸므로 검사와 저장 사이에 await가 끼지 않는다. (store.ts 설명 참고)
-export function simulateLatency(): Promise<void> {
-  if (import.meta.env.MODE === 'test') return Promise.resolve()
-  return new Promise((resolve) => setTimeout(resolve, MOCK_LATENCY_MS))
-}
+export { simulateLatency }
 
 /** GET /api/scan-sessions/rooms */
 export async function getScanRooms(): Promise<ScanRoomResponse[]> {

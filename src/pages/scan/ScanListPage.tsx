@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import Page from '@/components/common/Page'
+import { useMonitor } from '@/monitor/useMonitor'
+import { SessionTable } from '@/monitor/RecordTables'
 import { PlusIcon } from '@/components/common/icons'
 import { useScanPermission } from '@/hooks/scan/useScanPermission'
 import { useScanSessions } from '@/hooks/scan/useScanSessions'
@@ -19,21 +21,22 @@ import {
 import { FROM_LIST_STATE, SCAN_NAV_ENABLED, scanPaths } from './scanPaths'
 import './scanList.css'
 
-function CreateFab() {
+function CreateAction() {
   return SCAN_NAV_ENABLED.create ? (
-    <Link to={scanPaths.create} state={FROM_LIST_STATE} className="scan-fab" aria-label="회차 생성">
-      <PlusIcon size={26} />
+    <Link to={scanPaths.create} state={FROM_LIST_STATE} className="scan-create-action" aria-label="회차 생성">
+      <PlusIcon size={20} /><span className="monitor-only">회차 생성</span>
     </Link>
   ) : (
     // 생성 화면이 구현되기 전에는 동작하지 않는다.
-    <button type="button" className="scan-fab" disabled aria-label="회차 생성 (준비 중)">
-      <PlusIcon size={26} />
+    <button type="button" className="scan-create-action" disabled aria-label="회차 생성 (준비 중)">
+      <PlusIcon size={20} /><span className="monitor-only">회차 생성</span>
     </button>
   )
 }
 
 // 장서점검 회차 목록. 상태 필터는 URL(?status=)이 유일한 상태이다.
 export default function ScanListPage() {
+  const monitor = useMonitor()
   const [searchParams, setSearchParams] = useSearchParams()
   const filterKey = parseStatusFilter(searchParams.getAll(STATUS_QUERY_PARAM))
   const filter = STATUS_FILTERS.find((item) => item.key === filterKey) ?? STATUS_FILTERS[0]
@@ -71,9 +74,10 @@ export default function ScanListPage() {
     <Page
       title="장서점검 기록"
       tone="gray"
+      right={access.permission === 'allowed' && <CreateAction />}
     >
       <div className="scan-list" ref={rootRef}>
-        <ScanStatusFilter value={filterKey} onChange={selectFilter} />
+        <ScanStatusFilter value={filterKey} onChange={selectFilter} refreshing={view.refreshing} />
 
         {removedNotice && <p className="scan-removed" role="status">{removedNotice}</p>}
 
@@ -94,7 +98,6 @@ export default function ScanListPage() {
 
         {view.body === 'list' && (
           <>
-            {view.refreshing && <p className="scan-notice" role="status">갱신 중…</p>}
             {view.refreshError && (
               <div className="scan-notice scan-notice--error" role="alert">
                 <span>목록을 새로 불러오지 못했습니다</span>
@@ -103,13 +106,15 @@ export default function ScanListPage() {
                 </button>
               </div>
             )}
-            <ul className="scan-cards">
-              {sessions.map((session) => (
-                <li key={session.id}>
-                  <ScanSessionCard session={session} />
-                </li>
-              ))}
-            </ul>
+            {monitor ? <SessionTable sessions={sessions} /> : (
+              <ul className="scan-cards">
+                {sessions.map((session) => (
+                  <li key={session.id}>
+                    <ScanSessionCard session={session} />
+                  </li>
+                ))}
+              </ul>
+            )}
             {view.nextPageError && (
               <div className="scan-notice scan-notice--error" role="alert">
                 <span>다음 목록을 불러오지 못했습니다</span>
@@ -125,9 +130,6 @@ export default function ScanListPage() {
             )}
           </>
         )}
-
-        {/* 회차 생성은 사서만 할 수 있다. 권한을 확인하기 전에는 보여 주지 않는다. */}
-        {access.permission === 'allowed' && <CreateFab />}
       </div>
     </Page>
   )

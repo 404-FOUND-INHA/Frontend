@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import Page from '@/components/common/Page'
+import { useMonitor } from '@/monitor/useMonitor'
 import { CalendarIcon, ShelfIcon } from '@/components/common/icons'
 import { useAuthSessionKey } from '@/hooks/scan/authSession'
 import { scanKeys } from '@/hooks/scan/queryKeys'
@@ -104,6 +105,7 @@ function ScanCreateForm({
   session: string | null
   unverified: { busy: boolean; retry: () => void } | null
 }) {
+  const monitor = useMonitor()
   const navigate = useNavigate()
   const handleBack = useBackToList()
   const queryClient = useQueryClient()
@@ -206,26 +208,24 @@ function ScanCreateForm({
         : 'refreshing'
   const editing = () => setFailure(null)
 
+  const actions = (
+    <>
+      {failure && (
+        <p className="scan-form-error" role="alert">
+          {describeFailure(failure, phase)}
+        </p>
+      )}
+      {unverified && (
+        <ScanPermissionNotice busy={unverified.busy} onRetry={unverified.retry} message={PERMISSION_LOST_TEXT} />
+      )}
+      <button type="submit" form="scan-create-form" className="scan-cta" disabled={!canSubmit}>
+        {create.isPending ? '생성 중…' : '점검 회차 생성'}
+      </button>
+    </>
+  )
+
   return (
-    <Page
-      title={PAGE_TITLE}
-      onBack={handleBack}
-      footer={
-        <>
-          {failure && (
-            <p className="scan-form-error" role="alert">
-              {describeFailure(failure, phase)}
-            </p>
-          )}
-          {unverified && (
-            <ScanPermissionNotice busy={unverified.busy} onRetry={unverified.retry} message={PERMISSION_LOST_TEXT} />
-          )}
-          <button type="submit" form="scan-create-form" className="scan-cta" disabled={!canSubmit}>
-            {create.isPending ? '생성 중…' : '점검 회차 생성'}
-          </button>
-        </>
-      }
-    >
+    <Page title={PAGE_TITLE} onBack={handleBack} footer={!monitor && actions}>
       <form id="scan-create-form" className="scan-form" onSubmit={handleSubmit} noValidate>
         <div className="scan-field">
           <label htmlFor="scan-name" className="scan-label">
@@ -334,6 +334,7 @@ function ScanCreateForm({
             </button>
           )}
         </div>
+        {monitor && <div className="scan-form-actions">{actions}</div>}
       </form>
     </Page>
   )

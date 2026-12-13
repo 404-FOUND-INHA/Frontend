@@ -7,7 +7,7 @@ import {
   ANALYSIS_STATUS_LABEL,
   CANDIDATE_REASON_LABEL,
   STATUS_REASON_LABEL,
-  getAnalysisCards,
+  getAnalysisDistribution,
   getAnalysisViewState,
   retryScanAnalysis,
   showsAnalysis,
@@ -66,24 +66,26 @@ describe('문구', () => {
   })
 })
 
-describe('카드', () => {
-  it('네 칸을 정해진 순서와 이름으로 만든다', () => {
-    expect(getAnalysisCards(received.counts)).toEqual([
-      { key: 'total', label: '전체 관측', value: 128 },
-      { key: 'normal', label: '정상', value: 120 },
-      { key: 'misplaced', label: '오배치', value: 5 },
-      { key: 'reviewRequired', label: '검토 필요', value: 3 },
+describe('분석 결과 분포', () => {
+  it('전체 관측 권수와 상태별 건수를 정해진 순서로 표시한다', () => {
+    const { total, groups } = getAnalysisDistribution(received.counts)
+    expect(total).toBe(128)
+    expect(groups).toMatchObject([
+      { label: '정상', count: 120 },
+      { label: '오배치', count: 5 },
+      { label: '검토 필요', count: 3 },
     ])
   })
 
   it('값은 counts를 그대로 쓰며 합계를 다시 계산하지 않는다', () => {
     const inconsistent: AnalysisCounts = { total: 999, normal: 1, misplaced: 2, reviewRequired: 3 }
-    expect(getAnalysisCards(inconsistent).map((c) => c.value)).toEqual([999, 1, 2, 3])
+    const { total, groups } = getAnalysisDistribution(inconsistent)
+    expect([total, ...groups.map((group) => group.count)]).toEqual([999, 1, 2, 3])
   })
 
   it('검토 필요를 "인식 불가"로 표시하지 않는다', () => {
     const labels = [
-      ...getAnalysisCards(received.counts).map((c) => c.label),
+      ...getAnalysisDistribution(received.counts).groups.map((c) => c.label),
       ...Object.values(ANALYSIS_STATUS_LABEL),
       ...Object.values(STATUS_REASON_LABEL),
     ]

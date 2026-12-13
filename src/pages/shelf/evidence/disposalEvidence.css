@@ -23,9 +23,9 @@
 .ev-total-label { font-size: 14px; color: #64748b; }
 .ev-margin { margin-top: 4px !important; font-size: 13px; font-weight: 600; color: #64748b; }
 .ev-margin--over { color: #ea580c; }
-.ev-total-score { flex: none; font-size: 17px; font-weight: 600; color: #64748b; }
-.ev-total-score strong { font-size: 38px; font-weight: 800; line-height: 1.1; color: #ea580c; }
-.ev-total-score .ev-total-none { font-size: 22px; color: #64748b; }
+.ev-total-score { flex: none; font-size: 14px; font-weight: 600; color: #64748b; }
+.ev-total-score strong { font-size: inherit; font-weight: 650; line-height: 1.1; color: #ea580c; }
+.ev-total-score .ev-total-none { font-size: inherit; color: #64748b; }
 
 /* 평가 지표별 점수 */
 .ev-chart-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -34,19 +34,23 @@
 .ev-sub { margin: 6px 0 0; font-size: 13px; color: #64748b; }
 .ev-empty { margin: 16px 0 4px; font-size: 13px; color: #64748b; }
 
-.ev-chart { margin: 14px 0 0; }
-.ev-legend { display: flex; gap: 22px; padding-left: 4px; font-size: 13px; color: #475569; }
+.ev-chart { margin: 14px 0 0; --ev-base: #5b8ac8; --ev-over: #e8943f; }
+.ev-legend { display: flex; gap: 22px; padding-left: 4px; font-size: 14px; color: var(--slate-11); }
 .ev-legend span { display: inline-flex; align-items: center; gap: 6px; }
-.ev-swatch { width: 12px; height: 12px; border-radius: 3px; }
-.ev-swatch--base, .ev-bar--base { fill: #c3cbd6; background: #c3cbd6; }
-.ev-swatch--over, .ev-bar--over { fill: #e8943f; background: #e8943f; }
-.ev-chart svg { display: block; width: 100%; height: auto; margin-top: 6px; }
-.ev-band { fill: #fdf3e3; }
-.ev-grid { stroke: #f1d9b5; stroke-width: 1; }
-.ev-axis { stroke: #e2e8f0; stroke-width: 1; }
-.ev-tick { font-size: 11px; fill: #64748b; }
-.ev-value { font-size: 12px; font-weight: 800; fill: #9a5b1a; }
-.ev-name { font-size: 13px; font-weight: 700; fill: #1e293b; }
+.ev-swatch { width: 10px; height: 10px; }
+.ev-swatch--base { background: var(--ev-base); }
+.ev-swatch--over { background: var(--ev-over); }
+.ev-plot { height: clamp(228px, 33vh, 315px); margin-top: 6px; font-variant-numeric: tabular-nums; }
+.ev-chart .ev-value, .ev-chart .ev-name {
+  font-size: 14px; font-weight: 600; fill: var(--app-text); paint-order: stroke; stroke: white; stroke-width: 3px;
+}
+.ev-tooltip {
+  display: grid; gap: 3px; padding: 8px 12px; background: var(--slate-12); color: white;
+  border-radius: 4px; font-size: 14px; line-height: 1.45;
+}
+@media (max-width: 440px) {
+  .ev-chart .ev-value, .ev-chart .ev-name { font-size: 12px; }
+}
 
 .ev .ev-table-title { margin: 18px 0 8px; font-size: 14px; font-weight: 800; letter-spacing: 0; color: #475569; }
 .ev-table { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }

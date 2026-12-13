@@ -1,3 +1,5 @@
+import { Maximize, Minus, Move, Orbit, Plus, RotateCcw } from 'lucide-react'
+import ToolButton from '@/components/common/ToolButton'
 import {
   Fragment,
   useLayoutEffect,
@@ -5,7 +7,6 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type ReactNode,
 } from 'react'
 import type { Size } from '../mapGeometry'
 import { useMapGestures } from '../useMapGestures'
@@ -31,6 +32,7 @@ import {
 import type { ShelfBook } from './shelfDetailModel'
 import { bookAccessibleName, expectedAccessibleName } from './shelfDetailText'
 import type { BookSlot, ObservedSlot, ShelfScene } from './shelfLayout'
+import type { useShelfCamera } from './useShelfCamera'
 import './shelfViewer.css'
 
 /** 화면 크기를 재기 전에 쓰는 값 (390×844 기준) */
@@ -45,9 +47,8 @@ const DIMENSIONS: readonly Dimension[] = ['2d', '3d']
 /** 이보다 좁게 그린 책 위의 표시는 줄인다. */
 const MARKER_SIZE = { min: 7, max: 12 }
 
-type Mode = 'rotate' | 'move'
-
 interface ShelfViewerProps {
+  camera: ReturnType<typeof useShelfCamera>
   /** 서가 영역의 읽어 주는 이름 */
   label: string
   scene: ShelfScene
@@ -73,6 +74,7 @@ interface ShelfViewerProps {
  * 위·아래 단은 장식이다.
  */
 export default function ShelfViewer({
+  camera,
   label,
   scene,
   books,
@@ -85,10 +87,7 @@ export default function ShelfViewer({
 }: ShelfViewerProps) {
   const ref = useRef<HTMLDivElement>(null)
   const [stage, setStage] = useState(INITIAL_SIZE)
-  const [dimension, setDimension] = useState<Dimension>('2d')
-  /** 사용자가 바꾼 보기. null이면 처음 보기이며 화면 크기와 도서를 따라간다. */
-  const [moved, setView] = useState<SceneView | null>(null)
-  const [mode, setMode] = useState<Mode>('rotate')
+  const { dimension, setDimension, moved, setView, mode, setMode } = camera
   const { booksWidth } = scene
   const area: Stage = useMemo(() => ({ ...stage, booksWidth }), [stage, booksWidth])
   /** 화면 크기가 바뀌어 한계를 벗어난 위치는 지금의 한계 안으로 옮겨 보여 준다. */
@@ -101,7 +100,7 @@ export default function ShelfViewer({
     setView((old) => next(old ? clampPan(old, area) : homeView(dimension, area)))
   const flat = dimension === '2d'
   /** 한 손가락 끌기가 하는 일. 2D에는 회전이 없다. */
-  const dragMode: Mode = flat ? 'move' : mode
+  const dragMode = flat ? 'move' : mode
 
   useLayoutEffect(() => {
     const element = ref.current
@@ -155,7 +154,7 @@ export default function ShelfViewer({
     const next = shift && panView(view, shift.dx, shift.dy, area)
     if (next && (next.x !== view.x || next.y !== view.y)) setView(next)
     else attempts.current = 0
-  }, [revealRequest, selectedId, selectedIndex, selector, view, area])
+  }, [revealRequest, selectedId, selectedIndex, selector, view, area, setView])
 
   const switchTo = (next: Dimension) => {
     if (next === dimension) return
@@ -275,37 +274,18 @@ export default function ShelfViewer({
       <div className="s3d-toolbar" role="group" aria-label="서가 보기 조작">
         {!flat && (
           <>
-            <ToolButton label="이동" pressed={mode === 'move'} onClick={() => setMode('move')}>
-              <path d="M12 3v18M3 12h18M12 3 9.5 5.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5" />
-            </ToolButton>
-            <ToolButton label="회전" pressed={mode === 'rotate'} onClick={() => setMode('rotate')}>
-              <ellipse cx="12" cy="12" rx="9" ry="4.5" />
-              <path d="M12 3a4.5 9 0 0 1 0 18M12 3a4.5 9 0 0 0 0 18" />
-            </ToolButton>
+            <ToolButton label="이동" icon={Move} pressed={mode === 'move'} onClick={() => setMode('move')} />
+            <ToolButton label="회전" icon={Orbit} pressed={mode === 'rotate'} onClick={() => setMode('rotate')} />
             <span className="s3d-divider" aria-hidden="true" />
           </>
         )}
-        <ToolButton
-          label="축소"
-          disabled={view.zoom <= minZoom + 1e-6}
-          onClick={() => change((v) => zoomView(v, 1 / ZOOM_STEP, area))}
-        >
-          <path d="M5 12h14" />
-        </ToolButton>
-        <ToolButton
-          label="확대"
-          disabled={view.zoom >= MAX_SCENE_ZOOM - 1e-6}
-          onClick={() => change((v) => zoomView(v, ZOOM_STEP, area))}
-        >
-          <path d="M12 5v14M5 12h14" />
-        </ToolButton>
+        <ToolButton label="축소" icon={Minus} disabled={view.zoom <= minZoom + 1e-6}
+          onClick={() => change((v) => zoomView(v, 1 / ZOOM_STEP, area))} />
+        <ToolButton label="확대" icon={Plus} disabled={view.zoom >= MAX_SCENE_ZOOM - 1e-6}
+          onClick={() => change((v) => zoomView(v, ZOOM_STEP, area))} />
         <span className="s3d-divider" aria-hidden="true" />
-        <ToolButton
-          label={offersOverview ? '전체 보기' : '기본 보기'}
-          onClick={() => setView(offersOverview ? fitView(dimension, area) : null)}
-        >
-          <path d={offersOverview ? 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5' : 'M5 12a7 7 0 1 0 2.2-5.1M5 4v4h4'} />
-        </ToolButton>
+        <ToolButton label={offersOverview ? '전체 보기' : '기본 보기'} icon={offersOverview ? Maximize : RotateCcw}
+          onClick={() => setView(offersOverview ? fitView(dimension, area) : null)} />
         <span className="s3d-divider" aria-hidden="true" />
         <div className="s3d-dimension" role="group" aria-label="보기 방식">
           {DIMENSIONS.map((option) => (
@@ -339,35 +319,40 @@ function measureReveal(surface: HTMLElement, selector: string) {
   const measure = () => {
     const book = front.getBoundingClientRect()
     const frame = surface.getBoundingClientRect()
+    // A scaled preview still pans in unscaled scene coordinates.
+    const scale = frame.width / surface.clientWidth || 1
     const toolbar = container?.querySelector('.s3d-toolbar')?.getBoundingClientRect()
     const cover = container?.querySelector('[data-shelf-cover]')?.getBoundingClientRect()
     const underToolbar = toolbar && book.right > toolbar.left && book.left < toolbar.right
     return {
       book,
+      scale,
       band: {
         left: frame.left,
         right: frame.right,
         top: underToolbar ? toolbar.bottom : frame.top,
-        bottom: cover ? cover.top : frame.bottom,
+        bottom: cover && cover.left < frame.right && cover.right > frame.left ? cover.top : frame.bottom,
       },
       view: scroller?.getBoundingClientRect() ?? { left: 0, right: innerWidth, top: 0, bottom: innerHeight },
     }
   }
 
-  let { book, band, view } = measure()
+  let { book, band, view, scale } = measure()
   const distance = scroller ? revealScroll(book, band, view) : 0
   if (scroller && distance !== 0) {
     scroller.scrollTop -= distance
-    ;({ book, band, view } = measure())
+    ;({ book, band, view, scale } = measure())
   }
   const area = {
-    left: Math.max(band.left, view.left) + REVEAL_MARGIN,
-    right: Math.min(band.right, view.right) - REVEAL_MARGIN,
+    left: Math.max(band.left, view.left) + REVEAL_MARGIN * scale,
+    right: Math.min(band.right, view.right) - REVEAL_MARGIN * scale,
     top: Math.max(band.top, view.top),
     bottom: Math.min(band.bottom, view.bottom),
   }
   // 보일 공간이 없으면 서가를 옮겨도 소용이 없다.
-  return area.bottom > area.top ? revealShift(book, area) : null
+  if (area.bottom <= area.top) return null
+  const shift = revealShift(book, area)
+  return shift && { dx: shift.dx / scale, dy: shift.dy / scale }
 }
 
 function ObservedBook({
@@ -491,37 +476,5 @@ function Frame({ geometry }: { geometry: Geometry }) {
         </Fragment>
       ))}
     </div>
-  )
-}
-
-function ToolButton({
-  label,
-  pressed,
-  disabled,
-  onClick,
-  children,
-}: {
-  label: string
-  pressed?: boolean
-  disabled?: boolean
-  onClick: () => void
-  children: ReactNode
-}) {
-  return (
-    <button type="button" aria-label={label} aria-pressed={pressed} disabled={disabled} onClick={onClick}>
-      <svg
-        viewBox="0 0 24 24"
-        width="18"
-        height="18"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        {children}
-      </svg>
-    </button>
   )
 }

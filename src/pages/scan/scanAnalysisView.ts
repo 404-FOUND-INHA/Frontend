@@ -39,24 +39,16 @@ export function showsAnalysis(status: ScanSessionStatus): boolean {
   return status === 'REVIEW' || status === 'COMPLETED'
 }
 
-export const ANALYSIS_COUNT_UNIT = '권'
-
-const CARDS: readonly { key: keyof AnalysisCounts; label: string }[] = [
-  { key: 'total', label: '전체 관측' },
-  { key: 'normal', label: '정상' },
-  { key: 'misplaced', label: '오배치' },
-  { key: 'reviewRequired', label: '검토 필요' },
-]
-
-export interface AnalysisCard {
-  key: keyof AnalysisCounts
-  label: string
-  value: number
-}
-
-/** 카드 4개. 값은 응답의 counts를 그대로 쓰며 화면에서 계산하지 않는다. */
-export function getAnalysisCards(counts: AnalysisCounts): AnalysisCard[] {
-  return CARDS.map(({ key, label }) => ({ key, label, value: counts[key] }))
+/** 조치 후에도 최초 관측 건수와 서버가 집계한 전체 권수를 그대로 표시한다. */
+export function getAnalysisDistribution(counts: AnalysisCounts) {
+  return {
+    total: counts.total,
+    groups: [
+      { label: ANALYSIS_STATUS_LABEL.NORMAL, count: counts.normal, color: '#258562' },
+      { label: ANALYSIS_STATUS_LABEL.MISPLACED, count: counts.misplaced, color: '#e5ac35' },
+      { label: ANALYSIS_STATUS_LABEL.REVIEW_REQUIRED, count: counts.reviewRequired, color: '#364457' },
+    ],
+  }
 }
 
 /** useScanAnalysis 결과 중 판정에 필요한 값만 */
