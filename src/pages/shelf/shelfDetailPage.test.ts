@@ -31,7 +31,7 @@ import { useShelfDetail } from './detail/useShelfDetail'
 import type { ShelfMapEntry } from './shelfMapModel'
 import { FROM_MAP_STATE, isFromMap, sessionDetailBackPath, shelfPaths } from './shelfPaths'
 import { finalizableSeed, relocateAll } from '@/test/relocate'
-import { allDisposalDecisionsQueryOptions } from '@/hooks/disposal/useDisposalDecisions'
+import { shelfStatusQueryOptions } from '@/hooks/disposal/useDisposalDecisions'
 import { resetDisposalDecisionStore } from '@/mocks/disposal/decisionStore'
 
 // 서가 상세 화면을 정적 마크업으로 렌더링해 진입 경로, 기준 회차, 상태별 화면과 카드를 확인한다.
@@ -94,9 +94,7 @@ async function load(code: string, sessionId?: number) {
   if (session.status === 'COMPLETED') {
     await client.fetchQuery(allMissingCandidatesQueryOptions(sessionId))
     await client.fetchQuery(disposalCandidatesByShelfQueryOptions(sessionId))
-    await client.fetchQuery(
-      allDisposalDecisionsQueryOptions(undefined, getScanStore().getSession(sessionId).zone ?? undefined),
-    )
+    await client.fetchQuery(shelfStatusQueryOptions(sessionId))
     await client.fetchInfiniteQuery(disposalCandidatesInfiniteQueryOptions(sessionId))
   }
   return shelf

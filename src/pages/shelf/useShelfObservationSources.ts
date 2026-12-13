@@ -3,11 +3,10 @@ import { shelfObservationsQueryOptions } from '@/hooks/scan/useShelfObservations
 import { toSource } from './shelfMapModel'
 import type { RoundFailure } from './useShelfRoundData'
 
-// 배치도에서 정상 건수를 정하는 데 필요한 서가의 관측 조회. 서가 상세와 같은 조회(키)라 받아 둔 결과를 함께 쓴다.
+// 상태 목록과 서가 상세가 관측 조회를 공유한다. 배치도에서는 캐시에 있는 상세만 참조한다.
 
 /**
  * needed의 서가는 조회하고, 나머지 cached의 서가는 요청하지 않고 받아 둔 결과만 읽는다(분석과의 대조에 쓴다).
- * 어느 서가가 필요한지는 observationShelfIds(shelfMapModel.ts)가 정한다.
  */
 export function shelfObservationQueries(sessionId: number, needed: readonly number[], cached: readonly number[]) {
   return [...new Set([...needed, ...cached])].map((shelfId) => {

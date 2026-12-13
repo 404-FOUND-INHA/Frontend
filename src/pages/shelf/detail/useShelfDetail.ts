@@ -32,6 +32,7 @@ export function useShelfDetail({ shelfId, zone, basis, problems = [] }: ShelfDet
           disposal,
           evaluation,
           observations: observed,
+          observationSummary: round.observationSummary,
           decisions,
           disposalDecisions,
         })

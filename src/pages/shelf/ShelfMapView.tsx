@@ -8,7 +8,7 @@ import ShelfMapCanvas, { type PlacedShelf } from './ShelfMapCanvas'
 import type { PixelRoom } from './ShelfPixelCanvas'
 import ShelfSummaryCard from './ShelfSummaryCard'
 import { shelfShape } from './mapGeometry'
-import { buildShelfMapModel, observationShelfIds, type ShelfMapModel, type ShelfMarker } from './shelfMapModel'
+import { buildShelfMapModel, type ShelfMapModel, type ShelfMarker } from './shelfMapModel'
 import { LEGEND_MARKERS, MARKER_LABEL, shelfAccessibleName, type ShelfMapStatus } from './shelfMapText'
 import ShelfStatusList from './statusList/ShelfStatusList'
 import { useShelfObservationSources } from './useShelfObservationSources'
@@ -46,7 +46,7 @@ export default function ShelfMapView({ floorNo, selection, zone, basis, problems
     analysis.status === 'ready' ? analysis.data.shelves.filter((s) => s.scanStatus !== 'WAITING') : []
   const observed = useShelfObservationSources(
     basis.status === 'ready' ? basis.session.id : Number.NaN,
-    observationShelfIds(results),
+    [], // 받은 상세만 재사용한다. 배치도 집계에는 회차 요약을 쓴다.
     received.map((s) => s.shelfId),
   )
 

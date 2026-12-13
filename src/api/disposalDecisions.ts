@@ -10,6 +10,7 @@ import type {
   DisposalDecisionResponse,
 } from '@/types/disposal/decision'
 import type { EvaluationDetailResponse } from '@/types/evaluation/detail'
+import type { ShelfStatusResponse } from '@/types/scan/shelfStatus'
 import { request } from './client'
 import { simulateLatency, type SendCheck } from './scanSessions'
 import { withSendCheck } from './sendCheck'
@@ -23,16 +24,43 @@ export async function getDisposalDecisions(params: DisposalDecisionListParams = 
   return getDisposalDecisionStore().list(getScanStore().snapshot(), params)
 }
 
-/** 한 번에 받는 조치 수(Backend 최대값) */
-const FIND_PAGE_SIZE = 100
+export async function getShelfStatus(sessionId: number, signal?: AbortSignal): Promise<ShelfStatusResponse> {
+  if (apiMode() === 'http') {
+    const data = await request<ShelfStatusResponse>({
+      method: 'GET', url: `/api/scan-sessions/${sessionId}/shelf-status`, signal,
+    })
+    if (data.sessionId !== sessionId) throw new Error('다른 회차의 서가 상태입니다.')
+    return data
+  }
+  await simulateLatency()
+  const store = getScanStore()
+  const snapshot = store.snapshot()
+  const byEvaluation = getDisposalDecisionStore().byEvaluation(snapshot)
+  const decisions = snapshot.evaluations.flatMap((e) => {
+    const decision = byEvaluation.get(e.id)
+    return e.sessionId === sessionId && decision ? [{ bookId: e.bookId, decision }] : []
+  })
+  const shelves: ShelfStatusResponse['shelves'] = {}
+  for (const o of snapshot.observations) {
+    if (o.sessionId !== sessionId) continue
+    const group = shelves[o.shelfId] ??= { normalBookIds: [], exceptions: [] }
+    if (o.analysisStatus === 'NORMAL') group.normalBookIds.push(o.bookId)
+    else group.exceptions.push({ observationId: o.id, bookId: o.bookId, analysisStatus: o.analysisStatus })
+  }
+  return { sessionId, decisions, shelves }
+}
 
-/**
- * 종합 평가 하나의 현재 조치. 조치가 없으면 null이다.
- * Backend에 평가별 조회가 없어 회차 자료실의 조치 목록(최근 조치 순)을 끝까지 넘기며 찾는다.
- */
+/** 단일 평가의 조치와 메모를 조회한다. 저장 전 재확인에도 캐시를 사용하지 않는다. */
 export async function findDisposalDecision(evaluationId: number, zone?: string): Promise<DisposalDecisionResponse | null> {
+  if (apiMode() === 'http') {
+    const { decision } = await request<{ decision: DisposalDecisionResponse | null }>({
+      method: 'GET', url: `/api/evaluations/${evaluationId}/disposal-decision`,
+    })
+    if (decision !== null && decision.evaluationId !== evaluationId) throw new Error('다른 평가의 조치입니다.')
+    return decision
+  }
   for (let page = 0; ; page += 1) {
-    const result = await getDisposalDecisions({ zone, page, size: FIND_PAGE_SIZE })
+    const result = await getDisposalDecisions({ zone, page, size: 100 })
     const found = result.content.find((d) => d.evaluationId === evaluationId)
     if (found) return found
     if (page + 1 >= result.totalPages || result.content.length === 0) return null

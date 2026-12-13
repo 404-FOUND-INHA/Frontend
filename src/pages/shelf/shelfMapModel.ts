@@ -2,8 +2,6 @@ import { ERROR_CODE, isApiError } from '@/api/ApiError'
 import { getEvaluationOutcome } from '@/pages/scan/scanResultsView'
 import type {
   AnalysisCounts,
-  ObservationAnalysisStatus,
-  ObservationItem,
   ScanAnalysisResponse,
   ShelfObservationsResponse,
 } from '@/types/scan/analysis'
@@ -11,7 +9,7 @@ import type { EvaluationSummary, ShelfCandidatesResponse } from '@/types/scan/ev
 import type { MissingCandidateResponse } from '@/types/scan/missingCandidate'
 import type { ReviewItem } from '@/types/scan/review'
 import type { ShelfResponse } from '@/types/scan/shelf'
-import type { DisposalDecisionResponse } from '@/types/disposal/decision'
+import { summarizeObservations, type ShelfDecision, type ShelfStatusResponse, type ShelfObservationSummary } from '@/types/scan/shelfStatus'
 import type { MisplacementDecision } from '@/types/scan/misplacement'
 import { findRelocation, relocationsOf, type Relocations } from './actions/misplaced/misplacedRecords'
 import { disposalDecisionsOf, disposalStateOf, type DisposalDecisions } from './disposalState'
@@ -58,12 +56,14 @@ export interface ShelfMapSources {
   disposal: Source<ShelfCandidatesResponse>
   /** 회차 전체의 평가 현황 */
   evaluation: Source<EvaluationSummary>
-  /** 서가별 관측 목록. observationShelfIds의 서가가 없으면 아직 조회 중으로 본다. */
+  /** 배치도는 서가별 상세 관측을 내려받지 않고 회차 요약으로 정상 건수를 계산한다. */
+  observationSummary?: Source<ShelfStatusResponse['shelves']>
+  /** 상세나 상태 목록에서 이미 받은 관측은 분석과 대조한다. */
   observations: ReadonlyMap<number, Source<ShelfObservationsResponse>>
   /** 회차의 오배치 조치 기록. 유효한 이동 완료는 정상으로 센다. 없으면 조치 기록이 없는 것이다. */
   decisions?: Source<readonly MisplacementDecision[]>
   /** 회차의 폐기 조치. 유지·폐기 대상 선정을 마친 후보는 폐기 검토로 세지 않는다. 없으면 조치가 없는 것이다. */
-  disposalDecisions?: Source<readonly DisposalDecisionResponse[]>
+  disposalDecisions?: Source<readonly ShelfDecision[]>
 }
 
 /**
@@ -184,29 +184,6 @@ function verifiedCandidates(
   return books && evaluation.status === 'ready' && evaluation.data.disposalReview !== books.size ? null : books
 }
 
-/**
- * 정상 건수를 정하는 데 관측 목록이 필요한 서가. 확정 회차에 폐기 검토 후보가 있으면, 정상 판정 관측이 있는 서가가
- * 모두 해당한다. 후보의 현재 서가는 관측한 서가와 다를 수 있어 후보가 있는 서가로 좁히지 않는다.
- */
-export function observationShelfIds({
-  analysis,
-  reviews,
-  finalized,
-  disposal,
-  decisions,
-}: Pick<ShelfMapSources, 'analysis' | 'reviews' | 'finalized' | 'disposal' | 'decisions'>): number[] {
-  if (!finalized || analysis.status !== 'ready' || disposal.status !== 'ready') return []
-  if (!candidateShelves(disposal.data)?.size) return []
-  const items = reviews.status === 'ready' ? reviews.data : []
-  return analysis.data.shelves
-    .filter((shelf) => {
-      if (shelf.scanStatus === 'WAITING') return false
-      const own = items.filter((item) => item.shelfId === shelf.shelfId)
-      return shelfStatusCounts(shelf.counts, own, finalized, relocationsAt(decisions, shelf.shelfId)).normal > 0
-    })
-    .map((shelf) => shelf.shelfId)
-}
-
 /** 한 서가에서 발견한 관측의 조치 기록 */
 function relocationsAt(decisions: ShelfMapSources['decisions'], shelfId: number): Relocations {
   const all = relocationsOf(decisions)
@@ -215,47 +192,39 @@ function relocationsAt(decisions: ShelfMapSources['decisions'], shelfId: number)
 
 const reviewMap = (items: readonly ReviewItem[]) => new Map(items.map((item) => [item.observationId, item]))
 
-/** 검토와 조치를 반영한 상태가 정상인 관측 */
-function normalObservations(
-  list: readonly ObservationItem[],
-  items: readonly ReviewItem[],
-  finalized: boolean,
-  relocations: Relocations,
-): ObservationItem[] {
-  const reviewed = reviewMap(items)
-  return list.filter((o) => {
-    const item = reviewed.get(o.observationId)
-    const status = displayStatusOf(o.analysisStatus, item, finalized)
-    if (status !== 'MISPLACED') return status === 'NORMAL'
-    if (relocations === 'unknown') return false
-    const review = o.analysisStatus === 'REVIEW_REQUIRED' ? (item?.review ?? null) : null
-    const bookId = review ? review.finalBook?.bookId : o.matchedBook?.bookId
-    return findRelocation(relocations, { observationId: o.observationId, bookId }) !== null
-  })
-}
-
 /**
- * 관측 목록이 분석, 검토 대상과 맞는가. 분석의 건수는 자동 분석 상태이므로 자동 상태끼리 대조하고,
- * 검토를 반영한 정상 수는 같은 검토를 반영한 판정 정상 건수와 대조한다.
+ * 자동 정상은 ID만 사용하고 사서의 검토·이동 결과를 반영한다. 같은 책을 여러 번 관측해도
+ * 건수를 유지한다. 분석·검토와 맞지 않거나 정상 도서를 식별할 수 없으면 null이다.
  */
-function matchesRound(
-  list: readonly ObservationItem[],
+function resolvedNormalIds(
+  { normalBookIds, exceptions }: ShelfObservationSummary,
   automatic: AnalysisCounts,
   items: readonly ReviewItem[],
   judged: number,
   finalized: boolean,
   relocations: Relocations,
-): boolean {
-  const count = (status: ObservationAnalysisStatus) => list.filter((o) => o.analysisStatus === status).length
-  const targets = new Set(list.filter((o) => o.analysisStatus === 'REVIEW_REQUIRED').map((o) => o.observationId))
-  return (
-    list.length === automatic.total &&
-    count('NORMAL') === automatic.normal &&
-    count('MISPLACED') === automatic.misplaced &&
-    count('REVIEW_REQUIRED') === automatic.reviewRequired &&
-    items.every((item) => targets.has(item.observationId)) &&
-    normalObservations(list, items, finalized, relocations).length === judged
-  )
+): number[] | null {
+  const targets = new Set(exceptions.filter((o) => o.analysisStatus === 'REVIEW_REQUIRED').map((o) => o.observationId))
+  if (
+    normalBookIds.length + exceptions.length !== automatic.total ||
+    normalBookIds.length !== automatic.normal ||
+    exceptions.filter((o) => o.analysisStatus === 'MISPLACED').length !== automatic.misplaced ||
+    targets.size !== automatic.reviewRequired ||
+    !items.every((item) => targets.has(item.observationId))
+  ) return null
+
+  const ids = [...normalBookIds]
+  const reviewed = reviewMap(items)
+  for (const o of exceptions) {
+    const item = reviewed.get(o.observationId)
+    const status = displayStatusOf(o.analysisStatus, item, finalized)
+    const bookId = o.analysisStatus === 'REVIEW_REQUIRED' ? item?.review?.finalBook?.bookId : o.bookId
+    if (status === 'NORMAL' || (status === 'MISPLACED' && relocations !== 'unknown' &&
+      findRelocation(relocations, { observationId: o.observationId, bookId: bookId ?? undefined }))) {
+      ids.push(bookId ?? null)
+    }
+  }
+  return ids.length === judged && ids.every((id) => id !== null) ? ids : null
 }
 
 /**
@@ -267,7 +236,8 @@ function normalCountOf(
   counts: ShelfStatusCounts,
   automatic: AnalysisCounts,
   items: readonly ReviewItem[],
-  { reviews, finalized, disposal, observations, decisions, disposalDecisions }: ShelfMapSources,
+  { reviews, finalized, disposal, observations, observationSummary, decisions, disposalDecisions }: ShelfMapSources,
+  actions: DisposalDecisions,
   /** verifiedCandidates의 결과 */
   candidates: ReadonlyMap<number, number | null> | null,
 ): { normal: NormalCount; movedCandidates: number } {
@@ -275,9 +245,11 @@ function normalCountOf(
   const judged = counts.normal
   const relocations = relocationsAt(decisions, shelfId)
   const source = observations.get(shelfId)
-  const list = source?.status === 'ready' ? source.data.observations : null
-  // 받은 관측 목록은 후보가 없어도 분석, 검토와 대조한다.
-  if (list && !matchesRound(list, automatic, items, judged, finalized, relocations)) return unknown('mismatch')
+  const summary = source?.status === 'ready'
+    ? summarizeObservations(source.data.observations)
+    : observationSummary?.status === 'ready' ? observationSummary.data[shelfId] : undefined
+  const bookIds = summary && resolvedNormalIds(summary, automatic, items, judged, finalized, relocations)
+  if (bookIds === null) return unknown('mismatch')
   // 검토 대상의 결과나 조치 기록을 모르면 정상이 몇 건인지 정할 수 없다. 검토 필요는 아는 결과다.
   if (counts.unconfirmed > 0) {
     const pending = [reviews, decisions].find((s) => s?.status === 'loading' || s?.status === 'error')?.status
@@ -289,27 +261,22 @@ function normalCountOf(
   if (!candidates) return unknown('mismatch')
   if (candidates.size === 0) return unknown(judged)
 
-  if (!source || source.status === 'loading') return unknown('loading')
-  if (!list) return unknown('error')
-  const reviewed = reviewMap(items)
-  const bookIds = normalObservations(list, items, finalized, relocations).map((o) =>
-    o.analysisStatus === 'REVIEW_REQUIRED'
-      ? reviewed.get(o.observationId)?.review?.finalBook?.bookId
-      : o.matchedBook?.bookId,
-  )
-  if (bookIds.some((id) => id === undefined)) return unknown('mismatch')
+  if (!bookIds) {
+    if (observationSummary?.status === 'ready') return unknown('mismatch')
+    if (observationSummary?.status === 'error' || source?.status === 'error') return unknown('error')
+    return unknown('loading')
+  }
 
-  const actions: DisposalDecisions = disposalDecisionsOf(disposalDecisions)
   // 후보의 조치를 모르면 유지로 정상이 됐는지 알 수 없다.
-  if (actions === 'unknown' && bookIds.some((id) => candidates.has(id!))) {
+  if (actions === 'unknown' && bookIds.some((id) => candidates.has(id))) {
     return unknown(disposalDecisions?.status === 'loading' ? 'loading' : 'error')
   }
   // 유지한 후보는 정상이다. 조치 전과 폐기 대상은 정상으로 세지 않는다.
-  const excluded = bookIds.filter((id) => candidates.has(id!) && disposalStateOf(id!, actions) !== 'kept')
+  const excluded = bookIds.filter((id) => candidates.has(id) && disposalStateOf(id, actions) !== 'kept')
   return {
     normal: bookIds.length - excluded.length,
     movedCandidates: new Set(
-      excluded.filter((id) => disposalStateOf(id!, actions) === 'pending' && candidates.get(id!) !== shelfId),
+      excluded.filter((id) => disposalStateOf(id, actions) === 'pending' && candidates.get(id) !== shelfId),
     ).size,
   }
 }
@@ -319,6 +286,7 @@ export function buildShelfMapModel(sources: ShelfMapSources, floorNo?: number | 
   const reads: Source<unknown>[] = [analysis, reviews, missing, disposal, evaluation, ...observations.values()]
   if (sources.decisions) reads.push(sources.decisions)
   if (sources.disposalDecisions) reads.push(sources.disposalDecisions)
+  if (sources.observationSummary) reads.push(sources.observationSummary)
   if (reads.some((source) => source.status === 'sessionMissing')) {
     return { kind: 'sessionMissing' }
   }
@@ -373,7 +341,7 @@ export function buildShelfMapModel(sources: ShelfMapSources, floorNo?: number | 
       automatic && shelfStatusCounts(automatic, ownReviews, finalized, relocationsAt(sources.decisions, shelfId))
     const { normal, movedCandidates } =
       automatic && counts
-        ? normalCountOf(shelfId, counts, automatic, ownReviews, sources, candidates)
+        ? normalCountOf(shelfId, counts, automatic, ownReviews, sources, actions, candidates)
         : { normal: null, movedCandidates: 0 }
     const missingCount = missingCounts && {
       total: missingCounts.get(shelfId) ?? 0,

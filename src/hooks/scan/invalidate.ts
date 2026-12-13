@@ -205,6 +205,7 @@ export async function discardRemovedSession(queryClient: QueryClient, sessionId:
     { queryKey: scanKeys.sessionMissingCandidates(sessionId) },
     { queryKey: scanKeys.sessionDisposalCandidates(sessionId) },
     { queryKey: disposalKeys.sessionEvaluations(sessionId) },
+    { queryKey: disposalKeys.shelfStatus(sessionId) },
   ]
   for (const target of targets) queryClient.removeQueries(target)
   // 삭제한 회차의 오손 기록은 남고 회차 연결만 해제된다.

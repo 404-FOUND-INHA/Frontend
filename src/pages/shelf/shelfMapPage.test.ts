@@ -3,6 +3,7 @@ import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import * as disposalApi from '@/api/disposalDecisions'
 import { ApiError, ERROR_CODE } from '@/api/ApiError'
 import { allMissingCandidatesQueryOptions } from '@/hooks/scan/useAllMissingCandidates'
 import { allScanReviewsQueryOptions } from '@/hooks/scan/useAllScanReviews'
@@ -24,9 +25,9 @@ import SessionShelfMapPage from './SessionShelfMapPage'
 import ShelfMapPage from './ShelfMapPage'
 import { shelfAccessibleName, shelfSummary, type ShelfMapStatus } from './shelfMapText'
 import type { ShelfStatusCounts } from './observationStatus'
-import { observationShelfIds, toSource, type ShelfMapEntry } from './shelfMapModel'
+import type { ShelfMapEntry } from './shelfMapModel'
 import { useShelfObservationSources } from './useShelfObservationSources'
-import { allDisposalDecisionsQueryOptions } from '@/hooks/disposal/useDisposalDecisions'
+import { shelfStatusQueryOptions } from '@/hooks/disposal/useDisposalDecisions'
 import { resetDisposalDecisionStore } from '@/mocks/disposal/decisionStore'
 
 // 배치도 화면을 정적 마크업으로 렌더링해 조회 상태에 따른 화면을 확인한다. 필요한 상태는 캐시에 먼저 만든다.
@@ -76,24 +77,8 @@ async function loadMap(zone: string, sessionId?: number) {
   if (getScanStore().getSession(sessionId).status !== 'COMPLETED') return
   await client.fetchQuery(allMissingCandidatesQueryOptions(sessionId))
   await client.fetchQuery(disposalCandidatesByShelfQueryOptions(sessionId))
-  await client.fetchQuery(
-    allDisposalDecisionsQueryOptions(undefined, getScanStore().getSession(sessionId).zone ?? undefined),
-  )
+  await client.prefetchQuery(shelfStatusQueryOptions(sessionId))
   await client.fetchInfiniteQuery(disposalCandidatesInfiniteQueryOptions(sessionId))
-  for (const shelfId of neededShelves(sessionId)) {
-    await client.fetchQuery(shelfObservationsQueryOptions(sessionId, shelfId))
-  }
-}
-/** 확정 회차의 배치도가 관측을 조회하는 서가. 화면과 같은 함수로 정한다. */
-function neededShelves(sessionId: number) {
-  const read = <T,>(data: T) => toSource({ data, isError: false, error: null })
-  const store = getScanStore()
-  return observationShelfIds({
-    analysis: read(store.getAnalysis(sessionId)),
-    reviews: read(store.getReviews(sessionId, { size: 100 }).items.content),
-    finalized: true,
-    disposal: read(store.getDisposalCandidatesByShelf(sessionId)),
-  })
 }
 async function loadTab(zone: string, sessionId?: number) {
   await client.fetchQuery(mapRoomsOptions)
@@ -380,50 +365,37 @@ describe('회차의 배치도', () => {
     expect(textOf(html)).not.toContain('가치평가 현황')
   })
 
-  const failObservations = async (sessionId: number) => {
-    vi.spyOn(getScanStore(), 'getShelfObservations').mockImplementation(() => {
-      throw new Error('실패')
-    })
-    await loadWithout(sessionId)
-    for (const shelfId of neededShelves(sessionId)) {
-      await client.prefetchQuery(shelfObservationsQueryOptions(sessionId, shelfId))
-    }
-  }
-  /** 관측을 뺀 배치도의 조회 */
-  async function loadWithout(sessionId: number) {
-    const session = await client.fetchQuery(scanSessionQueryOptions(sessionId))
-    await client.fetchQuery(shelvesQueryOptions({ zone: session.zone!, includeInactive: true }))
-    await client.fetchQuery(scanAnalysisQueryOptions(sessionId))
-    await client.fetchQuery(allScanReviewsQueryOptions(sessionId))
-    await client.fetchQuery(misplacementsQueryOptions(sessionId))
-    await client.fetchQuery(allMissingCandidatesQueryOptions(sessionId))
-    await client.fetchQuery(disposalCandidatesByShelfQueryOptions(sessionId))
-    await client.fetchQuery(
-      allDisposalDecisionsQueryOptions(undefined, getScanStore().getSession(sessionId).zone ?? undefined),
-    )
-    await client.fetchInfiniteQuery(disposalCandidatesInfiniteQueryOptions(sessionId))
-  }
+  it('회차 요약만으로 모든 서가를 표시하고 상세 관측을 캐시한 뒤에도 표시가 같다', async () => {
+    const reads = vi.spyOn(getScanStore(), 'getShelfObservations')
+    await loadSessionMap(5)
+    const html = renderSession(5)
+    expect(textOf(html)).not.toContain('불러오지 못한 정보')
+    expect(textOf(html)).not.toContain('점검 결과를 불러오는 중')
+    expect(reads).not.toHaveBeenCalled()
+    const shelves = getScanStore().getAnalysis(5).shelves.filter((s) => s.scanStatus === 'RESULT_RECEIVED')
+    for (const { shelfId } of shelves) await client.fetchQuery(shelfObservationsQueryOptions(5, shelfId))
+    expect(shelves.length).toBeGreaterThan(1)
+    expect(markersOf(renderSession(5))).toEqual(markersOf(html))
+  })
 
-  it('필요한 관측을 불러오지 못하면 한 번만 알리고 다시 시도를 보여 준다', async () => {
-    await failObservations(5)
+  it('회차 요약에 실패하면 한 번만 알리고 다시 시도를 보여 준다', async () => {
+    vi.spyOn(disposalApi, 'getShelfStatus').mockRejectedValue(new Error('실패'))
+    await loadSessionMap(5)
     const text = textOf(renderSession(5))
-
-    expect(text).toContain('불러오지 못한 정보: 관측 도서 다시 시도')
-    expect(text.match(/관측 도서/g)).toHaveLength(1)
+    expect(text).toContain('불러오지 못한 정보: 서가 상태 다시 시도')
+    expect(text.match(/서가 상태/g)).toHaveLength(1)
   })
 
   it('받은 관측이 분석과 맞지 않으면 정상 도서 집계를 알리고 다시 시도를 보여 준다', async () => {
     await loadSessionMap(5)
-    const [shelfId] = neededShelves(5)
-    const options = shelfObservationsQueryOptions(5, shelfId)
-    client.setQueryData(options.queryKey, (old) => old && { ...old, observations: old.observations.slice(1) })
+    const options = shelfStatusQueryOptions(5)
+    client.setQueryData(options.queryKey, (old) => old && { ...old, shelves: {} })
 
     expect(textOf(renderSession(5))).toContain('불러오지 못한 정보: 정상 도서 집계 다시 시도')
   })
 
   it('상세에서 받아 둔 관측이 분석과 다르면 배치도도 그 서가를 정상으로 표시하지 않는다', async () => {
     await loadSessionMap(7)
-    expect(neededShelves(7)).toEqual([])
     const [shelfId] = getScanStore().getAnalysis(7).shelves.map((s) => s.shelfId)
     const options = shelfObservationsQueryOptions(7, shelfId)
     const full = await client.fetchQuery(options)
