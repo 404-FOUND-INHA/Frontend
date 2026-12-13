@@ -1,7 +1,7 @@
 import { SlidersHorizontal } from 'lucide-react'
 import SearchSelect from '@/components/common/SearchSelect'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { getCatalog } from '@/api/bookCatalog'
 import { floorListOptions } from '@/api/shelfFloors'
@@ -23,6 +23,8 @@ import CatalogFilters from './CatalogFilters'
 import { optionKey, readFilters, sortLabels } from './catalogFilterOptions'
 import { callNumberText, lifecycleLabels, loanLabels } from './bookText'
 import './catalog.css'
+
+const SEARCH_DELAY_MS = 250
 
 function BookRow({ book }: { book: CatalogItem }) {
   return (
@@ -66,24 +68,30 @@ export default function CatalogPage() {
   const shelfId = available.find((s) => String(s.id) === shelf)?.id
   const unassigned = !room && shelf === 'none'
   const keyword = params.get('q') ?? ''
-  const term = useDebouncedValue(keyword.trim(), keyword.trim(), 250).value
+  const [draft, setDraft] = useState<string | null>(null)
+  const [composing, setComposing] = useState(false)
+  // 주소에 반영된 뒤에만 임시 입력을 비워 이전 검색어가 잠깐 나타나지 않게 한다.
+  if (draft === keyword && !composing) setDraft(null)
+  const input = draft ?? keyword
+  const { value: debounced } = useDebouncedValue(input, input, SEARCH_DELAY_MS)
+  // 한글은 마지막 글자가 조합 중이어도 입력을 멈추면 바로 검색할 수 있어야 한다.
+  const term = (draft === null ? keyword : debounced).trim()
   const { tags, filter: advanced } = readFilters(params)
   const sort = optionKey(sortLabels, params.get('sort')) ?? 'RECENT'
   const filter = {
     zone: room?.zone, floorNo: room?.floorNo ?? undefined, shelfId, unassigned,
     ...advanced, sort, keyword: term || undefined,
   }
-  const waiting = term !== keyword.trim()
   const missingSelection = (roomKey && !room) || (shelf && !shelfId && !unassigned)
   const query = useInfiniteQuery({
     queryKey: [...bookKeys.catalog(), filter],
     queryFn: ({ pageParam, signal }) => getCatalog({ ...filter, page: pageParam }, signal),
     initialPageParam: 0,
     getNextPageParam: (last) => getNextScanSessionsPage(last.books),
-    enabled: !missingSelection && !waiting,
+    enabled: !missingSelection,
     staleTime: 0,
   })
-  const update = (values: Record<string, string>) => {
+  const update = useCallback((values: Record<string, string>) => {
     const next = new URLSearchParams(params)
     for (const [key, value] of Object.entries(values)) {
       if (value) next.set(key, value)
@@ -91,8 +99,14 @@ export default function CatalogPage() {
     }
     // 연달아 필터를 바꿔도 다음 입력은 직전 선택을 포함한 주소에서 시작한다.
     setParams(next, { replace: true, flushSync: true })
-  }
-  const total = !waiting && !missingSelection ? query.data?.pages[0].books.totalElements : undefined
+  }, [params, setParams])
+  // 조합 중 주소를 바꾸면 브라우저의 한글 조합이 끊어진다.
+  useEffect(() => {
+    if (composing || draft === null) return
+    const timer = window.setTimeout(() => update({ q: draft }), SEARCH_DELAY_MS)
+    return () => window.clearTimeout(timer)
+  }, [draft, composing, update])
+  const total = !missingSelection ? query.data?.pages[0].books.totalElements : undefined
   const books = query.data?.pages.flatMap((p) => p.books.content) ?? []
   const addBook = canRegister && (
     <button type="button" className="catalog-add" onClick={() => setRegisterOpen(true)}>
@@ -106,8 +120,13 @@ export default function CatalogPage() {
         <div className="catalog-tools">
           <label className="catalog-search">
             <SearchIcon size={19} />
-            <input type="search" value={keyword} aria-label="도서 검색" placeholder="제목, 저자, 청구기호, 등록번호"
-              onChange={(e) => update({ q: e.target.value })} />
+            <input type="search" value={input} aria-label="도서 검색" placeholder="제목, 저자, 청구기호, 등록번호"
+              onChange={(event) => setDraft(event.currentTarget.value)}
+              onCompositionStart={() => setComposing(true)}
+              onCompositionEnd={(event) => {
+                setDraft(event.currentTarget.value)
+                setComposing(false)
+              }} />
           </label>
           <button className="filter-open" onClick={() => setFiltersOpen(true)}>
             {monitor && <SlidersHorizontal size={17} aria-hidden />}
@@ -141,8 +160,11 @@ export default function CatalogPage() {
         </div>}
         <div className="catalog-result">
           <strong aria-live="polite">{total === undefined ? '–' : total.toLocaleString('ko-KR')}권</strong>
-          {(keyword || tags.length > 0 || roomKey || shelf) && (
-            <button onClick={() => setParams(sort === 'RECENT' ? {} : { sort }, { replace: true, flushSync: true })}>전체 초기화</button>
+          {(input || keyword || tags.length > 0 || roomKey || shelf) && (
+            <button onClick={() => {
+              setDraft('')
+              setParams(sort === 'RECENT' ? {} : { sort }, { replace: true, flushSync: true })
+            }}>전체 초기화</button>
           )}
           <select aria-label="정렬" value={sort} onChange={(e) => update({ sort: e.target.value })}>
             {Object.entries(sortLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -150,7 +172,7 @@ export default function CatalogPage() {
         </div>
         {missingSelection && !shelves.isPending && !floors.isPending ? (
           <p role="status">자료실과 서가를 다시 선택해 주세요. <button onClick={() => update({ zone: '', floor: '', shelf: '' })}>초기화</button></p>
-        ) : waiting || query.isPending ? <p role="status">불러오는 중…</p> : (
+        ) : query.isPending ? <p role="status">불러오는 중…</p> : (
           <>
             {books.length > 0 && (monitor
               ? <CatalogTable books={books} />

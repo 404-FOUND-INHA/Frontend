@@ -149,6 +149,17 @@
     position: absolute; max-width: none; max-height: none; image-orientation: none;
     pointer-events: none; user-select: none;
   }
+  .capture-backdrop { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .capture-photo image { pointer-events: none; image-orientation: none; }
+  .shelf-move .capture-order {
+    display: flex; border: 1px solid var(--line); background: white; border-radius: var(--control-radius); overflow: hidden;
+  }
+  .shelf-move .capture-order button {
+    width: auto; height: 38px; padding: 0 12px; font-size: 14px; border-radius: 0; border: 0;
+  }
+  .shelf-move .capture-order button[aria-pressed=true] { color: white; background: var(--blue); }
+  .shelf-move .capture-order button:focus-visible { outline-offset: -3px; }
+  .shelf-move:has(.capture-order) [role=status] { display: none; }
   .capture-spine {
     --edge: #29e1a8; --chip: #01765a; --text: white;
     position: absolute; display: block; border: 0; padding: 0; margin: 0; background: transparent;
@@ -209,6 +220,15 @@
   @container (width < 480px) {
     .shelf-views[data-photo=true] .shelf-move :is(.move-toggle, .capture-fit) { padding-inline: 7px; font-size: 12px; }
     .shelf-views[data-photo=true] .shelf-move svg { display: none; }
+  }
+  @container (width < 680px) {
+    .shelf-move .capture-order button { height: 33px; font-size: 12px; padding-inline: 7px; }
+    .shelf-views[data-photo=true] .shelf-move:has(.capture-order) .capture-fit { padding-inline: 8px; }
+    .shelf-views[data-photo=true] .shelf-move:has(.capture-order) .capture-fit svg { display: block; }
+    .shelf-move:has(.capture-order) .capture-fit span { display: none; }
+  }
+  @container (width < 540px) {
+    .shelf-move:has(.move-toggle) .capture-order button { padding-inline: 4px; }
   }
   @container (width < 730px) {
     .shelf-view, .shelf-preview { --peek: .2; }
@@ -277,7 +297,7 @@
     max-width: calc(100% - 100% * var(--peek) - 40px);
     align-items: center; gap: 8px; z-index: 1;
   }
-  .shelf-move span { color: #405875; padding: 7px 12px; background: white; border-radius: var(--control-radius); font-size: 15px; }
+  .shelf-move > span { color: #405875; padding: 7px 12px; background: white; border-radius: var(--control-radius); font-size: 15px; }
   .shelf-move strong { color: var(--blue); padding-left: 5px; }
   .shelf-move button {
     border: 1px solid var(--line); border-radius: var(--control-radius); background: white; width: 40px;
@@ -303,6 +323,9 @@
     .shelf-preview span { padding-inline: 5px; }
   }
   @media (prefers-reduced-motion: no-preference) {
+    .capture-stage[data-arranged=true] .capture-spine {
+      transition: left 420ms cubic-bezier(.22,.72,.22,1), width 420ms cubic-bezier(.22,.72,.22,1);
+    }
     .shelf-node :is(.shelf-box,.shelf-face) { transition: fill 160ms, stroke 160ms; }
     .shelf-node:not(.shelf-node--selected):hover .shelf-face { fill: var(--blue-3); }
     .shelf-ring { animation: shelf-focus 310ms ease-out; transform-origin: center; transform-box: fill-box; }
@@ -333,7 +356,7 @@
   .spine-name { font-size: 16px; }
   .spine-name[data-long=true] { font-size: 14px; }
   .shelf-move { gap: 4px; }
-  .shelf-move span { padding-inline: 6px; font-size: 13px; }
+  .shelf-move > span { padding-inline: 6px; font-size: 13px; }
 }
 @media (min-width: 768px) and (max-height: 810px) {
   .shelf-detail .shelf-detail-head { padding-block: 12px; }

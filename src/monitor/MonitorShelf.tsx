@@ -7,6 +7,7 @@ import type { ShelfBook } from '@/pages/shelf/detail/shelfDetailModel'
 import { bookStatusLabel } from '@/pages/shelf/detail/shelfDetailText'
 import type { BrowseTarget } from '@/pages/shelf/detail/shelfLayout'
 import { useShelfCapture } from '@/hooks/scan/useShelfCapture'
+import { arrangeSpines } from './captureLayout'
 import ShelfPhoto from './ShelfPhoto'
 
 interface Props {
@@ -39,6 +40,7 @@ function describeBook(book: ShelfBook) {
 export default function MonitorShelf({ sessionId, shelfId, books, expected, order, current, onChoose, onClear, children }: Props) {
   const [showFront, setShowFront] = useState(false)
   const [fullPhoto, setFullPhoto] = useState(false)
+  const [originalFor, setOriginalFor] = useState<string | null>(null)
   const [previewId, setPreviewId] = useState<number | null>(null)
   const strip = useRef<HTMLDivElement>(null)
   const observed = new Map(books.map((book, index) => [
@@ -61,9 +63,8 @@ export default function MonitorShelf({ sessionId, shelfId, books, expected, orde
   // Preview only the front view. The observation order, review state and viewer stay untouched.
   const canPreview = front && selected >= 0 && position !== null
   const moving = canPreview && previewId === current?.id
-  const { capture, loading, failed, retry } = useShelfCapture(sessionId, shelfId, front && books.length > 0)
-  const photo = !moving && capture?.spines.some(region => observed.has(region.observationId)) ? capture : null
-  const showStrip = !photo && !loading
+  // 정면 보기는 2D·3D 화면의 미리보기에서도 같은 사진을 사용한다.
+  const { capture, loading, failed, retry } = useShelfCapture(sessionId, shelfId, books.length > 0)
   if (previewId !== null && !moving) setPreviewId(null)
   const displayed = [...entries]
   if (moving) {
@@ -71,6 +72,16 @@ export default function MonitorShelf({ sessionId, shelfId, books, expected, orde
     displayed.splice(position - 1, 0, book)
   }
   const activeIndex = moving ? position - 1 : selected
+  // 2D·3D의 확정 순서를 그대로 따른다. 예상 위치와 다른 서가로 이동한 기록은 사진에 합성하지 않는다.
+  const relocated = books.some(book => book.resolution?.moved?.expectedShelf?.shelfId === shelfId)
+  const photoOrder = displayed.flatMap(({ target }) => target.kind === 'book' ? [target.id] : [])
+  const hasPhoto = capture?.spines.some(region => observed.has(region.observationId))
+  const canArrange = moving ? capture?.spines.some(s => s.observationId === previewId) : relocated
+  const arrangement = capture && canArrange ? arrangeSpines(capture.spines, photoOrder) : null
+  const photo = hasPhoto && (!moving || arrangement) ? capture : null
+  const showStrip = !photo && (!front || !loading)
+  const orderKey = sessionId + '/' + shelfId + '/' + photoOrder.join(',')
+  const original = front && !moving && originalFor === orderKey
 
   useEffect(() => {
     const panel = strip.current
@@ -106,8 +117,9 @@ export default function MonitorShelf({ sessionId, shelfId, books, expected, orde
           <>
             <div className="shelf-view" inert={!front}>
               {photo && <ShelfPhoto key={photo.url} capture={photo} full={fullPhoto} observed={observed} current={current}
+                arrangement={original ? null : arrangement} preview={moving}
                 onChoose={onChoose} onClear={onClear} />}
-              {!photo && loading && <div className="capture-loading" role="status">촬영 사진 불러오는 중…</div>}
+              {front && !photo && loading && <div className="capture-loading" role="status">촬영 사진 불러오는 중…</div>}
               {showStrip && <motion.div layoutScroll className="book-strip" ref={strip} role="group"
                 aria-label={moving ? '이동 후 예상 순서' : '서가 배치 순서'}>
                 <div className="spines">
@@ -124,7 +136,7 @@ export default function MonitorShelf({ sessionId, shelfId, books, expected, orde
                   ))}
                 </div>
               </motion.div>}
-              {showStrip && failed && !moving && (
+              {front && showStrip && failed && !moving && (
                 <button type="button" className="capture-retry" onClick={() => void retry()}>촬영 사진 다시 불러오기</button>
               )}
             </div>
@@ -133,7 +145,10 @@ export default function MonitorShelf({ sessionId, shelfId, books, expected, orde
               className="shelf-preview"
               aria-label={preview + '로 전환'}
               title={preview + '로 전환'}
-              onClick={() => setShowFront(value => !value)}
+              onClick={() => {
+                setOriginalFor(null)
+                setShowFront(value => !value)
+              }}
             >
               <span>
                 {preview}
@@ -144,6 +159,12 @@ export default function MonitorShelf({ sessionId, shelfId, books, expected, orde
         )}
         {front && (
           <div className="shelf-move">
+            {arrangement && !moving && (
+              <div className="capture-order" role="group" aria-label="사진 배치 비교">
+                <button type="button" aria-pressed={!original} onClick={() => setOriginalFor(null)}>조치 후 배치</button>
+                <button type="button" aria-pressed={original} onClick={() => setOriginalFor(orderKey)}>촬영 원본</button>
+              </div>
+            )}
             {canPreview && !loading && (
               <>
                 <span role="status">{moving ? '이동 후 예상 순서' : '청구기호 기준'}
@@ -151,14 +172,15 @@ export default function MonitorShelf({ sessionId, shelfId, books, expected, orde
                 </span>
                 <button type="button" className="move-toggle" onClick={() => setPreviewId(moving ? null : entries[selected].target.id)}>
                   {moving ? <Undo2 size={16} aria-hidden /> : <ArrowRightLeft size={16} aria-hidden />}
-                  {moving ? (capture ? '사진으로 돌아가기' : '원래 순서로') : '이동 미리보기'}
+                  {moving ? '원래 순서로' : '이동 미리보기'}
                 </button>
               </>
             )}
             {photo && (
-              <button type="button" className="capture-fit" onClick={() => setFullPhoto(value => !value)}>
+              <button type="button" className="capture-fit" aria-label={fullPhoto ? '책등 확대' : '전체 사진'}
+                title={fullPhoto ? '책등 확대' : '전체 사진'} onClick={() => setFullPhoto(value => !value)}>
                 {fullPhoto ? <Scan size={16} aria-hidden /> : <Maximize size={16} aria-hidden />}
-                {fullPhoto ? '책등 확대' : '전체 사진'}
+                <span>{fullPhoto ? '책등 확대' : '전체 사진'}</span>
               </button>
             )}
             {showStrip && overflow && (
