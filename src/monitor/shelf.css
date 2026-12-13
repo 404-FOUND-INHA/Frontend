@@ -132,6 +132,51 @@
     pointer-events: none; overflow: clip;
   }
   .shelf-view[inert] .s3d-toolbar { display: none; }
+  .capture-loading { display: grid; height: 100%; place-items: center; color: var(--muted); }
+  .capture-retry {
+    position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 7px;
+    border: 1px solid #c5d3e4; border-radius: var(--control-radius); background: white; color: var(--ink);
+    font-size: 13px; font-weight: 650; padding: 9px 12px; cursor: pointer;
+  }
+  .capture-stage {
+    position: absolute; inset: 64px 0 0; container-type: size; display: grid; place-items: center;
+    background: #192432; overflow: hidden;
+  }
+  .shelf-view[inert] .capture-stage { inset: 0; }
+  .shelf-views .shelf-move .capture-fit { width: auto; padding: 0 12px; color: var(--ink); font-size: 14px; }
+  .capture-photo { position: relative; overflow: hidden; isolation: isolate; }
+  .capture-photo img {
+    position: absolute; max-width: none; max-height: none; image-orientation: none;
+    pointer-events: none; user-select: none;
+  }
+  .capture-spine {
+    --edge: #29e1a8; --chip: #01765a; --text: white;
+    position: absolute; display: block; border: 0; padding: 0; margin: 0; background: transparent;
+    pointer-events: none; outline: none; cursor: pointer; overflow: visible;
+  }
+  .capture-spine[data-tone=misplaced] { --edge: #ffca24; --chip: #ffca24; --text: #362506; }
+  .capture-spine:is([data-tone=reviewRequired], [data-tone=unconfirmed]) { --edge: #fff; --chip: #242b37; }
+  .capture-spine[data-tone=disposal] { --edge: #ff973b; --chip: #a53c00; }
+  .capture-spine[data-tone=disposalSelected] { --edge: #ff76b0; --chip: #9d174d; }
+  .capture-spine > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  .capture-spine polygon {
+    pointer-events: visiblePainted; fill: var(--edge); fill-opacity: .13; stroke: var(--edge);
+    stroke-width: 2; stroke-linejoin: round; filter: drop-shadow(0 0 1px #00172caa);
+  }
+  .capture-spine[data-tone=plain] polygon { fill-opacity: .025; stroke-width: 1.5; }
+  .capture-spine:is(:hover, :focus-visible) polygon { fill-opacity: .23; stroke-width: 3; }
+  .capture-spine[aria-pressed=true] > svg { z-index: 1; }
+  .capture-spine[aria-pressed=true] polygon, .capture-spine:focus-visible polygon {
+    fill: #237ef5; fill-opacity: .13; stroke: #075eea; stroke-width: 3;
+    filter: drop-shadow(0 0 1px white);
+  }
+  .capture-status {
+    position: absolute; z-index: 2; display: grid; place-content: center; background: var(--chip); color: var(--text);
+    pointer-events: auto; border-radius: 4px; box-shadow: 0 0 0 1px #ffffffcc, 0 2px 4px #00133166;
+    font-size: 12px; font-weight: 750; line-height: 16px; white-space: nowrap;
+  }
+  .capture-spine[data-tone=plain] .capture-status { border-radius: 50%; }
+  .capture-spine[aria-pressed=true] .capture-status { box-shadow: 0 0 0 2px white, 0 0 0 4px #075eea; }
   .shelf-preview {
     position: absolute; z-index: 2; top: var(--peek-y); left: var(--peek-x);
     width: calc(100% * var(--peek)); height: calc(100% * var(--peek) + var(--caption));
@@ -146,6 +191,24 @@
   }
   .shelf-preview:is(:hover, :focus-visible) {
     color: var(--blue); outline: 2px solid var(--blue); outline-offset: 1px;
+  }
+  .shelf-views[data-photo=true] .shelf-view[inert] {
+    --peek: .07; top: 10px; left: 14px; bottom: auto; height: calc(44px / var(--peek)); width: calc(64px / var(--peek));
+    transform: scale(var(--peek)); border-radius: 0;
+  }
+  .shelf-views[data-photo=true] .shelf-preview {
+    top: 10px; width: 188px; height: 44px; padding-left: 64px; background: none;
+  }
+  .shelf-views[data-photo=true] .shelf-preview span { height: 100%; border-radius: 0; }
+  .shelf-views[data-photo=true] .shelf-move { max-width: calc(100% - 230px); }
+  @container (width < 700px) {
+    .shelf-views[data-photo=true] .shelf-move [role=status] { display: none; }
+    .shelf-views[data-photo=true] .shelf-preview { width: 162px; }
+    .shelf-views[data-photo=true] .shelf-move { max-width: calc(100% - 192px); }
+  }
+  @container (width < 480px) {
+    .shelf-views[data-photo=true] .shelf-move :is(.move-toggle, .capture-fit) { padding-inline: 7px; font-size: 12px; }
+    .shelf-views[data-photo=true] .shelf-move svg { display: none; }
   }
   @container (width < 730px) {
     .shelf-view, .shelf-preview { --peek: .2; }
