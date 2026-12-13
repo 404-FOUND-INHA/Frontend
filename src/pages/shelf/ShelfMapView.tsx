@@ -1,4 +1,5 @@
 import { useMonitor } from '@/monitor/useMonitor'
+import { capturedShelf, usePreloadShelfCapture } from '@/monitor/useShelfCapturePreload'
 import { lazy, Suspense, useState, type ReactNode } from 'react'
 import { SearchIcon } from '@/components/common/icons'
 import { formatRoomName } from '@/pages/scan/scanCreateForm'
@@ -109,6 +110,8 @@ export default function ShelfMapView({ floorNo, selection, zone, basis, problems
     <>
       <FailureNotice failures={[...failures, ...observed.failures, ...mismatched]} />
       <ShelfMapBoard
+        sessionId={basis.status === 'ready' ? basis.session.id : Number.NaN}
+        captureShelfId={!selection && analysis.status === 'ready' ? capturedShelf(analysis.data) : undefined}
         pixelRoom={pixel ? { zone, floorNo, session: basis.status === 'ready' ? basis.session : null } : undefined}
         feedback={
           <>
@@ -193,6 +196,8 @@ function RoundNotes({ basis, model }: { basis: MapBasis; model: Extract<ShelfMap
 
 /** 범례, 위치 미등록 서가, 지도와 선택한 서가의 요약 */
 function ShelfMapBoard({
+  sessionId,
+  captureShelfId,
   pixelRoom,
   feedback,
   selection,
@@ -201,6 +206,8 @@ function ShelfMapBoard({
   detailPath,
   statusList,
 }: {
+  sessionId: number
+  captureShelfId?: number
   pixelRoom?: PixelRoom
   feedback: ReactNode
   selection?: ShelfMapViewProps['selection']
@@ -224,6 +231,8 @@ function ShelfMapBoard({
 
   const unplaced = model.entries.filter((entry) => !entry.placed)
   const selected = model.entries.find((entry) => entry.shelfId === selectedId)
+  usePreloadShelfCapture(sessionId, selectedId === null ? captureShelfId
+    : selected?.inspection === 'observed' ? selected.shelfId : undefined)
   const summary = selected && (
     <ShelfSummaryCard entry={selected} status={status} detailTo={detailPath(selected.shelfId)} />
   )
