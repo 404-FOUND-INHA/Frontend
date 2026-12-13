@@ -1,4 +1,5 @@
 import CountDistribution from '@/monitor/CountDistribution'
+import { capturedShelf, usePreloadShelfCapture } from '@/monitor/useShelfCapturePreload'
 import { useScanAnalysis } from '@/hooks/scan/useScanAnalysis'
 import { getAnalysisDistribution, getAnalysisViewState, retryScanAnalysis } from './scanAnalysisView'
 import './scanDetail.css'
@@ -10,6 +11,7 @@ import './scanAnalysis.css'
  */
 export default function ScanAnalysisSection({ sessionId }: { sessionId: number }) {
   const query = useScanAnalysis(sessionId)
+  usePreloadShelfCapture(sessionId, query.isError ? undefined : capturedShelf(query.data))
   const view = getAnalysisViewState({
     isPending: query.isPending,
     isError: query.isError,
