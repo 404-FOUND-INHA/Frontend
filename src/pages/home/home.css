@@ -45,8 +45,10 @@
 .home-hero-note { margin: 10px 0 0; font-size: 12px; color: #64748b; text-align: center; }
 
 .home-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; margin: 20px 0 0; }
-.home-stat { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+.home-stat { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
 .home-stat dt { display: flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 500; color: #334155; white-space: nowrap; }
+.home-stat dt a { display: inline-flex; align-items: center; gap: 3px; color: inherit; }
+.home-stat dt a::after { content: ''; position: absolute; inset: 0; }
 .home-stat dd { display: flex; flex-direction: column; align-items: center; margin: 0; line-height: 1.2; }
 .home-stat dd strong { font-size: 22px; font-weight: 800; color: var(--app-text); font-variant-numeric: tabular-nums; }
 .home-stat-unit { margin-top: 2px; font-size: 11px; color: #94a3b8; }
@@ -118,6 +120,10 @@
 .home-mini-line, .home-detail-line { display: block; color: var(--trend-color); overflow: visible; }
 .home-delta { color: #475569; font-size: 13px; }
 .home-trend-detail { background: #f5f9ff; padding: 8px 0 12px; border-radius: 0 0 10px 10px; }
+.home-detail-line { height: 120px; }
+.home-cursor { stroke: var(--slate-9); stroke-dasharray: 3 3; }
+.home-trend-round { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-trend-round[data-active=true], .home-trend-dates [data-active=true] { color: var(--blue-11); font-weight: 650; }
 .home-detail-line text { font-size: 12px; font-weight: 700; fill: #1e293b; }
 .home-trend-dates { display: flex; font-size: 12px; color: #475569; text-align: center; }
 .home-trend-dates > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -129,6 +135,7 @@
 .home-chart-note { margin: 10px 0 0; font-size: 12px; color: #94a3b8; }
 .home-chart-empty { margin: 20px 0 4px; font-size: 14px; color: #64748b; text-align: center; }
 
+table.home-sr-only { table-layout: fixed; }
 .home-sr-only {
   position: absolute;
   width: 1px;

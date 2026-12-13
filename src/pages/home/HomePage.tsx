@@ -1,3 +1,4 @@
+import { ArrowRight, ArrowUpRight } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import Page from '@/components/common/Page'
@@ -12,7 +13,7 @@ import {
 import { latestFinalizedSession } from '@/hooks/scan/useLatestCompletedSession'
 import { useScanPermission } from '@/hooks/scan/useScanPermission'
 import { formatRoomName } from '@/pages/scan/scanCreateForm'
-import { SESSION_STATUS_LABEL } from '@/pages/scan/scanListView'
+import { SESSION_STATUS_LABEL, STATUS_QUERY_PARAM } from '@/pages/scan/scanListView'
 import { scanPaths } from '@/pages/scan/scanPaths'
 import DisposedBooksCard from './DisposedBooksCard'
 import TrendCard from './TrendCard'
@@ -26,15 +27,6 @@ import {
   type HomeSummary,
 } from './homeView'
 import './home.css'
-
-/** 오른쪽 화살표. 공통 아이콘을 늘리지 않기 위해 이 화면에만 둔다. */
-function ArrowRight() {
-  return (
-    <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      <path d="M5 12h14M12.5 5.5 19 12l-6.5 6.5" />
-    </svg>
-  )
-}
 
 function HomeFrame({ children }: { children: ReactNode }) {
   return (
@@ -131,7 +123,7 @@ function HeroLink({ to, label }: { to: string; label: string }) {
   return (
     <Link to={to} className="home-cta">
       {label}
-      <ArrowRight />
+      <ArrowRight size={18} aria-hidden />
     </Link>
   )
 }
@@ -194,7 +186,11 @@ function ProgressCard({ state, counts, busy, retry }: ProgressCardProps) {
       <dl className="home-stats">
         {stats.map(({ status, count }) => (
           <div key={status} className="home-stat">
-            <dt>{SESSION_STATUS_LABEL[status]}</dt>
+            <dt>
+              <Link to={scanPaths.list + '?' + STATUS_QUERY_PARAM + '=' + (status === 'IN_PROGRESS' ? 'in-progress' : 'review')}>
+                {SESSION_STATUS_LABEL[status]}<ArrowUpRight size={15} aria-hidden />
+              </Link>
+            </dt>
             <dd>
               <strong>{formatCount(count)}</strong>
               {count !== null && <span className="home-stat-unit">개</span>}

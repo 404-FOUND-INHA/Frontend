@@ -1,3 +1,4 @@
+import { addMonitorDemo } from './monitorDemo'
 import { ApiError, ERROR_CODE } from '@/api/ApiError'
 import { SCAN_SESSION_HAS_DEPENDENT_RESULTS_CODE, SCAN_SESSION_NOT_DELETABLE_CODE } from '@/api/scanSessionCodes'
 import type { BookCreateRequest, BookDetail, BookSummary } from '@/types/book'
@@ -959,8 +960,12 @@ let current: ScanStore | null = null
 
 export function getScanStore(): ScanStore {
   if (!current) {
-    const data = createSeedData({ identifyAll: true, relocateCompleted: true })
-    if (import.meta.env.MODE === 'development') addMapDemo(data)
+    const demo = import.meta.env.MODE === 'development'
+    const data = createSeedData({ identifyAll: true, relocateCompleted: true, trendDemo: demo })
+    if (demo) {
+      addMapDemo(data)
+      addMonitorDemo(data)
+    }
     current = createScanStore(data)
   }
   return current

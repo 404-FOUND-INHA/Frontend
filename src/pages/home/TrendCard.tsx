@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState, type PointerEvent } from 'react'
 import type { ShelfMarker } from '@/pages/shelf/shelfMapModel'
 import { useSessionStatusQueries } from '@/hooks/home/homeQueries'
 import { LEGEND_MARKERS, MARKER_LABEL } from '@/pages/shelf/shelfMapText'
@@ -7,27 +7,37 @@ import { sessionShortLabel, statusCounts, trendDelta, type StatusCounts } from '
 
 const books = (value: number | null) => value === null ? '—' : value.toLocaleString('ko-KR') + '권'
 
-/** 항목별 0~최댓값을 사용하며, 누락된 회차 양쪽의 점을 잇지 않는다. */
-function TrendLine({ values, detail = false }: { values: (number | null)[]; detail?: boolean }) {
-  const max = Math.max(1, ...values.map((v) => v ?? 0))
-  const margin = detail ? 50 / values.length : 8
-  const x = (i: number) => values.length === 1 ? '50%' : `${margin + (100 - 2 * margin) * i / (values.length - 1)}%`
-  const y = (v: number) => detail ? 106 - 80 * v / max : 33 - 25 * v / max
+const TrendDetail = lazy(() => import('./TrendDetail'))
+const INSET = 0.08
+
+// 다섯 행의 작은 그래프는 같은 가로 눈금을 쓴다. 값이 빠진 회차도 자리를 유지한다.
+function TrendLine({ values, active, onInspect }: {
+  values: (number | null)[]
+  active: number
+  onInspect: (index: number) => void
+}) {
+  const max = Math.max(1, ...values.map(v => v ?? 0))
+  const last = values.length - 1
+  const x = (i: number) => last === 0 ? '50%' : `${(INSET + (1 - 2 * INSET) * i / last) * 100}%`
+  const y = (v: number) => 33 - 25 * v / max
+  function inspect(event: PointerEvent<SVGSVGElement>) {
+    const { left, width } = event.currentTarget.getBoundingClientRect()
+    const fraction = ((event.clientX - left) / width - INSET) / (1 - 2 * INSET)
+    onInspect(Math.round(Math.min(1, Math.max(0, fraction)) * last))
+  }
+
   return (
-    <svg className={detail ? 'home-detail-line' : 'home-mini-line'} aria-hidden="true" width="100%" height={detail ? 120 : 41}>
-      {detail && [26, 66, 106].map((level) => (
-        <line key={level} x1="5%" x2="95%" y1={level} y2={level} stroke="#dfe7f1" />
-      ))}
+    <svg className="home-mini-line" aria-hidden="true" width="100%" height="41"
+      onPointerMove={inspect} onPointerLeave={() => onInspect(-1)}>
+      {active >= 0 && <line className="home-cursor" x1={x(active)} x2={x(active)} y1="0" y2="41" />}
       {values.map((value, i) => {
         const prev = values[i - 1]
         if (value === null || prev == null) return null
         return <line key={i} x1={x(i - 1)} x2={x(i)} y1={y(prev)} y2={y(value)} stroke="currentColor" strokeWidth="2.5" />
       })}
-      {values.map((value, i) => (
-        <g key={i}>
-          {value !== null && <circle cx={x(i)} cy={y(value)} r={detail ? 4.5 : i === values.length - 1 ? 3.5 : 2.5} fill="currentColor" />}
-          {detail && <text x={x(i)} y={value === null ? 66 : y(value) - 11} textAnchor="middle">{books(value)}</text>}
-        </g>
+      {values.map((value, i) => value !== null && (
+        <circle key={i} cx={x(i)} cy={y(value)} r={i === active ? 5 : i === last ? 3.5 : 2.5}
+          fill="currentColor" stroke={i === active ? 'white' : 'none'} strokeWidth="1.5" />
       ))}
     </svg>
   )
@@ -62,6 +72,22 @@ export default function TrendCard({ sessions: available, roomName }: TrendCardPr
   const loading = [...analyses, ...missing, ...disposal].some((q) => q.isPending && q.fetchStatus !== 'idle')
   const [selected, setSelected] = useState<ShelfMarker | null>(null)
   const labels = sessions.map(sessionShortLabel)
+  const [inspectedId, setInspectedId] = useState<number | null>(null)
+  const active = ids.findIndex(id => id === inspectedId)
+  const current = active < 0 ? sessions.length - 1 : active
+  const inspect = (index: number) => setInspectedId(ids[index] ?? null)
+
+  function moveCursor(event: React.KeyboardEvent) {
+    switch (event.key) {
+      case 'ArrowLeft': inspect(Math.max(0, current - 1)); break
+      case 'ArrowRight': inspect(Math.min(sessions.length - 1, current + 1)); break
+      case 'Home': inspect(0); break
+      case 'End': inspect(sessions.length - 1); break
+      case 'Escape': inspect(-1); break
+      default: return
+    }
+    event.preventDefault()
+  }
 
   return (
     <section className="home-card" aria-labelledby="home-trend-title">
@@ -75,7 +101,10 @@ export default function TrendCard({ sessions: available, roomName }: TrendCardPr
             aria-label="최근 점검 회차 수"
             value={sessions.length}
             disabled={limit === 1}
-            onChange={(event) => setCount(Number(event.target.value))}
+            onChange={(event) => {
+              setCount(Number(event.target.value))
+              inspect(-1)
+            }}
           >
             {Array.from({ length: limit }, (_, i) => (
               <option key={i + 1} value={i + 1}>최근 {i + 1}개 회차</option>
@@ -105,7 +134,11 @@ export default function TrendCard({ sessions: available, roomName }: TrendCardPr
 
           <div className="home-trends" aria-busy={loading}>
             <div className="home-trend-grid home-trend-head" aria-hidden="true">
-              <span>항목</span><span>{labels.length > 1 ? '추이' : '최근 점검'}</span><span>최근</span><span>직전 대비</span>
+              <span>항목</span>
+              <span className="home-trend-round" data-active={active >= 0}>
+                {active >= 0 ? labels[active] : labels.length > 1 ? '추이' : '최근 점검'}
+              </span>
+              <span>{active >= 0 ? '선택' : '최근'}</span><span>직전 대비</span>
             </div>
             {LEGEND_MARKERS.map((marker) => {
               const values = counts.map((c) => c[marker])
@@ -114,20 +147,31 @@ export default function TrendCard({ sessions: available, roomName }: TrendCardPr
               return (
                 <div className={`home-trend home-trend--${marker}`} key={marker}>
                   <button type="button" className="home-trend-grid" aria-expanded={expanded}
+                    onKeyDown={moveCursor} onBlur={() => inspect(-1)}
                     onClick={() => setSelected(expanded ? null : marker)}>
                     <span>{label}</span>
-                    <TrendLine values={values} />
-                    <strong>{books(values[values.length - 1])}</strong>
-                    <span className="home-delta"><span className="home-sr-only">직전 대비 </span>{trendDelta(values)}</span>
+                    <TrendLine values={values} active={active} onInspect={inspect} />
+                    {active >= 0 && <span className="home-sr-only">{sessions[active].sessionName} </span>}
+                    <strong>{books(values[current])}</strong>
+                    <span className="home-delta"><span className="home-sr-only">직전 대비 </span>{trendDelta(values.slice(0, current + 1))}</span>
                   </button>
                   {expanded && (
                     <div className="home-trend-detail" role="group" aria-label={label + ' 회차별 권수'}>
                       <div key={sessions.length} ref={showLatest} className="home-trend-scroll">
                         <div style={{ minWidth: sessions.length * 80 }}>
-                          <TrendLine values={values} detail />
+                          <div className="home-detail-line" aria-hidden="true"
+                            onPointerMove={event => {
+                              const { left, width } = event.currentTarget.getBoundingClientRect()
+                              inspect(Math.floor((event.clientX - left) * sessions.length / width))
+                            }}
+                            onPointerLeave={() => inspect(-1)}>
+                            <Suspense fallback={null}>
+                              <TrendDetail values={values} active={active} />
+                            </Suspense>
+                          </div>
                           <div className="home-trend-dates">
                             {labels.map((date, i) => (
-                              <span key={sessions[i].id}>{date}<span className="home-sr-only"> {books(values[i])}</span></span>
+                              <span key={sessions[i].id} data-active={i === active}>{date}<span className="home-sr-only"> {books(values[i])}</span></span>
                             ))}
                           </div>
                         </div>

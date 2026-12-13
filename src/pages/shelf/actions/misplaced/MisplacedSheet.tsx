@@ -190,6 +190,7 @@ export default function MisplacedSheet({
       {book.invalidDecision && <InvalidDecisionNotice decision={book.invalidDecision} />}
 
       <RelocationChoice
+        sameShelf={book.bookDetail?.expectedShelfId === shelfId}
         expectedShelfCode={location?.state === 'known' ? location.shelfCode : null}
         checked={chosen}
         disabled={saving || !editable}

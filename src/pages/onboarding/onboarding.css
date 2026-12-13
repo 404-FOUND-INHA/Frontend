@@ -17,7 +17,7 @@
 .ob-dots { display:flex; gap:6px; }
 .ob-dots i { width:8px; height:8px; border-radius:4px; background:#d5d9e2; display:block; transition:.2s; }
 .ob-dots i.on { width:22px; background:var(--navy); }
-.ob-next { background:var(--navy); color:#fff; border:0; border-radius:10px; height:52px; padding:0 28px; min-width:104px; font:inherit; font-size:16px; font-weight:700; cursor:pointer; }
+.ob-next { display:inline-flex; align-items:center; justify-content:center; gap:8px; background:var(--navy); color:#fff; border:0; border-radius:10px; height:52px; padding:0 28px; min-width:104px; font:inherit; font-size:16px; font-weight:700; cursor:pointer; }
 
 .card { background:#fff; border:1px solid #e5e8ef; border-radius:14px; padding:14px; }
 .s1-head { display:flex; align-items:center; gap:8px; font-size:12px; color:#4b5563; }

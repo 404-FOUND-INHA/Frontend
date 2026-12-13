@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react'
 import { useParams } from 'react-router-dom'
 import Page from '@/components/common/Page'
 import { isApiError, ERROR_CODE } from '@/api/ApiError'
@@ -6,7 +7,6 @@ import { useEvaluationSettings } from '@/hooks/evaluation/useEvaluationSettings'
 import { useBack } from '@/pages/me/useBack'
 import type { EvaluationDetailResponse } from '@/types/evaluation/detail'
 import { scoreText, thresholdOf } from '../detail/disposalReviewView'
-import EvidenceChart from './EvidenceChart'
 import {
   STATUS_LABEL,
   basisText,
@@ -16,6 +16,8 @@ import {
   weightText,
 } from './evidenceView'
 import './disposalEvidence.css'
+
+const EvidenceChart = lazy(() => import('./EvidenceChart'))
 
 /** 주소의 숫자 ID. 숫자가 아니면 NaN이라 조회하지 않는다. */
 const toId = (value: string | undefined) => (value && /^\d+$/.test(value) ? Number(value) : Number.NaN)
@@ -58,6 +60,7 @@ export default function DisposalEvidencePage({ catalog = false }: { catalog?: bo
 function Evidence({ detail, threshold }: { detail: EvaluationDetailResponse; threshold: number | null }) {
   const { book, composite } = detail
   const rows = evidenceRows(detail)
+  const summary = rows.map(row => `${row.name} ${scoreText(row.score)}점`).join(', ')
   const place = placeText(detail.shelf)
   const margin = composite.finalScore === null ? null : marginText(composite.finalScore, threshold)
   const over = composite.finalScore !== null && threshold !== null && composite.finalScore >= threshold
@@ -111,7 +114,17 @@ function Evidence({ detail, threshold }: { detail: EvaluationDetailResponse; thr
             {threshold !== null && (
               <p className="ev-sub">평가 기준선({scoreText(threshold)}점) 초과 시 폐기 위험도도 상승</p>
             )}
-            <EvidenceChart rows={rows} threshold={threshold} />
+            <figure className="ev-chart" aria-label={`평가 지표별 점수: ${summary}`}>
+              <div className="ev-legend">
+                <span><i className="ev-swatch ev-swatch--base" />{threshold === null ? '점수' : `0–${scoreText(threshold)}점`}</span>
+                {threshold !== null && <span><i className="ev-swatch ev-swatch--over" />{scoreText(threshold)}점 초과</span>}
+              </div>
+              <div className="ev-plot">
+                <Suspense fallback={null}>
+                  <EvidenceChart rows={rows} threshold={threshold} />
+                </Suspense>
+              </div>
+            </figure>
             {rows.some((row) => row.weight !== null) && (
               <>
                 <h3 className="ev-table-title">반영 비중 및 평가 근거</h3>

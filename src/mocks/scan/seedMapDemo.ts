@@ -12,8 +12,8 @@ function addRoom(data: MockData, orientation: 'vertical' | 'horizontal') {
   const prefix = horizontal ? 'DEMO-H-' : 'DEMO-'
   const sessionId = Math.max(...data.sessions.map((s) => s.id)) + 1
   const firstShelf = Math.max(...data.shelves.map((s) => s.id)) + 1
-  const createdAt = '2026-06-20T09:00:00'
-  const finalizedAt = '2026-06-20T17:30:00'
+  const createdAt = '2026-06-19T09:00:00'
+  const finalizedAt = '2026-06-19T17:30:00'
   data.sessions.push({
     id: sessionId, zone, sessionName: zone + ' 점검', status: 'COMPLETED',
     plannedStartDate: null, startedAt: createdAt, createdAt, finalizedAt, finalizedBy: data.users[0].id,

@@ -1,6 +1,6 @@
 /* 장서점검 회차 목록. 클래스는 scan- 접두어만 쓴다(기존 로그인·온보딩의 전역 클래스와 충돌 방지). */
 
-/* .pg-scroll 안을 채우는 세로 컨테이너. FAB를 margin-top:auto로 항상 스크롤 영역 맨 아래에 둔다(목록이 짧아도 같은 위치). */
+/* 기록 목록과 상태 필터를 같은 스크롤 영역에 둔다. */
 .scan-list {
   --scan-bg: #f8f9fa;
   --scan-sub: #6b7280;
@@ -22,6 +22,19 @@
   background: #fff;
   border-bottom: 1px solid var(--app-border);
 }
+/* 재조회는 필터 높이와 표 위치를 유지하고, 짧은 요청에는 표시를 생략한다. */
+.scan-refresh {
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--scan-sub);
+  pointer-events: none;
+}
+.scan-refresh:not(:empty) { animation: delayed-status 0s 400ms backwards; }
+
 .scan-chip {
   flex: none;
   height: 36px;
@@ -120,26 +133,19 @@
 }
 .scan-retry:disabled { opacity: 0.5; cursor: default; }
 
-/* FAB: 스크롤 영역 우하단. 길면 sticky로 화면 아래에 머물고, 짧으면 margin-top:auto로 맨 아래에 놓인다. */
-.scan-fab {
-  position: sticky;
-  bottom: 0; /* sticky 기준은 .pg-scroll 패딩(16px)을 뺀 영역이라 탭 위 16px에 놓인다 */
-  z-index: 1;
+/* 헤더에 고정해 짧은 화면에서도 기록을 가리지 않는다. */
+.scan-create-action {
   flex: none;
-  align-self: flex-end;
-  margin-top: auto;
-  width: 56px;
-  height: 56px;
+  width: 32px;
+  height: 32px;
   display: grid;
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: 5px;
   background: var(--app-primary);
   color: #fff;
-  box-shadow: 0 4px 12px rgb(11 79 156 / 0.35);
   cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
 }
-.scan-fab:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
-.scan-fab:focus-visible { outline: 2px solid var(--app-primary-strong); outline-offset: 2px; }
+.scan-create-action:disabled { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
+.scan-create-action:focus-visible { outline: 2px solid var(--app-primary-strong); outline-offset: 2px; }

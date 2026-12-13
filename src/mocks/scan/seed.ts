@@ -116,13 +116,19 @@ const HISTORY_TERMS: [year: number, term: 1 | 2][] = [
   [2025, 2],
 ]
 
-function historySessions(): MockSession[] {
+// 개발용 홈 추이 비교: 기존 2025년 1학기~2026년 1학기 세 회차에 과거 아홉 회차를 더한다.
+const TREND_TERMS: typeof HISTORY_TERMS = [
+  [2020, 2], [2021, 1], [2021, 2], [2022, 1], [2022, 2],
+  [2023, 1], [2023, 2], [2024, 1], [2024, 2],
+]
+
+function historySessions(terms: typeof HISTORY_TERMS, zones: string[], firstId: number): MockSession[] {
   const sessions: MockSession[] = []
-  let id = HISTORY_FIRST_ID
-  for (const [year, term] of HISTORY_TERMS) {
+  let id = firstId
+  for (const [year, term] of terms) {
     const startDate = term === 1 ? `${year}-06-02` : `${year}-12-01`
     const endDate = term === 1 ? `${year}-06-16` : `${year}-12-15`
-    for (const zone of HISTORY_ZONES) {
+    for (const zone of zones) {
       sessions.push({
         id: id++,
         sessionName: `${year}년 ${term}학기 정기 장서점검`,
@@ -215,9 +221,13 @@ function reflectCompletedSessions(data: MockData): MockBook[] {
     .reduce((books, session) => replaceBooks(books, reflectFindings(books, collectFindings(data, session.id)).books), data.books)
 }
 
-export function createSeedData(options: SeedOptions = {}): MockData {
+export function createSeedData(options: SeedOptions & { trendDemo?: boolean } = {}): MockData {
   const shelves = buildShelves()
-  const sessions = [...scenarioSessions(), ...historySessions()]
+  const history = historySessions(HISTORY_TERMS, HISTORY_ZONES, HISTORY_FIRST_ID)
+  const sessions = [...scenarioSessions(), ...history]
+  if (options.trendDemo) {
+    sessions.push(...historySessions(TREND_TERMS, [SEED_ZONES.HUMANITIES], HISTORY_FIRST_ID + history.length))
+  }
   const sessionShelves = buildSessionShelves(sessions, shelves)
   const { books, observations } = buildSeedAnalysis({ shelves, sessions, sessionShelves })
   const reviewed = buildSeedReviews({ sessions, books, observations }, options)

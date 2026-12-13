@@ -1,3 +1,4 @@
+import { X } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { BOOK_CATEGORIES } from '@/pages/settings/settingsView'
 import { lifecycleLabels, loanLabels } from './bookText'
@@ -30,7 +31,10 @@ export default function CatalogFilters({ params, onApply, onClose }: {
         event.preventDefault()
         if (!reversed) onApply(draft)
       }}>
-        <header><h2 id="filter-title">상세 필터</h2><button type="button" onClick={onClose}>닫기</button></header>
+        <header>
+          <h2 id="filter-title">상세 필터</h2>
+          <button type="button" aria-label="닫기" onClick={onClose}><X size={21} aria-hidden /></button>
+        </header>
         {groups.map(({ key, label, options }) => (
           <fieldset key={key}>
             <legend>{label}</legend>

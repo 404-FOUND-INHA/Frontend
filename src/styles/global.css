@@ -109,3 +109,11 @@ code {
   padding: 4px 8px;
   background: var(--code-bg);
 }
+
+.route-loading {
+  margin: auto;
+  font-size: 14px;
+  color: var(--slate-11);
+  animation: delayed-status 0s 400ms backwards;
+}
+@keyframes delayed-status { from { opacity: 0; } to { opacity: 1; } }

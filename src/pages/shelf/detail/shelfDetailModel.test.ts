@@ -1,3 +1,5 @@
+import { addMonitorDemo } from '@/mocks/scan/monitorDemo'
+import { suggestedPosition } from './shelfBookOrder'
 import { describe, expect, it } from 'vitest'
 import { collectFindings } from '@/mocks/scan/finalize'
 import { createSeedData } from '@/mocks/scan/seed'
@@ -812,5 +814,21 @@ describe('서가를 보여 줄 수 없는 경우', () => {
     expect(detailOf(seedStore(), 5, 'A-02', { observations: { status: 'sessionMissing' } }).model).toEqual({
       kind: 'sessionMissing',
     })
+  })
+})
+
+describe('모니터 서가 예상 위치', () => {
+  it('같은 서가의 단일 순서 오류만 안내하며 다른 서가와 불확실한 배치는 제외한다', () => {
+    const data = createSeedData()
+    addMonitorDemo(data)
+    const sessionId = data.sessions.at(-1)!.id
+    const { model, shelfId } = detailOf(seedStore(data), sessionId, 'E-01', { decisions: ready([]) })
+    const books = shelfModel(model).books!
+    const first = books[0].observationId
+    expect(suggestedPosition(books, shelfId, first)).toBe(7)
+    expect(suggestedPosition(books, shelfId + 1, first)).toBeNull()
+    expect(suggestedPosition(books, shelfId, books[2].observationId)).toBeNull()
+    expect(suggestedPosition([books[0], books[2], books[1]], shelfId, first)).toBeNull()
+    expect(suggestedPosition([books[0], { ...books[1], status: 'REVIEW_REQUIRED' }], shelfId, first)).toBeNull()
   })
 })

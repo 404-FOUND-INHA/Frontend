@@ -1,9 +1,13 @@
+import { SlidersHorizontal } from 'lucide-react'
+import SearchSelect from '@/components/common/SearchSelect'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { getCatalog } from '@/api/bookCatalog'
 import { floorListOptions } from '@/api/shelfFloors'
 import Page from '@/components/common/Page'
+import { useMonitor } from '@/monitor/useMonitor'
+import { CatalogTable } from '@/monitor/RecordTables'
 import { ChevronRightIcon, PlusIcon, SearchIcon } from '@/components/common/icons'
 import { useScanPermission } from '@/hooks/scan/useScanPermission'
 import { bookKeys } from '@/hooks/book/queryKeys'
@@ -41,6 +45,7 @@ function BookRow({ book }: { book: CatalogItem }) {
 }
 
 export default function CatalogPage() {
+  const monitor = useMonitor()
   const back = useBack('/books')
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [params, setParams] = useSearchParams()
@@ -89,14 +94,14 @@ export default function CatalogPage() {
   }
   const total = !waiting && !missingSelection ? query.data?.pages[0].books.totalElements : undefined
   const books = query.data?.pages.flatMap((p) => p.books.content) ?? []
-  const footer = canRegister && (
+  const addBook = canRegister && (
     <button type="button" className="catalog-add" onClick={() => setRegisterOpen(true)}>
       <PlusIcon size={18} />새 도서 추가
     </button>
   )
 
   return (
-    <Page title="전체 도서 관리" tone="gray" onBack={back} footer={footer}>
+    <Page title="전체 도서 관리" tone="gray" onBack={back} right={monitor && addBook} footer={!monitor && addBook}>
       <div className="catalog">
         <div className="catalog-tools">
           <label className="catalog-search">
@@ -105,22 +110,26 @@ export default function CatalogPage() {
               onChange={(e) => update({ q: e.target.value })} />
           </label>
           <button className="filter-open" onClick={() => setFiltersOpen(true)}>
+            {monitor && <SlidersHorizontal size={17} aria-hidden />}
             상세 필터{tags.length > 0 && <b>{tags.length}</b>}
           </button>
         </div>
         <div className="catalog-filters">
-          <select aria-label="자료실" value={roomKey} onChange={(e) => {
-            const selected = rooms.get(e.target.value)
-            update({ zone: selected?.zone ?? '', floor: String(selected?.floorNo ?? ''), shelf: '' })
-          }}>
-            <option value="">전체 자료실</option>
-            {Array.from(rooms, ([key, item]) => <option key={key} value={key}>{formatRoomName(item)}</option>)}
-          </select>
-          <select aria-label="서가" value={shelf} onChange={(e) => update({ shelf: e.target.value })}>
-            <option value="">전체 서가</option>
-            {!room && <option value="none">서가 미지정</option>}
-            {available.map((s) => <option key={s.id} value={s.id}>{s.shelfCode}</option>)}
-          </select>
+          <SearchSelect label="자료실" value={roomKey}
+            options={[
+              { value: '', label: '전체 자료실' },
+              ...Array.from(rooms, ([value, item]) => ({ value, label: formatRoomName(item) })),
+            ]}
+            onChange={value => {
+              const selected = rooms.get(value)
+              update({ zone: selected?.zone ?? '', floor: String(selected?.floorNo ?? ''), shelf: '' })
+            }} />
+          <SearchSelect label="서가" value={shelf} onChange={value => update({ shelf: value })}
+            options={[
+              { value: '', label: '전체 서가' },
+              ...(!room ? [{ value: 'none', label: '서가 미지정' }] : []),
+              ...available.map(s => ({ value: String(s.id), label: s.shelfCode })),
+            ]} />
         </div>
         {shelves.isError && <p role="alert">서가 조회 실패 <button onClick={() => void shelves.refetch()}>다시 시도</button></p>}
         {tags.length > 0 && <div className="catalog-tags">
@@ -143,7 +152,9 @@ export default function CatalogPage() {
           <p role="status">자료실과 서가를 다시 선택해 주세요. <button onClick={() => update({ zone: '', floor: '', shelf: '' })}>초기화</button></p>
         ) : waiting || query.isPending ? <p role="status">불러오는 중…</p> : (
           <>
-            {books.length > 0 && <ul className="catalog-list">{books.map((b) => <BookRow key={b.id} book={b} />)}</ul>}
+            {books.length > 0 && (monitor
+              ? <CatalogTable books={books} />
+              : <ul className="catalog-list">{books.map((b) => <BookRow key={b.id} book={b} />)}</ul>)}
             {query.isError ? (
               <p role="alert">도서 조회 실패 <button onClick={() => void (query.isFetchNextPageError
                 ? query.fetchNextPage() : query.refetch())}>다시 시도</button></p>

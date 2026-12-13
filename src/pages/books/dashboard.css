@@ -1,4 +1,5 @@
 .book-dashboard {
+  --collection-blue: #3977c6;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
@@ -15,20 +16,28 @@
 .book-dashboard button { padding: 6px; color: var(--app-primary); background: none; border: 0; cursor: pointer; }
 .book-dashboard p { margin: 12px 0; color: #64748b; }
 .bd-overview { margin-top: 12px; display: grid; grid-template-columns: 43% 1fr; align-items: center; gap: 20px; }
-.bd-ring { display: grid; place-items: center; aspect-ratio: 1; border-radius: 50%; background: #edf2f7; }
-.bd-ring span {
+.bd-ring { display: grid; place-items: center; position: relative; aspect-ratio: 1; }
+.bd-ring::before { content: ''; position: absolute; inset: 3%; background: var(--slate-4); border-radius: 50%; }
+.bd-pie { position: absolute; inset: 0; background: white; }
+.bd-pie .recharts-sector { cursor: pointer; }
+@media (prefers-reduced-motion: no-preference) {
+  .bd-pie .recharts-sector { transition: opacity 150ms; }
+}
+.bd-ring a {
+  position: relative;
   display: grid;
-  width: 78%;
-  height: 78%;
+  width: 72%;
+  height: 72%;
   border-radius: 50%;
   background: white;
   place-content: center;
   text-align: center;
   color: #64748b;
-  font-size: 12px;
+  font-size: inherit;
   container-type: inline-size;
 }
-.bd-ring strong { font-size: clamp(16px, 22cqi, 25px); line-height: 1.4; letter-spacing: -.6px; color: var(--app-primary-strong); }
+.bd-ring strong { font-size: inherit; line-height: 1.4; letter-spacing: -.6px; color: var(--app-primary-strong); }
+.bd-legend a[data-active=true] { background: var(--blue-2); color: var(--blue-11); }
 .book-dashboard small { margin-left: 2px; font-size: 13px; font-weight: 500; }
 .bd-legend a { display: flex; gap: 7px; align-items: center; min-height: 34px; font-size: 13px; color: #475569; }
 .bd-legend i { width: 9px; height: 9px; border-radius: 3px; flex: none; }

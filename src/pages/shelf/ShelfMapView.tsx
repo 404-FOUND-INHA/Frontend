@@ -1,3 +1,4 @@
+import { useMonitor } from '@/monitor/useMonitor'
 import { useState, type ReactNode } from 'react'
 import { SearchIcon } from '@/components/common/icons'
 import { formatRoomName } from '@/pages/scan/scanCreateForm'
@@ -103,13 +104,13 @@ export default function ShelfMapView({ floorNo, selection, zone, basis, problems
   return (
     <>
       <FailureNotice failures={[...failures, ...observed.failures, ...mismatched]} />
-      {loading && (
-        <p className="shelf-map-note" role="status">
-          점검 결과를 불러오는 중…
-        </p>
-      )}
-      <RoundNotes basis={basis} model={model} />
       <ShelfMapBoard
+        feedback={
+          <>
+            {loading && <p className="shelf-map-note" role="status">점검 결과를 불러오는 중…</p>}
+            <RoundNotes basis={basis} model={model} />
+          </>
+        }
         selection={selection}
         model={model}
         status={status}
@@ -187,12 +188,14 @@ function RoundNotes({ basis, model }: { basis: MapBasis; model: Extract<ShelfMap
 
 /** 범례, 위치 미등록 서가, 지도와 선택한 서가의 요약 */
 function ShelfMapBoard({
+  feedback,
   selection,
   model,
   status,
   detailPath,
   statusList,
 }: {
+  feedback: ReactNode
   selection?: ShelfMapViewProps['selection']
   model: Extract<ShelfMapModel, { kind: 'map' }>
   status: ShelfMapStatus
@@ -200,6 +203,7 @@ function ShelfMapBoard({
   /** 범례에서 고른 상태의 도서 목록 */
   statusList: (marker: ShelfMarker, onClose: () => void) => ReactNode
 }) {
+  const monitor = useMonitor()
   const [localId, setLocalId] = useState<number | null>(null)
   const selectedId = selection ? selection.id : localId
   const setSelectedId = selection?.onSelect ?? setLocalId
@@ -217,30 +221,41 @@ function ShelfMapBoard({
     <ShelfSummaryCard entry={selected} status={status} detailTo={detailPath(selected.shelfId)} />
   )
 
+  const legend = (
+    <ul className="shelf-map-legend" aria-label="범례">
+      {LEGEND_MARKERS.map((marker) => (
+        <li key={marker}>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-expanded={listMarker === marker}
+            aria-label={`${MARKER_LABEL[marker]} 도서 목록`}
+            onClick={() => setListMarker(listMarker === marker ? null : marker)}
+          >
+            <span className={`shelf-swatch shelf-swatch--${marker}`} aria-hidden="true" />
+            {MARKER_LABEL[marker]}
+          </button>
+        </li>
+      ))}
+      {model.entries.some((entry) => entry.inspection === 'notTargeted') && (
+        <li>
+          <span className="shelf-swatch shelf-swatch--inactive" aria-hidden="true" />
+          대상 아님
+        </li>
+      )}
+    </ul>
+  )
+
   return (
     <div className="shelf-map-board">
-      <ul className="shelf-map-legend" aria-label="범례">
-        {LEGEND_MARKERS.map((marker) => (
-          <li key={marker}>
-            <button
-              type="button"
-              aria-haspopup="dialog"
-              aria-expanded={listMarker === marker}
-              aria-label={`${MARKER_LABEL[marker]} 도서 목록`}
-              onClick={() => setListMarker(listMarker === marker ? null : marker)}
-            >
-              <span className={`shelf-swatch shelf-swatch--${marker}`} aria-hidden="true" />
-              {MARKER_LABEL[marker]}
-            </button>
-          </li>
-        ))}
-        {model.entries.some((entry) => entry.inspection === 'notTargeted') && (
-          <li>
-            <span className="shelf-swatch shelf-swatch--inactive" aria-hidden="true" />
-            대상 아님
-          </li>
-        )}
-      </ul>
+      {monitor ? (
+        <div className="shelf-map-context">
+          {legend}
+          <div className="shelf-map-feedback" aria-live="polite">{feedback}</div>
+        </div>
+      ) : (
+        <>{feedback}{legend}</>
+      )}
 
       {unplaced.length > 0 && (
         <div className="shelf-map-unplaced" role="group" aria-label="위치 미등록 서가">
@@ -271,17 +286,37 @@ function ShelfMapBoard({
               selectedId={selected?.shelfId ?? null}
               onSelect={setSelectedId}
             >
-              {summary}
+              {!monitor && summary}
             </ShelfMapCanvas>
           ) : (
             <>
               <p className="shelf-map-empty">
                 {model.entries.length === 0 ? '표시할 서가가 없습니다.' : '지도에 위치가 등록된 서가가 없습니다.'}
               </p>
-              <div className="shelf-map-overlay">{summary}</div>
+              <div className="shelf-map-overlay">{!monitor && summary}</div>
             </>
           )}
         </div>
+        {monitor && model.entries.length > 0 && (
+          <aside className="room-shelves">
+            <h2>자료실 서가 <span>{model.entries.length}개</span></h2>
+            <div className="room-index">
+              {model.entries.map((entry) => (
+                <button key={entry.shelfId} type="button" aria-pressed={entry.shelfId === selectedId}
+                  aria-label={shelfAccessibleName(entry, status)}
+                  onClick={() => setSelectedId(entry.shelfId === selectedId ? null : entry.shelfId)}>
+                  <strong>{entry.shelfCode}</strong>
+                  <span>
+                    {entry.markers.map((marker) => (
+                      <i key={marker} className={`shelf-swatch shelf-swatch--${marker}`} title={MARKER_LABEL[marker]} />
+                    ))}
+                  </span>
+                </button>
+              ))}
+            </div>
+            {summary}
+          </aside>
+        )}
       </div>
       {listMarker && statusList(listMarker, () => setListMarker(null))}
     </div>

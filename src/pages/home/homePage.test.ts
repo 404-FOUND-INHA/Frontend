@@ -69,8 +69,8 @@ const ctaHref = (html: string) => /<a class="home-cta" href="([^"]+)"/.exec(html
 const disabled = (html: string) => html.includes('home-cta home-cta--disabled')
 /** 진행 현황의 [상태 이름, 표시한 값] */
 const stats = (html: string) =>
-  [...html.matchAll(/<dt>([^<]*)<\/dt><dd><strong>([^<]*)<\/strong>(?:<span class="home-stat-unit">([^<]*)<\/span>)?/g)].map(
-    (m) => [m[1], `${m[2]}${m[3] ?? ''}`],
+  [...html.matchAll(/<dt>(.*?)<\/dt><dd><strong>([^<]*)<\/strong>(?:<span class="home-stat-unit">([^<]*)<\/span>)?/g)].map(
+    (m) => [m[1].replace(/<[^>]*>/g, ''), `${m[2]}${m[3] ?? ''}`],
   )
 
 const failMe = () =>
@@ -108,6 +108,8 @@ describe.each(['mock', 'http'] as const)('%s 모드의 진행 현황', (mode) =>
     expect(html).toContain('장서점검 한눈에 보기')
     expect(html).toContain(PROGRESS)
     expect(html).toContain('전체 자료실 기준')
+    expect(html).toContain('href="/scan?status=in-progress"')
+    expect(html).toContain('href="/scan?status=review"')
     expect(stats(html)).toEqual([
       ['진행 중', '1개'],
       ['검토 중', '2개'],

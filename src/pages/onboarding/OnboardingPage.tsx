@@ -1,3 +1,4 @@
+import { ArrowLeft, ArrowRight, Clock } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { DETAIL_STATUS_LABEL, getProgressView } from '@/pages/scan/scanDetailView'
@@ -28,7 +29,7 @@ function Step1() {
         </ol>
       </div>
       <div className="info">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+        <Clock size={18} aria-hidden />
         {progress.notice.text}
       </div>
     </>
@@ -113,19 +114,19 @@ export default function OnboardingPage() {
   return (
     <div className="ob">
       <div className="ob-top">
-        {i > 0 && <button className="ob-back" aria-label="이전" onClick={() => setI(i - 1)}>←</button>}
+        {i > 0 && <button className="ob-back" aria-label="이전" onClick={() => setI(i - 1)}><ArrowLeft size={21} aria-hidden /></button>}
         {!last && <button className="ob-skip" onClick={finish}>건너뛰기</button>}
         {last && <span className="ob-skip" style={{ visibility: 'hidden' }}>.</span>}
       </div>
-      <div className="ob-stage">{s.stage}</div>
-      <div className="ob-body">
+      <div key={s.chip} className="ob-stage" inert>{s.stage}</div>
+      <div className="ob-body" aria-live="polite">
         <span className="ob-chip">{s.chip}</span>
         <h2 className="ob-title">{s.title}</h2>
         <p className="ob-desc">{s.desc}</p>
       </div>
       <div className="ob-foot">
         <div className="ob-dots">{steps.map((_, n) => <i key={n} className={n === i ? 'on' : ''} />)}</div>
-        <button className="ob-next" onClick={last ? finish : () => setI(i + 1)}>{last ? '시작하기' : '다음 ›'}</button>
+        <button className="ob-next" onClick={last ? finish : () => setI(i + 1)}>{last ? '시작하기' : '다음'} <ArrowRight size={17} aria-hidden /></button>
       </div>
     </div>
   )

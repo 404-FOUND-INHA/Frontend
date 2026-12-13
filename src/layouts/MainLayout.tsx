@@ -1,15 +1,32 @@
-import { Outlet } from 'react-router-dom'
+import { MotionConfig } from 'motion/react'
+import { Tooltip } from '@base-ui/react/tooltip'
+import { useMonitor } from '@/monitor/useMonitor'
+import { ViewTransition } from 'react'
+import { Link, Outlet, useLocation } from 'react-router-dom'
+import logo from '@/assets/libsync-library-wordmark.svg'
+import ProfileButton from '@/components/common/ProfileButton'
 import BottomNav from './BottomNav'
 import './mainLayout.css'
 
-/** 모바일 프레임: 본문(각 화면의 Page가 헤더·스크롤을 맡는다) + 고정 하단 탭 */
 export default function MainLayout() {
+  const monitor = useMonitor()
+  const { pathname } = useLocation()
   return (
-    <div className="app">
-      <main className="app-main">
-        <Outlet />
-      </main>
-      <BottomNav />
-    </div>
+    <MotionConfig reducedMotion="user" transition={{ duration: 0.24, ease: [0.2, 0.7, 0.2, 1] }}>
+      <Tooltip.Provider delay={400}>
+        <div className="app">
+          <div className="app-menu">
+            <Link className="monitor-brand" to="/"><img src={logo} alt="LibSync" /></Link>
+            <BottomNav />
+            {monitor && <div className="monitor-user"><ProfileButton /></div>}
+          </div>
+          <main className="app-main">
+            <ViewTransition key={pathname} enter="page-enter" exit="page-exit" update="none">
+              <Outlet />
+            </ViewTransition>
+          </main>
+        </div>
+      </Tooltip.Provider>
+    </MotionConfig>
   )
 }

@@ -1,0 +1,50 @@
+@media (min-width: 768px) {
+  .records {
+    width: 100%;
+    table-layout: fixed;
+    border-spacing: 0;
+    text-align: left;
+    color: #42546a;
+    font-size: clamp(14px, 1vw, 17px);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  .records-arrow { width: 42px; }
+  .records :is(th, td) { padding: 0 clamp(8px, .9vw, 18px); }
+  .records thead th {
+    position: sticky; top: 0; z-index: 1; height: 44px;
+    background: var(--wash); color: #48586c;
+    border-block: 1px solid var(--line);
+    font-weight: 600; font-size: clamp(13px, .94vw, 16px);
+    white-space: nowrap;
+  }
+  .records tbody tr { position: relative; }
+  .records tbody :is(th, td) { border-bottom: 1px solid var(--line); padding-block: 11px; height: clamp(57px, 7.3vh, 78px); }
+  .records tbody th { color: var(--ink); font-weight: 600; font-size: clamp(15px, 1.08vw, 19px); }
+  .records td:last-child { padding-inline: 0; color: #788ba2; }
+  .records td svg { display: block; }
+  /* One keyboard stop per row. Extend the title link across its row for pointer users. */
+  .records th a::after { content: ''; position: absolute; inset: 0; }
+  .records tr:has(a):is(:hover, :focus-within) { background: var(--tint); }
+  .records tr:is(:hover, :focus-within) :is(a, svg) { color: var(--blue); }
+  .records a:focus-visible::after { outline: 2px solid var(--blue); outline-offset: -2px; }
+  .session-records thead th { top: var(--filter-height); border-top: 0; }
+  .session-records td:nth-child(4) { white-space: nowrap; }
+  .book-records [data-state] { display: flex; align-items: center; gap: 7px; color: var(--slate-11); }
+  .book-records [data-state]::before { content: ''; width: 6px; height: 6px; border-radius: 50%; flex: none; background: currentColor; }
+  .book-records [data-state=AVAILABLE]::before { background: var(--teal-9); }
+  .book-records :is([data-state=ON_LOAN], [data-state=RESERVED]) { color: var(--blue); }
+  .book-records :is([data-state=CANDIDATE], [data-state=DAMAGED]) { color: var(--amber-11); font-weight: 650; }
+  .book-records :is([data-state=CONFIRMED], [data-state=MISSING], [data-state=LOST]) { color: var(--red-11); font-weight: 650; }
+  .records tr:has(a):is(:hover, :focus-within) th { box-shadow: inset 3px 0 var(--blue-8); }
+  @media (prefers-reduced-motion: no-preference) {
+    .records tbody tr { transition: background-color 120ms; }
+    .records td svg { transition: transform 140ms; }
+    .records tr:has(a):is(:hover, :focus-within) svg { transform: translateX(3px); }
+  }
+  @media (max-width: 1100px) {
+    .records-arrow { width: 24px; }
+    .records :is(th,td) { padding-inline: 6px; }
+  }
+}

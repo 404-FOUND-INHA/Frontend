@@ -1,3 +1,5 @@
+import MonitorShelf from '@/monitor/MonitorShelf'
+import { useMonitor } from '@/monitor/useMonitor'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import BookActions from '../actions/BookActions'
 import MissingSheet from '../actions/missing/MissingSheet'
@@ -19,6 +21,7 @@ import { cycleNext, neighborOf } from './sceneView'
 import type { ShelfBook, ShelfDetailModel } from './shelfDetailModel'
 import { pendingPositionText } from './shelfDetailText'
 import { browseOrder, type BrowseTarget } from './shelfLayout'
+import { useShelfCamera } from './useShelfCamera'
 import { useShelfDetail } from './useShelfDetail'
 import './shelfDetail.css'
 
@@ -79,7 +82,7 @@ export default function ShelfDetailView({
 }
 
 /** 서가 위의 안내. 점검 상태와 건수는 위의 항목이 알리므로 여기서는 반복하지 않는다. */
-function notesOf({ books, entry, observationStatus, disposal, expected }: ShelfModel, basis: MapBasis): string[] {
+function notesOf({ books, entry, observationStatus, disposal, expected }: ShelfModel, basis: MapBasis, monitor: boolean): string[] {
   const notes: string[] = []
   if (basis.status === 'ready' && basis.session.status !== 'COMPLETED') {
     notes.push('소재불명·폐기 검토 후보는 확정 후 산출됩니다.')
@@ -90,7 +93,7 @@ function notesOf({ books, entry, observationStatus, disposal, expected }: ShelfM
     if (books === null) {
       notes.push(observationStatus === 'loading' ? '도서를 불러오는 중…' : '도서 목록을 확인할 수 없습니다.')
     } else if (books.length === 0) notes.push('표시할 도서가 없습니다.')
-    else notes.push('점검 결과는 가운데 단에만 표시됩니다.')
+    else if (!monitor) notes.push('점검 결과는 가운데 단에만 표시됩니다.')
   }
   if (disposal?.observedFromOtherShelves) {
     notes.push(`다른 서가 소속 폐기 검토 도서 ${disposal.observedFromOtherShelves}권도 표시합니다.`)
@@ -118,6 +121,8 @@ function ShelfDetailBoard({
   dateText: string
   focus: DetailFocus | null
 }) {
+  const monitor = useMonitor()
+  const camera = useShelfCamera()
   const [panel, setPanel] = useState<Panel>(null)
   const [revealRequest, setRevealRequest] = useState(0)
   const stageRef = useRef<HTMLDivElement>(null)
@@ -243,7 +248,22 @@ function ShelfDetailBoard({
     return () => jumpTo({ kind: 'book', id: cycleNext(matching, selected?.observationId ?? null)! })
   }
 
-  const notes = notesOf(model, basis)
+  const viewer = (
+    <ShelfViewer
+      camera={camera}
+      label={`${entry.shelfCode} 서가 보기`}
+      scene={scene}
+      books={books}
+      selectedId={selected?.observationId ?? null}
+      onSelect={select}
+      expected={model.expected}
+      selectedCandidateId={selectedExpected?.candidate.candidateId ?? null}
+      onSelectCandidate={selectExpected}
+      revealRequest={revealRequest}
+    />
+  )
+
+  const notes = notesOf(model, basis, monitor)
   const unlocated = model.unlocated?.length ? model.unlocated : null
   // 조치 시트가 열려 있으면 서가 영역을 넓히도록 안내와 아래의 목록을 감춘다.
   const acting = action.active
@@ -309,17 +329,11 @@ function ShelfDetailBoard({
         onKeyDownCapture={() => setFollowCard(false)}
         style={unlocatedOpen && listStageHeight !== null ? { flex: `0 0 ${listStageHeight}px` } : undefined}
       >
-        <ShelfViewer
-          label={`${entry.shelfCode} 서가 보기`}
-          scene={scene}
-          books={books}
-          selectedId={selected?.observationId ?? null}
-          onSelect={select}
-          expected={model.expected}
-          selectedCandidateId={selectedExpected?.candidate.candidateId ?? null}
-          onSelectCandidate={selectExpected}
-          revealRequest={revealRequest}
-        />
+        {monitor ? (
+          <MonitorShelf shelfId={entry.shelfId} books={books} expected={model.expected} order={order} current={current} onChoose={jumpTo}>
+            {viewer}
+          </MonitorShelf>
+        ) : viewer}
         {selectedCandidate && (
           <MissingSheet
             key={`${sessionId}:${selectedCandidate.candidateId}`}
