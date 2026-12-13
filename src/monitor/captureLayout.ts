@@ -18,6 +18,41 @@ export function outlinePoints({ bbox: { left, top, right, bottom }, polygon }: S
   return points.map(([x, y]) => x + ',' + y).join(' ')
 }
 
+export type PlacedSpine = { source: SpineRegion; bbox: SpineRegion['bbox'] }
+
+/** 원본 좌표는 사진을 자르는 데 쓰고, 실제로 순서가 바뀐 구간에만 새 표시 좌표를 부여한다. */
+export function arrangeSpines(spines: readonly SpineRegion[], order: readonly number[]): PlacedSpine[] | null {
+  const byId = new Map(spines.map(s => [s.observationId, s]))
+  const visible = order.flatMap(id => byId.get(id) ?? [])
+  const ids = new Set(visible.map(s => s.observationId))
+  if (ids.size < 2 || ids.size !== visible.length || byId.size !== spines.length) return null
+
+  const center = (s: SpineRegion) => (s.bbox.left + s.bbox.right) / 2
+  const original = [...spines].sort((a, b) => center(a) - center(b))
+  // 검토 제외 등 목록에 없는 책등은 사진에 남기되 다른 도서의 정보를 연결하지 않는다.
+  let index = 0
+  const placed = original.map(s => ids.has(s.observationId) ? visible[index++] : s)
+  const first = placed.findIndex((s, i) => s !== original[i])
+  if (first === -1) return null
+  const last = placed.findLastIndex((s, i) => s !== original[i])
+  const affected = placed.slice(first, last + 1)
+  let left = Math.min(...affected.map(s => s.bbox.left))
+  const end = Math.max(...affected.map(s => s.bbox.right))
+  const width = (s: SpineRegion) => s.bbox.right - s.bbox.left
+  if (affected.some(s => !(width(s) > 0))) return null
+  // 기울어진 책등의 경계 상자는 서로 겹칠 수 있다. 책마다 두께 비율을 유지하며 구간 폭에 맞춘다.
+  const totalWidth = affected.reduce((sum, s) => sum + width(s), 0)
+  const scale = Math.min(1, (end - left) / totalWidth)
+  const gap = Math.max(0, end - left - totalWidth) / (last - first)
+  return placed.map((source, i) => {
+    if (i < first || i > last) return { source, bbox: source.bbox }
+    const right = left + width(source) * scale
+    const bbox = { ...source.bbox, left, right }
+    left = right + gap
+    return { source, bbox }
+  })
+}
+
 type Label = { left: number; top: number; width: number; height: number }
 
 /** 폭이 좁은 책이 연속되어도 상태 표지가 겹치지 않도록 같은 책등 안에서 아래로 내린다. */

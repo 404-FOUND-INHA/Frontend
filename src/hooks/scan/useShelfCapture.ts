@@ -4,9 +4,9 @@ import { getShelfCapture } from '@/api/shelfCapture'
 import { useAuthSessionKey } from './authSession'
 import { isRequestableId } from './queryKeys'
 
-export function useShelfCapture(sessionId: number, shelfId: number, front: boolean) {
+export function useShelfCapture(sessionId: number, shelfId: number, hasObservations: boolean) {
   const auth = useAuthSessionKey()
-  const enabled = front && isRequestableId(sessionId) && isRequestableId(shelfId)
+  const enabled = hasObservations && isRequestableId(sessionId) && isRequestableId(shelfId)
   const query = useQuery({
     queryKey: ['scan', 'shelfCapture', auth, sessionId, shelfId],
     queryFn: ({ signal }) => getShelfCapture(sessionId, shelfId, signal),

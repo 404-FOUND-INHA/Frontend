@@ -1,13 +1,14 @@
 @media (min-width: 768px) {
   /* One continuous banner, with two independent reading columns below. */
-  .pg:has(.home-hero) .pg-header, .home:has(.home-hero) .home-head {
+  .pg:has(.home-head) .pg-header, .home:has(.home-hero) .home-head {
     position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); padding: 0;
   }
   .home {
     display: grid; grid-template-columns: minmax(0, 1.48fr) minmax(340px, 1fr);
     gap: clamp(26px, 4vh, 48px) var(--gutter); padding: 0;
   }
-  .home-hero {
+  /* 완료 회차만 남아 진행 현황이 없을 때는 제목이 상단 한 행을 차지한다. */
+  .home-hero, .home:not(:has(.home-hero)) > .home-head {
     grid-column: 1/-1; margin-inline: calc(-1 * var(--edge)); padding: var(--pad) var(--edge);
     display: grid; grid-template-columns: max-content max-content; gap: 5px clamp(34px,5vw,98px);
     align-content: center; align-items: center; min-height: clamp(192px,25vh,315px);
@@ -16,7 +17,7 @@
       var(--library) right 54% / 70% auto no-repeat;
   }
   .home-hero > :not(.home-stats) { grid-column: 1; }
-  .home .home-hero .home-card-title, .home .home-hero-name {
+  .home .home-head .home-title, .home .home-hero .home-card-title, .home .home-hero-name {
     font-size: clamp(24px, 1.96vw, 36px); font-weight: 700; color: white; letter-spacing: -.04em; margin: 0;
   }
   .home .home-hero-sub, .home-hero .home-hero-note { font-size: 15px; margin: 0; color: #d2e7ff; }
@@ -203,7 +204,7 @@
   .book-dashboard { --data-size: 14px; }
 }
 @media (min-width: 768px) and (max-height: 820px) {
-  .home-hero { min-height: 166px; padding-block: 17px; }
+  .home-hero, .home:not(:has(.home-hero)) > .home-head { min-height: 166px; padding-block: 17px; }
   .home-trend button { min-height: 46px; }
   .home-trends { margin-top: 9px; }
   .home-disposed-item { padding-block: 7px; }
