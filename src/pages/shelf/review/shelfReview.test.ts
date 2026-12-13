@@ -41,7 +41,7 @@ import {
   type ReviewAccessInput,
 } from './reviewView'
 import type { ReviewAccessState } from './useReviewAccess'
-import { allDisposalDecisionsQueryOptions } from '@/hooks/disposal/useDisposalDecisions'
+import { shelfStatusQueryOptions } from '@/hooks/disposal/useDisposalDecisions'
 import { resetDisposalDecisionStore } from '@/mocks/disposal/decisionStore'
 
 // 서가 상세의 사서 검토 화면(Mock). 정적 마크업으로 렌더링한다. 창의 단계 이동과 저장 흐름은 브라우저에서 확인한다.
@@ -88,9 +88,7 @@ async function load(sessionId: number, code: string) {
   if (session.status === 'COMPLETED') {
     await client.fetchQuery(allMissingCandidatesQueryOptions(sessionId))
     await client.fetchQuery(disposalCandidatesByShelfQueryOptions(sessionId))
-    await client.fetchQuery(
-      allDisposalDecisionsQueryOptions(undefined, getScanStore().getSession(sessionId).zone ?? undefined),
-    )
+    await client.fetchQuery(shelfStatusQueryOptions(sessionId))
     await client.fetchInfiniteQuery(disposalCandidatesInfiniteQueryOptions(sessionId))
   }
   return { shelf, session }

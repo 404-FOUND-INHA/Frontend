@@ -15,12 +15,11 @@ import { shelvesQueryOptions } from '@/hooks/scan/useShelves'
 import { createSeedData } from '@/mocks/scan/seed'
 import { getScanStore, resetScanStore } from '@/mocks/scan/store'
 import { queryClient as appQueryClient } from '@/lib/queryClient'
-import { observationShelfIds, toSource } from '../shelfMapModel'
 import { fakeAdapter, ok, type RecordedRequest } from '@/test/fakeAdapter'
 import { shelfObservationQueries, useShelfObservationSources } from '../useShelfObservationSources'
 import { useShelfRoundData, type MapBasis } from '../useShelfRoundData'
 import { useShelfDetail } from './useShelfDetail'
-import { allDisposalDecisionsQueryOptions } from '@/hooks/disposal/useDisposalDecisions'
+import { shelfStatusQueryOptions } from '@/hooks/disposal/useDisposalDecisions'
 import { resetDisposalDecisionStore } from '@/mocks/disposal/decisionStore'
 
 // 필요한 조회를 캐시에 먼저 만들고 Hook을 정적 렌더링해 결과를 확인한다.
@@ -52,9 +51,7 @@ async function loadRound(zone: string, sessionId: number) {
   if (getScanStore().getSession(sessionId).status !== 'COMPLETED') return
   await client.fetchQuery(allMissingCandidatesQueryOptions(sessionId))
   await client.fetchQuery(disposalCandidatesByShelfQueryOptions(sessionId))
-  await client.fetchQuery(
-    allDisposalDecisionsQueryOptions(undefined, getScanStore().getSession(sessionId).zone ?? undefined),
-  )
+  await client.fetchQuery(shelfStatusQueryOptions(sessionId))
   await client.fetchInfiniteQuery(disposalCandidatesInfiniteQueryOptions(sessionId))
 }
 
@@ -185,37 +182,21 @@ describe('useShelfDetail', () => {
 })
 
 describe('배치도와 상세의 관측 조회와 정상 건수', () => {
-  const read = <T,>(data: T) => toSource({ data, isError: false, error: null })
-  const neededShelves = (sessionId: number) => {
-    const store = getScanStore()
-    return observationShelfIds({
-      analysis: read(store.getAnalysis(sessionId)),
-      reviews: read(store.getReviews(sessionId, { size: 100 }).items.content),
-      finalized: true,
-      disposal: read(store.getDisposalCandidatesByShelf(sessionId)),
-    })
-  }
   const settled = () => vi.waitFor(() => expect(client.isFetching()).toBe(0), { timeout: 5000 })
 
-  it('배치도가 필요한 서가를 한 번씩 조회하면, 상세로 이동하고 돌아와도 다시 요청하지 않는다', async () => {
+  it('배치도에서 상세로 이동해야 해당 서가의 관측만 받고 다시 방문하면 캐시를 쓴다', async () => {
     client = new QueryClient({ defaultOptions: appQueryClient.getDefaultOptions() })
-    await loadRound(shelfOf('A-01').zone!, 5)
-    const needed = neededShelves(5)
+    const shelf = shelfOf('A-01')
     const reads = vi.spyOn(getScanStore(), 'getShelfObservations')
-    const options = () => needed.map((shelfId) => shelfObservationsQueryOptions(5, shelfId))
-    const visit = async (queries: ReturnType<typeof options>) => {
-      const observer = new QueriesObserver(client, queries)
-      const unsubscribe = observer.subscribe(() => {})
-      await settled()
-      unsubscribe()
-    }
-
-    await visit(options()) // 배치도
-    await visit([options()[0]]) // 서가 상세
-    await visit(options()) // 배치도로 돌아옴
-
-    expect(needed.length).toBeGreaterThan(1)
-    expect(reads.mock.calls).toEqual(needed.map((shelfId) => [5, shelfId]))
+    await loadRound(shelf.zone!, 5)
+    expect(reads).not.toHaveBeenCalled()
+    const observer = new QueryObserver(client, shelfObservationsQueryOptions(5, shelf.id))
+    const unsubscribe = observer.subscribe(() => {})
+    await settled()
+    unsubscribe()
+    await loadRound(shelf.zone!, 5)
+    await client.fetchQuery(shelfObservationsQueryOptions(5, shelf.id))
+    expect(reads.mock.calls).toEqual([[5, shelf.id]])
   })
 
   it.each([5, 6, 7])('회차 %i의 상세 정상 건수는 폐기 표시 없는 정상 도서의 수다', async (sessionId) => {
@@ -327,12 +308,12 @@ describe('정상 도서 집계 다시 시도의 요청(http)', () => {
     const store = getScanStore()
     const query = params as Record<string, never>
     if (url === '/api/shelves') return ok(store.getShelves(query))
-    if (url === '/api/disposal-decisions') return ok({ content: [], page: 0, size: 100, totalElements: 0, totalPages: 0 })
     const [, id, rest] = /^\/api\/scan-sessions\/(\d+)\/(.+)$/.exec(url) ?? []
     const sessionId = Number(id)
     const shelfId = /^shelves\/(\d+)\/observations$/.exec(rest ?? '')?.[1]
     if (method !== 'GET' || !rest) return new Error(`예상하지 않은 요청 ${method} ${url}`)
     if (shelfId) return ok(store.getShelfObservations(sessionId, Number(shelfId)))
+    if (rest === 'shelf-status') return ok({ sessionId, decisions: [], shelves: {} })
     if (rest === 'analysis') return ok(store.getAnalysis(sessionId))
     if (rest === 'reviews') return ok(store.getReviews(sessionId, query))
     if (rest === 'missing-candidates') return ok(store.getMissingCandidates(sessionId, query))
@@ -377,6 +358,13 @@ describe('정상 도서 집계 다시 시도의 요청(http)', () => {
     return { shelf, restored: restored.model.entry, failures: restored.failures }
   }
 
+  it('완료 회차의 서가 요약을 한 번만 요청하며 자료실 전체 조치·서가별 상세는 받지 않는다', async () => {
+    await loadRound(shelfOf('A-01').zone!, 5)
+    expect(sent().filter((r) => /shelf-status|disposal-decisions|observations/.test(r))).toEqual([
+      'GET /api/scan-sessions/5/shelf-status',
+    ])
+  })
+
   it('검토 중 회차는 분석·검토·조치·관측만 다시 조회하고 폐기 검토는 요청하지 않는다', async () => {
     const { shelf, restored, failures } = await retryBrokenDetail(2, 'B-01')
 
@@ -399,6 +387,7 @@ describe('정상 도서 집계 다시 시도의 요청(http)', () => {
       'GET /api/scan-sessions/5/disposal-candidates/by-shelf',
       'GET /api/scan-sessions/5/misplacement-decisions',
       'GET /api/scan-sessions/5/reviews',
+      'GET /api/scan-sessions/5/shelf-status',
       `GET /api/scan-sessions/5/shelves/${shelf.id}/observations`,
     ])
     expect(typeof restored.normal).toBe('number')

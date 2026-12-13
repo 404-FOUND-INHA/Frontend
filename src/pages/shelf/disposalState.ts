@@ -1,4 +1,4 @@
-import type { DisposalDecisionResponse } from '@/types/disposal/decision'
+import type { ShelfDecision } from '@/types/scan/shelfStatus'
 import type { Source } from './shelfMapModel'
 
 // 폐기 검토 후보의 지금 관리 상태(순수 함수). 평가 결과(후보 목록)는 바꾸지 않고 사서의 조치를 겹쳐 본다.
@@ -12,7 +12,7 @@ export type DisposalState = 'pending' | 'selected' | 'kept' | 'unknown'
 /** 회차의 도서별 결정. 'unknown'이면 조회하지 못했다. */
 export type DisposalDecisions = ReadonlyMap<number, 'DISPOSE' | 'KEEP'> | 'unknown'
 
-export function disposalDecisionsOf(source: Source<readonly DisposalDecisionResponse[]> | undefined): DisposalDecisions {
+export function disposalDecisionsOf(source: Source<readonly ShelfDecision[]> | undefined): DisposalDecisions {
   if (!source || source.status === 'notProduced') return new Map()
   if (source.status !== 'ready') return 'unknown'
   return new Map(

@@ -63,15 +63,19 @@ describe('폐기 결정 저장', () => {
 
   it('화면의 조치가 지금과 같으면 한 번 저장한다', async () => {
     signIn(client)
-    reply = ({ method }) => (method === 'GET' ? pageOf([decision()]) : ok(decision({ decision: 'DISPOSE' })))
+    reply = ({ method }) => (method === 'GET' ? ok({ decision: decision() }) : ok(decision({ decision: 'DISPOSE' })))
     await expect(submit(decision())).resolves.toBe('ok')
+    expect(requests.map((r) => [r.method, r.url])).toEqual([
+      ['GET', '/api/evaluations/7/disposal-decision'],
+      ['PUT', '/api/evaluations/7/disposal-decision'],
+    ])
     expect(puts()).toHaveLength(1)
     expect(puts()[0].data).toEqual({ decision: 'DISPOSE', memo: null })
   })
 
   it('그사이 다른 조치가 저장됐으면 덮어쓰지 않는다', async () => {
     signIn(client)
-    reply = () => pageOf([decision({ memo: '다른 사서' })])
+    reply = () => ok({ decision: decision({ memo: '다른 사서' }) })
     await expect(submit(null)).resolves.toMatchObject({ code: DISPOSAL_STALE_CODE })
     expect(puts()).toEqual([])
   })

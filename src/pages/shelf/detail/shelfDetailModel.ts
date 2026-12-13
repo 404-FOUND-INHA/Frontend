@@ -1,7 +1,7 @@
 import type { MatchedBook, ObservationItem, ShelfObservationsResponse } from '@/types/scan/analysis'
 import type { ShelfCandidateBook, ShelfCandidatesResponse } from '@/types/scan/evaluation'
 import type { MissingCandidateResponse } from '@/types/scan/missingCandidate'
-import type { DisposalDecisionResponse } from '@/types/disposal/decision'
+import type { ShelfDecision } from '@/types/scan/shelfStatus'
 import type { MisplacementDecision } from '@/types/scan/misplacement'
 import type { BookBrief, ReviewItem, ReviewResult } from '@/types/scan/review'
 import { findRelocation, relocationsOf } from '../actions/misplaced/misplacedRecords'
@@ -162,7 +162,7 @@ export interface ShelfDetailSources {
   /** 회차의 오배치 조치 기록. 없으면 조치 기록이 없는 것이다. */
   decisions?: Source<readonly MisplacementDecision[]>
   /** 회차의 폐기 조치. 없으면 조치가 없는 것이다. */
-  disposalDecisions?: Source<readonly DisposalDecisionResponse[]>
+  disposalDecisions?: Source<readonly ShelfDecision[]>
 }
 
 /** map은 서가 목록을 받기 전에는 null이고, 그때의 상태가 shelvesStatus다. */

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { allDisposalDecisionsQueryOptions } from '@/hooks/disposal/useDisposalDecisions'
+import { shelfStatusQueryOptions } from '@/hooks/disposal/useDisposalDecisions'
 import { isRequestableId } from '@/hooks/scan/queryKeys'
 import { useAllMissingCandidates } from '@/hooks/scan/useAllMissingCandidates'
 import { useAllScanReviews } from '@/hooks/scan/useAllScanReviews'
@@ -68,11 +68,7 @@ export function useShelfRoundData(zone: string, basis: MapBasis, problems: reado
   const missingQuery = useAllMissingCandidates(completedId)
   const disposalQuery = useDisposalCandidatesByShelf(completedId)
   const evaluationQuery = useDisposalCandidates(completedId)
-  // 조치 목록에는 회차 조건이 없어 자료실의 조치를 모두 받아 이 회차의 것만 쓴다.
-  const disposalDecisionsQuery = useQuery({
-    ...allDisposalDecisionsQueryOptions(undefined, zone),
-    enabled: !Number.isNaN(completedId),
-  })
+  const statusQuery = useQuery(shelfStatusQueryOptions(completedId))
 
   // 조회하지 않는 분류: 이력이 없거나 확정 전이면 산출 대상이 아니고, 기준 회차를 모르면 로딩·오류다.
   const idle: Source<never> =
@@ -96,11 +92,9 @@ export function useShelfRoundData(zone: string, basis: MapBasis, problems: reado
   const nextPageOnly = evaluationQuery.isFetchNextPageError && evaluationRead.status === 'ready'
   const evaluation = nextPageOnly ? { ...evaluationRead, stale: false } : evaluationRead
   const shelves = toSource(shelvesQuery)
-  const disposalDecisions = candidateSource({
-    data: disposalDecisionsQuery.data?.items.filter((d) => d.sessionId === completedId),
-    isError: disposalDecisionsQuery.isError,
-    error: disposalDecisionsQuery.error,
-  })
+  const statusError = { isError: statusQuery.isError, error: statusQuery.error }
+  const disposalDecisions = candidateSource({ ...statusError, data: statusQuery.data?.decisions })
+  const observationSummary = candidateSource({ ...statusError, data: statusQuery.data?.shelves })
 
   const tracked: [label: string, query: TrackedQuery, failed: boolean][] = [
     ['서가 목록', shelvesQuery, shelvesQuery.isError],
@@ -110,7 +104,7 @@ export function useShelfRoundData(zone: string, basis: MapBasis, problems: reado
     ['소재불명 후보', missingQuery, !Number.isNaN(completedId) && missingQuery.isError],
     ['폐기 검토 후보', disposalQuery, !Number.isNaN(completedId) && disposalQuery.isError],
     ['가치평가 현황', evaluationQuery, !Number.isNaN(completedId) && evaluationQuery.isError && !nextPageOnly],
-    ['폐기 조치 결과', disposalDecisionsQuery, !Number.isNaN(completedId) && disposalDecisionsQuery.isError],
+    ['서가 상태', statusQuery, !Number.isNaN(completedId) && statusQuery.isError],
   ]
   const failures: RoundFailure[] = [
     ...problems.map((problem) => ({ ...problem, busy: false })),
@@ -134,6 +128,7 @@ export function useShelfRoundData(zone: string, basis: MapBasis, problems: reado
       [decisionsQuery, sessionId],
       [disposalQuery, completedId],
       [evaluationQuery, completedId],
+      [statusQuery, completedId],
     ]
     for (const [query, id] of sources) if (isRequestableId(id)) void query.refetch({ cancelRefetch: false })
   }
@@ -149,6 +144,7 @@ export function useShelfRoundData(zone: string, basis: MapBasis, problems: reado
     evaluation,
     decisions,
     disposalDecisions,
+    observationSummary,
     failures,
     retryFailed,
     refetchNormalSources,

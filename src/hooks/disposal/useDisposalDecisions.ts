@@ -1,5 +1,6 @@
 import { queryOptions, useQuery } from '@tanstack/react-query'
-import { getDisposalDecisions } from '@/api/disposalDecisions'
+import { getDisposalDecisions, getShelfStatus } from '@/api/disposalDecisions'
+import { isRequestableId } from '@/hooks/scan/queryKeys'
 import { uniqueBy } from '@/hooks/scan/uniqueBy'
 import { MAX_PAGE_SIZE, fetchAllPages } from '@/hooks/scan/fetchAllPages'
 import type { DisposalDecision, DisposalDecisionListParams } from '@/types/disposal/decision'
@@ -12,6 +13,7 @@ export function normalizeDecisionParams({ decision, zone, page = 0, size = 20 }:
 export const disposalKeys = {
   /** 모든 조건의 조치 조회 (무효화용). 조치를 저장하는 기능이 생기면 이 접두사를 무효화한다. */
   allDecisions: () => ['disposal', 'decisions'] as const,
+  shelfStatus: (sessionId: number) => ['disposal', 'decisions', 'shelfStatus', sessionId] as const,
   /** 종합 평가 하나의 현재 조치. 조치 목록의 접두사 아래에 두어 조치 목록과 함께 무효화된다. */
   decisionOf: (evaluationId: number) => ['disposal', 'decisions', 'of', evaluationId] as const,
   /** 모든 회차의 도서 평가 상세를 가리키는 접두사 (무효화용) */
@@ -38,6 +40,13 @@ export const disposalDecisionsQueryOptions = (params?: DisposalDecisionListParam
 export function useDisposalDecisions(params?: DisposalDecisionListParams, options: { staleTime?: number } = {}) {
   return useQuery({ ...disposalDecisionsQueryOptions(params), ...options })
 }
+
+export const shelfStatusQueryOptions = (sessionId: number) =>
+  queryOptions({
+    queryKey: disposalKeys.shelfStatus(sessionId),
+    queryFn: ({ signal }) => getShelfStatus(sessionId, signal),
+    enabled: isRequestableId(sessionId),
+  })
 
 export const allDisposalDecisionsQueryOptions = (decision?: DisposalDecision, zone?: string) =>
   queryOptions({
