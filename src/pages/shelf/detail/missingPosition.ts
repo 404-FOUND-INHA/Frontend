@@ -1,13 +1,14 @@
 import type { MissingCandidateResponse } from '@/types/scan/missingCandidate'
 import type { BookBrief } from '@/types/scan/review'
 import { CLOSED_STATUSES } from '../shelfMapModel'
+import { normalizeShelfCallNumber } from './shelfBookOrder'
 
 // 소재불명 후보의 예상 위치(순수 함수). 후보에는 서가 안의 위치가 없어, 이 서가에서 정상으로 확인한 도서의
 // 청구기호와 비교해 정상 배치 순서상 어디(두 도서 사이, 첫 도서 앞, 마지막 도서 뒤)에 있어야 하는지만 추정한다.
 // 관측한 위치나 빈 자리가 아니다.
 //
-// 청구기호의 정렬 규칙은 API 계약에 없다. 분류기호(소수) → 저자기호(성 → 숫자를 소수처럼 → 서명기호) → 권차 → 복본
-// 순서라고 가정하며, 이 형식으로 읽을 수 없는 청구기호(별치기호 등)는 추정에 쓰지 않는다.
+// 일반 청구기호는 분류기호 → 저자기호 → 권차 → 복본 순으로 비교한다.
+// 일련번호형은 정상 도서 전체가 같은 접두어와 자릿수를 써서 서버의 문자열 순서와 일치할 때만 비교한다.
 
 interface CallNumber {
   classNo: string
@@ -23,7 +24,7 @@ const CALL_NUMBER =
   /^(\d{3})(?:\.(\d+))?\s+([가-힣])(\d+)([ㄱ-ㅎ가-힣]*)(?:\s+v\.\s*(\d+))?(?:\s+c\.\s*(\d+))?$/
 
 export function parseCallNumber(text: string): CallNumber | null {
-  const match = CALL_NUMBER.exec(text.trim())
+  const match = CALL_NUMBER.exec(normalizeShelfCallNumber(text))
   if (!match) return null
   const [, classNo, classDecimal = '', surname, authorNo, workMark, volume, copy] = match
   return {
@@ -76,20 +77,44 @@ export function estimateExpectedPositions(
   candidates: readonly MissingCandidateResponse[],
   references: readonly ReferenceBook[],
 ): ExpectedPosition[] {
+  if (!candidates.length || !references.length) return []
+
+  // 예: TMP E01-009. 다른 서가의 번호나 자릿수가 다른 번호를 양끝에 잘못 배치하지 않는다.
+  const serial = /^(.+-)(\d+)$/.exec(normalizeShelfCallNumber(references[0].book.callNumber))
+  if (serial) {
+    const [, prefix, digits] = serial
+    const readSerial = (text: string) => {
+      const value = normalizeShelfCallNumber(text)
+      const number = value.slice(prefix.length)
+      return value.startsWith(prefix) && number.length === digits.length && /^\d+$/.test(number) ? number : null
+    }
+    if (references.every(({ book }) => readSerial(book.callNumber) !== null)) {
+      return estimateBy(candidates, references, readSerial, byText)
+    }
+  }
+  return estimateBy(candidates, references, parseCallNumber, compareCallNumbers)
+}
+
+function estimateBy<Key>(
+  candidates: readonly MissingCandidateResponse[],
+  references: readonly ReferenceBook[],
+  parse: (text: string) => Key | null,
+  compare: (a: Key, b: Key) => number,
+): ExpectedPosition[] {
   const parsed = references.flatMap((reference) => {
-    const callNumber = parseCallNumber(reference.book.callNumber)
-    return callNumber ? [{ reference, callNumber }] : []
+    const callNumber = parse(reference.book.callNumber)
+    return callNumber !== null ? [{ reference, callNumber }] : []
   })
   /** 기준 도서가 관측 순서대로 청구기호 순서인가. 같은 청구기호가 이어지는 것은 괜찮다. */
   const sorted = parsed.every(
-    ({ callNumber }, index) => index === 0 || compareCallNumbers(parsed[index - 1].callNumber, callNumber) <= 0,
+    ({ callNumber }, index) => index === 0 || compare(parsed[index - 1].callNumber, callNumber) <= 0,
   )
 
   return candidates
     .flatMap((candidate) => {
-      const target = CLOSED_STATUSES.has(candidate.status) ? null : parseCallNumber(candidate.book.callNumber)
-      if (!target || parsed.length === 0) return []
-      const order = parsed.map(({ callNumber }) => Math.sign(compareCallNumbers(callNumber, target)))
+      const target = CLOSED_STATUSES.has(candidate.status) ? null : parse(candidate.book.callNumber)
+      if (target === null || parsed.length === 0) return []
+      const order = parsed.map(({ callNumber }) => Math.sign(compare(callNumber, target)))
       const split = order.filter((sign) => sign < 0).length
       if (!order.every((sign, index) => sign === (index < split ? -1 : 1))) return []
       if (!sorted && (split === 0 || split === order.length)) return []
@@ -100,6 +125,6 @@ export function estimateExpectedPositions(
       }
       return [{ target, position }]
     })
-    .sort((a, b) => compareCallNumbers(a.target, b.target) || a.position.candidate.candidateId - b.position.candidate.candidateId)
+    .sort((a, b) => compare(a.target, b.target) || a.position.candidate.candidateId - b.position.candidate.candidateId)
     .map(({ position }) => position)
 }

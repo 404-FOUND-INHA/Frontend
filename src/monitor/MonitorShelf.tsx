@@ -72,7 +72,7 @@ export default function MonitorShelf({ sessionId, shelfId, books, expected, orde
     displayed.splice(position - 1, 0, book)
   }
   const activeIndex = moving ? position - 1 : selected
-  // 2D·3D의 확정 순서를 그대로 따른다. 예상 위치와 다른 서가로 이동한 기록은 사진에 합성하지 않는다.
+  // 이동 조치를 먼저 반영하고 사진에서 소재불명 예상 위치를 위한 간격을 확보한다.
   const relocated = books.some(book => book.resolution?.moved?.expectedShelf?.shelfId === shelfId)
   const photoOrder = displayed.flatMap(({ target }) => target.kind === 'book' ? [target.id] : [])
   const hasPhoto = capture?.spines.some(region => observed.has(region.observationId))
@@ -80,7 +80,7 @@ export default function MonitorShelf({ sessionId, shelfId, books, expected, orde
   const arrangement = capture && canArrange ? arrangeSpines(capture.spines, photoOrder) : null
   const photo = hasPhoto && (!moving || arrangement) ? capture : null
   const showStrip = !photo && (!front || !loading)
-  const orderKey = sessionId + '/' + shelfId + '/' + photoOrder.join(',')
+  const orderKey = sessionId + '/' + shelfId + '/' + photoOrder.join(',') + '/' + expected.map(p => p.candidate.candidateId).join(',')
   const original = front && !moving && originalFor === orderKey
 
   useEffect(() => {
@@ -117,7 +117,7 @@ export default function MonitorShelf({ sessionId, shelfId, books, expected, orde
           <>
             <div className="shelf-view" inert={!front}>
               {photo && <ShelfPhoto key={photo.url} capture={photo} full={fullPhoto} observed={observed} current={current}
-                arrangement={original ? null : arrangement} preview={moving}
+                order={original ? [] : order} estimates={estimates} arrangement={original ? null : arrangement} preview={moving}
                 onChoose={onChoose} onClear={onClear} />}
               {front && !photo && loading && <div className="capture-loading" role="status">촬영 사진 불러오는 중…</div>}
               {showStrip && <motion.div layoutScroll className="book-strip" ref={strip} role="group"
@@ -159,9 +159,11 @@ export default function MonitorShelf({ sessionId, shelfId, books, expected, orde
         )}
         {front && (
           <div className="shelf-move">
-            {arrangement && !moving && (
+            {photo && (arrangement || expected.length > 0) && !moving && (
               <div className="capture-order" role="group" aria-label="사진 배치 비교">
-                <button type="button" aria-pressed={!original} onClick={() => setOriginalFor(null)}>조치 후 배치</button>
+                <button type="button" aria-pressed={!original} onClick={() => setOriginalFor(null)}>
+                  {arrangement ? '조치 후 배치' : '예상 위치'}
+                </button>
                 <button type="button" aria-pressed={original} onClick={() => setOriginalFor(orderKey)}>촬영 원본</button>
               </div>
             )}

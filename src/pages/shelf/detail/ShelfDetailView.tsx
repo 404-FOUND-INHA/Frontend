@@ -88,9 +88,7 @@ function notesOf({ books, entry, observationStatus, disposal, expected }: ShelfM
     notes.push('소재불명·폐기 검토 후보는 확정 후 산출됩니다.')
   }
   if (basis.status === 'ready' && basis.session.status === 'REVIEW') notes.push(PENDING_LOCATION_TEXT)
-  if (expected.length > 0) notes.push(monitor
-    ? '소재불명 도서의 예상 위치는 2D · 3D 보기에서 빨간 점선으로 표시됩니다.'
-    : '빨간 점선은 소재불명 도서의 예상 배치 위치입니다.')
+  if (expected.length > 0) notes.push('빨간 점선은 소재불명 도서의 예상 배치 위치입니다.')
   if (entry.inspection === 'observed') {
     if (books === null) {
       notes.push(observationStatus === 'loading' ? '도서를 불러오는 중…' : '도서 목록을 확인할 수 없습니다.')
