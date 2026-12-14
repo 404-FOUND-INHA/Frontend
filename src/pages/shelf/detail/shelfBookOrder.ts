@@ -1,8 +1,10 @@
 import type { ShelfBook } from './shelfDetailModel'
 
+export const normalizeShelfCallNumber = (text: string) => text.normalize('NFC').replace(/\s+/gu, ' ').trim()
+
 // 점검 서버의 ShelfOrderKey와 같은 순서. 예전 도서에는 복본기호가 청구기호 끝에 들어 있다.
 function shelfKey(book: ShelfBook) {
-  const raw = book.book?.callNumber?.normalize('NFC').replace(/\s+/gu, ' ').trim()
+  const raw = book.book?.callNumber && normalizeShelfCallNumber(book.book.callNumber)
   if (!raw) return null
   const suffix = /\s+c\s*\.\s*([0-9]+)$/i.exec(raw)
   const call = suffix ? raw.slice(0, suffix.index) : raw

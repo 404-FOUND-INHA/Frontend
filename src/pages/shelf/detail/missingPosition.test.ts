@@ -65,6 +65,31 @@ describe('청구기호 비교', () => {
 describe('예상 위치', () => {
   const ordered = references('110.01 가1', '110.02 가2', '110.03 가3', '110.04 가4')
 
+  it('E-01의 009번이 빠지면 008번과 010번 사이에만 자리를 둔다', () => {
+    const refs = references(...['001', '002', '003', '004', '005', '006', '007', '008', '010'].map(n => 'TMP E01-' + n))
+    expect(between([candidate(1, 'TMP E01-009')], refs)).toEqual([[1, 8, 9]])
+  })
+
+  it('같은 계열의 연속 누락과 양끝을 구별하고, 찾은 도서는 제외한다', () => {
+    const candidates = [
+      candidate(1, '열람  A-003'), candidate(2, '열람 A-004', 'FOUND'),
+      candidate(3, '열람 A-002'), candidate(4, '열람 A-000'), candidate(5, '열람 A-006'),
+    ]
+    expect(between(candidates, references('열람 A-001', '열람 A-005'))).toEqual([
+      [4, null, 1], [3, 1, 2], [1, 1, 2], [5, 2, null],
+    ])
+  })
+
+  it.each([
+    ['다른 접두어', 'TMP E02-009', 'TMP E01-008', 'TMP E01-010'],
+    ['자릿수 불일치', 'TMP E01-9', 'TMP E01-008', 'TMP E01-010'],
+    ['다른 계열이 섞인 서가', 'TMP E01-009', 'TMP E01-008', 'TMP E02-010'],
+    ['같은 번호', 'TMP E01-008', 'TMP E01-008', 'TMP E01-010'],
+    ['뒤집힌 순서', 'TMP E01-009', 'TMP E01-010', 'TMP E01-008'],
+  ])('일련번호로 위치를 확정하기 어려운 경우에는 추정하지 않는다 (%s)', (_, target, left, right) => {
+    expect(between([candidate(1, target)], references(left, right))).toEqual([])
+  })
+
   it('자리가 하나로 정해지면 앞뒤의 기준 도서를 알려 준다', () => {
     expect(between([candidate(1, '110.025 가9')], ordered)).toEqual([[1, 2, 3]])
   })
