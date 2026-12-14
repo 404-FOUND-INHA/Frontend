@@ -1,5 +1,5 @@
 import { ArrowRight, ArrowUpRight } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import Page from '@/components/common/Page'
 import {
@@ -12,6 +12,7 @@ import {
 } from '@/hooks/home/homeQueries'
 import { latestFinalizedSession } from '@/hooks/scan/useLatestCompletedSession'
 import { useScanPermission } from '@/hooks/scan/useScanPermission'
+import { useLibraryPhotos } from '@/hooks/useLibraryPhotos'
 import { useViewPreference } from '@/hooks/useViewPreference'
 import { SESSION_STATUS_LABEL, STATUS_QUERY_PARAM } from '@/pages/scan/scanListView'
 import { scanPaths } from '@/pages/scan/scanPaths'
@@ -28,6 +29,30 @@ import {
 } from './homeView'
 import './home.css'
 
+/** 점검 데이터를 기다리는 동안 배너도 준비한다. 실패하면 미리보기를 유지한다. */
+function useHomeBanner() {
+  const { photos, first } = useLibraryPhotos()
+  const { src, preview } = photos[first]
+  const [ready, setReady] = useState<string>()
+
+  useEffect(() => {
+    let active = true
+    const image = new Image()
+    image.fetchPriority = 'high'
+    image.src = src
+    void image.decode().then(() => {
+      if (active) setReady(src)
+    }, () => { /* 미리보기 유지 */ })
+    return () => { active = false }
+  }, [src])
+
+  return {
+    '--home-preview': `url("${preview}")`,
+    '--home-library': ready ? `url("${ready}")` : 'none',
+    '--home-preview-opacity': ready ? 0 : 1,
+  } as CSSProperties
+}
+
 function HomeFrame({ children }: { children: ReactNode }) {
   return (
     <Page
@@ -41,6 +66,7 @@ function HomeFrame({ children }: { children: ReactNode }) {
 
 /** 진행 현황과 폐기 확정은 전체 기준이고, 점검 추이만 선택한 자료실 기준이다. */
 export default function HomePage() {
+  const banner = useHomeBanner()
   const [trendZone, setTrendZone] = useViewPreference('home-trend-zone')
   const rooms = useHomeRooms()
   const completed = useCompletedSessions()
@@ -95,7 +121,7 @@ export default function HomePage() {
 
   return (
     <HomeFrame>
-      <div className="home">
+      <div className="home" style={banner}>
         <header className="home-head">
           <h2 className="home-title">장서점검 한눈에 보기</h2>
         </header>

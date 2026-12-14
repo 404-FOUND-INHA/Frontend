@@ -1,0 +1,97 @@
+.au.au-login {
+  padding: 0;
+  justify-content: flex-start;
+}
+.login-seasons {
+  position: relative;
+  order: -1;
+  flex: none;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  isolation: isolate;
+  overflow: hidden;
+  background: #deebf6;
+}
+.login-seasons img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 46% 64%;
+  opacity: 0;
+}
+/* 처음에는 인라인 미리보기를, 전환 중에는 직전 사진을 남겨 둔다. */
+.login-seasons .login-season-preview { opacity: 1; }
+.login-seasons img[data-previous=true] { opacity: 1; }
+.login-seasons img[data-active=true] { z-index: 1; opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .login-seasons img[data-active=true] { animation: login-season-fade .4s ease; }
+  .login-seasons:has([data-previous=true]) img[data-active=true] {
+    animation-duration: 1.5s;
+    animation-timing-function: ease-in-out;
+  }
+  @keyframes login-season-fade { from { opacity: 0; } to { opacity: 1; } }
+}
+.login-season-controls {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  padding: 22px 0 0;
+  background: linear-gradient(transparent, rgb(7 26 42 / 47%));
+}
+.login-season-controls button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: white;
+  cursor: pointer;
+}
+.login-season-controls button[aria-pressed]::before {
+  content: '';
+  width: 32px;
+  height: 3px;
+  background: currentColor;
+  opacity: .45;
+}
+.login-season-controls button:is([aria-pressed=true], :hover)::before { opacity: 1; }
+.login-season-controls button:focus-visible { outline: 2px solid white; outline-offset: -2px; }
+.au.au-login .au-brand { padding: 30px 0 26px; }
+.au.au-login .au-bottom { padding-block: 20px; }
+
+/* 건물은 정사각형 사진의 가로 중앙 63%에 있다. 좌우 여백과 입력 폼 너비를
+   함께 확보할 수 있을 때만 사진을 왼쪽에 둔다. */
+@media (width >= 768px) and (aspect-ratio >= 7/6) and (min-width: calc(70vh + 360px)) {
+  .au.au-login {
+    --photo-width: min(60vw, 100vw - 360px, 155vh);
+    --form-gap: clamp(28px, 4vw, 76px);
+    padding: 80px var(--form-gap) 36px calc(var(--photo-width) + var(--form-gap));
+    justify-content: center;
+  }
+  .login-seasons {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: var(--photo-width);
+    aspect-ratio: auto;
+  }
+  .login-seasons img {
+    left: -5%;
+    width: 110%;
+    object-position: 46% 56%;
+  }
+  .login-season-controls { padding: 48px 0 20px; }
+  .au.au-login .au-brand { padding: 0 0 42px; }
+  .au.au-login .au-bottom { padding-block: 24px; }
+
+  @media (height <= 744px) {
+    .au.au-login { padding-block: 64px 18px; }
+    .au.au-login .au-brand { gap: 12px; padding-bottom: 28px; }
+    .au.au-login .au-bottom { margin-top: 20px; padding-block: 16px; }
+  }
+}

@@ -5,6 +5,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { login } from '@/api/auth'
 import { saveTokens } from '@/auth/tokenStore'
 import { loginErrorText } from './authErrors'
+import LoginSeasons from './LoginSeasons'
 import logo from '@/assets/libsync-library-wordmark.svg'
 import './auth.css'
 
@@ -40,7 +41,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="au">
+    <div className="au au-login">
       <div className="au-pad" style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
         <div className="au-brand">
           <img src={logo} width={190} alt="LibSync" />
@@ -73,6 +74,7 @@ export default function LoginPage() {
           아직 계정이 없으신가요?<Link to="/signup">회원가입</Link>
         </div>
       </div>
+      <LoginSeasons />
     </div>
   )
 }
