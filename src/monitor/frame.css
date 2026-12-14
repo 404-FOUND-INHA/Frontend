@@ -168,7 +168,7 @@
     max-width: none; padding: 80px 5vw 36px 60vw; min-height: 100dvh;
     justify-content: center; background: white;
   }
-  .au::before {
+  .au:not(:where(.au-login))::before {
     content: ''; position: fixed; inset: 0 45% 0 0;
     background: #103e76 var(--library) center / cover;
   }
@@ -288,7 +288,9 @@
   .home:has(.home-hero) .home-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .home .home-hero {
     margin-inline: -20px; padding: 20px; border: 0; border-radius: 0; box-shadow: none;
-    background: linear-gradient(90deg,#09294c 0%,#0a315bf5 38%,#09294c66 86%), url('../assets/reading-hall.jpg') right center / cover;
+    --home-tint: linear-gradient(90deg,#09294c 0%,#0a315bf5 38%,#09294c66 86%);
+    --home-crop: right center / cover;
+    background: var(--home-tint), var(--home-library) var(--home-crop), var(--home-preview) var(--home-crop);
   }
   .home-hero :is(.home-card-title,.home-hero-name,.home-hero-sub,.home-hero-note), .home .home-stat :is(dt,strong,.home-stat-unit) { color: white; }
   .home .home-hero :is(.home-card-title,.home-hero-name) { margin: 0; color: white; }

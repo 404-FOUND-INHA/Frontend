@@ -1,3 +1,19 @@
+:where(.home-hero, .home:not(:has(.home-hero)) > .home-head) {
+  position: relative;
+  isolation: isolate;
+}
+:where(.home-hero, .home:not(:has(.home-hero)) > .home-head)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--home-tint), var(--home-preview) var(--home-crop);
+  opacity: var(--home-preview-opacity);
+}
+@media (prefers-reduced-motion: no-preference) {
+  :where(.home-hero, .home-head)::before { transition: opacity .4s ease; }
+}
 @media (min-width: 768px) {
   /* One continuous banner, with two independent reading columns below. */
   .pg:has(.home-head) .pg-header, .home:has(.home-hero) .home-head {
@@ -13,8 +29,9 @@
     display: grid; grid-template-columns: max-content max-content; gap: 5px clamp(34px,5vw,98px);
     align-content: center; align-items: center; min-height: clamp(192px,25vh,315px);
     border: 0; border-radius: 0; box-shadow: none; color: white;
-    background: linear-gradient(90deg,#09294c 0%,#0b3058 32%,#0a315be8 46%,#08294842 70%,transparent 100%),
-      var(--library) right 54% / 70% auto no-repeat;
+    --home-tint: linear-gradient(90deg,#09294c 0%,#0b3058 32%,#0a315be8 46%,#08294842 70%,transparent 100%);
+    --home-crop: right 62% / 70% auto no-repeat;
+    background: var(--home-tint), var(--home-library) var(--home-crop), var(--home-preview) var(--home-crop);
   }
   .home-hero > :not(.home-stats) { grid-column: 1; }
   .home .home-head .home-title, .home .home-hero .home-card-title, .home .home-hero-name {
