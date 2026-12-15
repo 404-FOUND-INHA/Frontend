@@ -107,7 +107,9 @@ export interface BookCardView {
 
 /** 관측에서 인식한 값. 받지 못한 항목은 빼고 돌려준다. */
 export function recognizedFields(observation: ShelfBook['observation']): Field[] {
+  const text = observation.ocrText?.trim()
   const recognized: [string, string | null][] = [
+    ['책등 원문', text && text !== observation.detectedLabelRaw && text !== observation.detectedTitle ? text : null],
     ['인식 라벨', observation.detectedLabelRaw],
     ['인식 제목', observation.detectedTitle],
     ['분류기호', observation.detectedClassificationNo],

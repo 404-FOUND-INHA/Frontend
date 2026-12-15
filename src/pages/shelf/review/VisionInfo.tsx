@@ -28,7 +28,7 @@ export default function VisionInfo({
           { label: '발견 서가', value: `${shelfCode} 서가 · 관측 순서 ${observation.detectedOrder}번째` },
           ...(recognized.length > 0
             ? recognized.map(({ label, value }) => ({ label, value, highlight: label === '인식 라벨' }))
-            : [{ label: '인식 결과', value: '인식 정보 없음' }]),
+            : matched ? [] : [{ label: '인식 결과', value: '인식 정보 없음' }]),
           { label: '자동 매칭', value: matched ? `${matched.title} (${matched.callNumber})` : '없음' },
           ...(duplicates.length > 0
             ? [

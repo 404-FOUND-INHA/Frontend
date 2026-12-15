@@ -318,6 +318,19 @@ describe('검토 조치 시트', () => {
     expect(buttonsOf(html)).not.toContain('검토 취소')
   })
 
+  it('라벨 필드가 비어도 책등 원문과 검토 사유를 함께 보여 준다', async () => {
+    const { target } = await sheet({})
+    const observation = {
+      ...target.observation, detectedTitle: null, detectedLabelRaw: null, matchedBook: null,
+      ocrText: '  앙코르! PC 음악 신현종  ', statusReason: 'AMBIGUOUS_MATCH' as const,
+    }
+    const { show } = await sheet({ baseReview: null, observation })
+    const text = textOf(show())
+    expect(text).toContain('책등 원문 앙코르! PC 음악 신현종')
+    expect(text).toContain('일치하는 도서 여러 권')
+    expect(text).not.toContain('인식 정보 없음')
+  })
+
   it('수정은 저장한 도서와 메모를 채우고, 바꾸기 전에는 확정할 수 없으며 취소할 수 있다', async () => {
     const { show, target } = await sheet({})
     await client.fetchQuery(bookQueryOptions(target.baseReview!.finalBook!.bookId))

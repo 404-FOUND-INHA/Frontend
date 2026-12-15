@@ -16,6 +16,8 @@ export type ObservationStatusReason =
   | 'NO_MATCH'
   | 'AMBIGUOUS_MATCH'
   | 'WRONG_SHELF'
+  | 'SHELF_ORDER_ERROR'
+  | 'SHELF_ORDER_AMBIGUOUS'
   | 'DUPLICATE_OBSERVATION'
   | 'DISPOSED_BOOK'
   | 'NO_EXPECTED_SHELF'
@@ -82,6 +84,8 @@ export interface ObservationBase {
   /** 서가 안의 인식 순서 */
   detectedOrder: number
   xPositionCm: number | null
+  /** 책등 전체에서 읽은 원문. 라벨만 사용하던 점검에서는 없을 수 있다. */
+  ocrText?: string | null
   detectedLabelRaw: string | null
   detectedTitle: string | null
   /** 파싱값. OCR 원문 매칭으로 만든 관측은 도서를 식별해도 null이다. */

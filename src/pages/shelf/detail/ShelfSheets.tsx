@@ -151,7 +151,7 @@ export function BookInfoCard({ book, context, onClose, children, ...step }: Book
             </div>
             {view.vision.fields.length > 0 ? (
               <Fields fields={view.vision.fields} />
-            ) : (
+            ) : !view.matched && (
               <p className="shelf-sheet-empty">인식 정보 없음</p>
             )}
           </div>

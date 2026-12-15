@@ -749,7 +749,7 @@ describe('도서 정보 카드', () => {
       context(false),
     )
     expect(text).toContain(`자동 매칭 도서 ${observation.matchedBook!.title}`)
-    expect(text).toContain('인식 정보 없음')
+    expect(text).not.toContain('인식 정보 없음')
   })
 
   it('사서가 확정한 도서를 보여 주고, 알 수 없는 정상 배치 서가는 확인 불가다', async () => {
