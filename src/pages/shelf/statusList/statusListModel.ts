@@ -99,7 +99,7 @@ function observedItem(
     const reason = observation.statusReason && STATUS_REASON_LABEL[observation.statusReason]
     return {
       ...base,
-      title: observation.detectedTitle || '제목 인식 정보 없음',
+      title: observation.detectedTitle || observation.ocrText?.trim() || '제목 인식 정보 없음',
       callNumber: observation.detectedLabelRaw ? `인식 라벨 ${observation.detectedLabelRaw}` : '라벨 인식 정보 없음',
       registrationNo: null,
       note: [`관측 순서 ${observation.detectedOrder}번째`, reason].filter(Boolean).join(' · '),

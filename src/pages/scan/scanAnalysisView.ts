@@ -22,6 +22,8 @@ export const STATUS_REASON_LABEL: Record<ObservationStatusReason, string> = {
   NO_MATCH: '일치하는 도서 없음',
   AMBIGUOUS_MATCH: '일치하는 도서 여러 권',
   WRONG_SHELF: '다른 서가에 배치됨',
+  SHELF_ORDER_ERROR: '청구기호 순서 오류',
+  SHELF_ORDER_AMBIGUOUS: '청구기호 순서 확인 필요',
   DUPLICATE_OBSERVATION: '중복 관측',
   DISPOSED_BOOK: '제적 도서 발견',
   NO_EXPECTED_SHELF: '예상 서가 미지정',

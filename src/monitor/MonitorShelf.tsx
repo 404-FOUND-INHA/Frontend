@@ -29,7 +29,7 @@ function describeBook(book: ShelfBook) {
     disposalCandidate && disposalState !== 'kept' ? '폐기 검토' : null
   const state = bookStatusLabel(book)
   return {
-    title: (identified ? book.book?.title : observation.detectedTitle) || '제목 확인 필요',
+    title: (identified ? book.book?.title : observation.detectedTitle || observation.ocrText?.trim()) || '제목 확인 필요',
     code: (identified ? book.book?.callNumber : observation.detectedLabelRaw) || '',
     tone: book.appearance.fill,
     label: disposal && status !== 'NORMAL' ? state + ' · ' + disposal : disposal ?? state,
